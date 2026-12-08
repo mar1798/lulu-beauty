@@ -234,3 +234,54 @@ describe('справочные страницы и магазин', () => {
     expect(sameAs.every(link => !link.endsWith('t.me/'))).toBe(true)
   })
 })
+
+describe('политика возврата и доставка (8.6)', () => {
+  const policy = storeLd().hasMerchantReturnPolicy as Record<string, unknown>
+
+  it('одна политика на магазине: KG и KZ, окно 3 дня, ссылка на раздел «Возврат»', () => {
+    expect(policy).toEqual({
+      '@type': 'MerchantReturnPolicy',
+      applicableCountry: ['KG', 'KZ'],
+      returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+      merchantReturnDays: 3,
+      merchantReturnLink: expect.stringMatching(/^https?:\/\/.+\/delivery#returns$/),
+    })
+  })
+
+  it('не обещает того, чего владелец не говорил: сборы, вид возмещения, способ, состояние, страну возврата', () => {
+    for (const key of [
+      'returnFees',
+      'itemDefectReturnFees',
+      'customerRemorseReturnFees',
+      'refundType',
+      'returnMethod',
+      'itemCondition',
+      'returnPolicyCountry',
+    ]) {
+      expect(policy).not.toHaveProperty(key)
+    }
+  })
+
+  it('в Offer нет ни доставки (цены нет), ни копии политики', () => {
+    const single = productLd(product(), null).offers as Record<string, unknown>
+    const group = productLd(
+      product({
+        variants: [
+          { id: 'v-1', volumeMl: 50, priceCents: 100_000, inStock: true },
+          { id: 'v-2', volumeMl: 100, priceCents: 180_000, inStock: false },
+        ],
+      }),
+      null
+    )
+    const variantOffers = (group.hasVariant as { offers: Record<string, unknown> }[]).map(
+      variant => variant.offers
+    )
+
+    for (const offer of [single, ...variantOffers]) {
+      expect(offer).not.toHaveProperty('shippingDetails')
+      expect(offer).not.toHaveProperty('hasMerchantReturnPolicy')
+      expect(offer.seller).toEqual({ '@id': storeLd()['@id'] })
+    }
+    expect(JSON.stringify([storeLd(), single, group])).not.toMatch(/shipping/iu)
+  })
+})

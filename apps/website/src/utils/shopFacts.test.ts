@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asSentence, BARCODE_CHECK, PURCHASE_FACTS } from './shopFacts'
+import { asSentence, BARCODE_CHECK, PURCHASE_FACTS, RETURN_DAYS } from './shopFacts'
 
 const text = PURCHASE_FACTS.map(fact => `${fact.label} ${fact.value}`).join('\n')
 
@@ -21,6 +21,14 @@ describe('«Коротко о покупке»', () => {
     expect(text).toContain('обговаривается отдельно')
     expect(text).toContain('О!Деньги, Бакай Банк, MBank, Simbank')
     expect(text).toContain('после подтверждения заявки')
+  })
+
+  it('возврат виден на карточке - его же говорит разметка MerchantReturnPolicy', () => {
+    expect(RETURN_DAYS).toBe(3)
+    expect(text).toContain(
+      'возврат - только при браке, сообщите о нём в течение 3 дней после получения'
+    )
+    expect(PURCHASE_FACTS[0].link.href).toBe('/delivery')
   })
 
   it('не обещает того, чего нет в фактах владельца', () => {

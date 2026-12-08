@@ -10,6 +10,8 @@ import {
   DELIVERY_COST,
   DELIVERY_TIME,
   PAYMENT_METHODS,
+  RETURN_DAYS,
+  RETURN_POLICY,
 } from '@/utils/shopFacts'
 
 /**
@@ -35,7 +37,7 @@ const FACTS: IInfoFact[] = [
   { label: 'Стоимость доставки', value: `${DELIVERY_COST} и зависит от адреса` },
   { label: 'Самовывоз', value: 'по договорённости' },
   { label: 'Оплата', value: PAYMENT_METHODS },
-  { label: 'Возврат', value: 'только при браке - сообщите в течение 3 дней после получения' },
+  { label: 'Возврат', value: RETURN_POLICY },
 ]
 
 const SECTIONS: IInfoSection[] = [
@@ -86,7 +88,7 @@ const SECTIONS: IInfoSection[] = [
     id: 'returns',
     title: 'Возврат',
     body: [
-      'Вернуть товар можно только при браке. Сообщите о нём в течение 3 дней после получения.',
+      `Вернуть товар можно только при браке. Сообщите о нём в течение ${RETURN_DAYS} дней после получения.`,
       <Text key="how" tone="secondary">
         Написать можно боту - кнопкой «✍️ Написать Sululu» в меню - или в{' '}
         <AppLink href={INSTAGRAM_URL} target="_blank">

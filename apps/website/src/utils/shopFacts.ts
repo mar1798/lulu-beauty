@@ -26,6 +26,16 @@ export const DELIVERY_TIME = 'до 5 рабочих дней от закрыти
 /** Цены доставки у владельца нет - и числа здесь нет. */
 export const DELIVERY_COST = 'обговаривается отдельно'
 
+/**
+ * Возврат - только при браке, и сообщить о нём нужно за это число дней после
+ * получения (в течение окна о браке сообщают, а не отправляют вещь обратно -
+ * так сказал владелец). `RETURN_POLICY` читают и карточка, и сводка `/delivery`. Его же читает `MerchantReturnPolicy` в разметке (`utils/jsonLd.ts`),
+ * чтобы окно в разметке и в тексте не разошлись.
+ */
+export const RETURN_DAYS = 3
+
+export const RETURN_POLICY = `только при браке, сообщите о нём в течение ${RETURN_DAYS} дней после получения`
+
 export const PAYMENT_METHODS = 'переводом на карту: О!Деньги, Бакай Банк, MBank, Simbank'
 
 export const HOW_TO_ORDER = 'заявка на сайте, пока открыт сбор'
@@ -48,11 +58,16 @@ export const BARCODE_CHECK = 'по штрихкоду на упаковке мо
  * карточке Bioderma такая строка читалась бы как утверждение о ней. Вместо
  * неё - проверка по штрихкоду: она верна для любого товара и ведёт на
  * `/about#barcode`, откуда до раздела «Откуда товар» один экран.
+ *
+ * Возврат дописан в строку доставки, а не отдельной пятой строкой: блок держим
+ * в четыре строки, а условия возврата расписаны на той же `/delivery`
+ * (`#returns`). Без него на карточке разметка `MerchantReturnPolicy` (8.6)
+ * говорила бы то, чего посетитель на странице товара не видит.
  */
 export const PURCHASE_FACTS: readonly IPurchaseFact[] = [
   {
     label: 'Доставка',
-    value: `${DELIVERY_AREA} - ${DELIVERY_TIME}, стоимость ${DELIVERY_COST}`,
+    value: `${DELIVERY_AREA} - ${DELIVERY_TIME}, стоимость ${DELIVERY_COST}; возврат - ${RETURN_POLICY}`,
     link: { href: '/delivery' },
   },
   {

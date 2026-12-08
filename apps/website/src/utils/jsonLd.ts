@@ -8,6 +8,7 @@ import {
   variantVolumes,
 } from 'widgets/utils'
 import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
+import { RETURN_DAYS } from '@/utils/shopFacts'
 import {
   absoluteUrl,
   productDescription,
@@ -25,7 +26,8 @@ import {
  * посетитель видит на той же странице**. Разметка, обещающая больше страницы,
  * — прямой путь к ручным санкциям, а не к расширенному сниппету. Поэтому тут
  * нет ни `aggregateRating`, ни `review` (настоящих отзывов у магазина нет), ни
- * сроков доставки в `Offer` (их нет и в тексте сайта — это фаза 5 плана).
+ * `shippingDetails` (цены доставки у магазина нет, а без цены Google
+ * `OfferShippingDetails` не принимает — см. `returnPolicyLd`).
  *
  * Узлы собираются функциями, а рисует их `components/JsonLd.tsx`.
  */
@@ -51,6 +53,41 @@ const LOGO_PATH = '/logo.png'
  */
 const STORE_ID = `${absoluteUrl('/')}#store`
 
+/**
+ * Политика возврата магазина — одна на все товары, поэтому висит на
+ * `OnlineStore` (`hasMerchantReturnPolicy`), а не повторяется в каждом
+ * `Offer`: так Google и советует для политики, общей для магазина, а
+ * `MerchantReturnPolicy` внутри `Offer` оставляет для исключений. Узел
+ * магазина рисуется на каждой странице, карточка товара — не исключение.
+ *
+ * Здесь только то, что сказал владелец (`SEO_PLAN.md`, раздел 6): страны KG и
+ * KZ, окно 3 дня после получения, возврат только при браке. Последнего
+ * schema.org отдельным значением не выражает, поэтому условия целиком —
+ * по ссылке `merchantReturnLink` на раздел «Возврат» справки. Чего владелец не
+ * говорил, того нет: ни `returnFees` (бесплатный ли возврат — неизвестно), ни
+ * `refundType` (деньги или обмен), ни `returnMethod`, ни `itemCondition`
+ * (`DamagedCondition` — это «повреждён», а не «брак», и читался бы как условие
+ * о состоянии вещи), ни `returnPolicyCountry` (куда отправлять возврат, владелец
+ * не называл; при браке из Казахстана это может быть и возмещение без пересылки).
+ *
+ * Доставки в разметке нет вовсе. `OfferShippingDetails` у Google требует
+ * `shippingRate`, а цены доставки у владельца нет («обговаривается отдельно»);
+ * ноль значил бы «бесплатно». Политика доставки на уровне организации
+ * (`ShippingService`) цену формально не требует, но без цены она сказала бы
+ * только «доставляем в KG и KZ», а срок «до 5 рабочих дней» считается от
+ * закрытия сбора, не от заказа, — в `handlingTime`/`transitTime` его честно не
+ * уложить.
+ */
+function returnPolicyLd(): IJsonLdNode {
+  return {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: ['KG', 'KZ'],
+    returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+    merchantReturnDays: RETURN_DAYS,
+    merchantReturnLink: absoluteUrl('/delivery#returns'),
+  }
+}
+
 /** Цена в сомах: в базе и в API она целыми копейками (правило «деньги — `*_cents`»). */
 function priceUnits(priceCents: number): string {
   return (priceCents / CENTS_IN_UNIT).toFixed(priceCents % CENTS_IN_UNIT === 0 ? 0 : 2)
@@ -63,6 +100,9 @@ function priceUnits(priceCents: number): string {
  * и помогает отличить `sululu.store` от чужих похожих имён. Пустой адрес бота
  * (локальная сборка без переменной окружения) в список не попадает — ссылка в
  * никуда хуже её отсутствия.
+ *
+ * `hasMerchantReturnPolicy` — политика возврата, общая для всех товаров,
+ * см. `returnPolicyLd`.
  *
  * `logo` — тот же знак марки, что в значке вкладки, но отдельным файлом и
  * размером, который поисковик берёт в карточку организации (у Google порог —
@@ -84,6 +124,7 @@ export function storeLd(): IJsonLdNode {
     areaServed: COUNTRY,
     currenciesAccepted: CURRENCY,
     sameAs,
+    hasMerchantReturnPolicy: returnPolicyLd(),
   }
 }
 

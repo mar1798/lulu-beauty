@@ -174,12 +174,12 @@ The short facts in the pages' summaries live once in `src/utils/shopFacts.ts` (p
 product page** (`SEO_PLAN.md`, 8.5): four lines, identical for all products, each label a link
 to the section that explains it —
 
-| Line         | Says                                                                                        | Links to            |
-| ------------ | ------------------------------------------------------------------------------------------- | ------------------- |
-| Доставка     | Bishkek, regions of Kyrgyzstan and Kazakhstan, up to 5 working days, cost agreed separately | `/delivery`         |
-| Оплата       | after the request is confirmed, by card transfer (О!Деньги, Бакай Банк, MBank, Simbank)     | `/delivery#payment` |
-| Как заказать | a request on the site while the round is open; confirmation and bill in Telegram            | `/about#cycle`      |
-| Проверка     | the barcode on the package lets you check the producer and the country                      | `/about#barcode`    |
+| Line         | Says                                                                                                                                            | Links to            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Доставка     | Bishkek, regions of Kyrgyzstan and Kazakhstan, up to 5 working days, cost agreed separately; returns only for defects, within 3 days of receipt | `/delivery`         |
+| Оплата       | after the request is confirmed, by card transfer (О!Деньги, Бакай Банк, MBank, Simbank)                                                         | `/delivery#payment` |
+| Как заказать | a request on the site while the round is open; confirmation and bill in Telegram                                                                | `/about#cycle`      |
+| Проверка     | the barcode on the package lets you check the producer and the country                                                                          | `/about#barcode`    |
 
 There is deliberately **no origin line**. «Напрямую из Кореи» is true only of Korean brands,
 and the catalogue does not know a brand's country, so on a Bioderma page such a line would
@@ -189,6 +189,13 @@ above «Откуда товар» on `/about`. The block is the `PurchaseFacts` 
 sits **under the buy buttons**, not straight under the price: the variant selector and the
 product description already stand between the price and the buttons, and four more lines there
 would push «В корзину» below the first screen on a phone.
+
+The returns clause rides on the delivery line (`RETURN_POLICY`, 8.6) rather than a fifth line:
+the block stays at four, `/delivery` explains returns under `#returns`, and without it the
+`MerchantReturnPolicy` markup (see "Structured data") would state something the product page
+does not show. `RETURN_DAYS` is the one number both the text and the markup read, and
+`RETURN_POLICY` is the one wording the card and the `/delivery` summary share: the customer
+**reports** the defect within the window («сообщите о нём в течение 3 дней»), as the owner put it.
 
 **Every claim on these pages comes from the owner's facts table** in `SEO_PLAN.md`, section 6
 («Факты владельца (08.12.2026)»), or from how the shop actually works (`domain.md`: the
@@ -230,19 +237,18 @@ not apply: `ld+json` is a data block, the browser never executes it.
 
 What each page carries:
 
-| Page                               | Nodes                                                                     |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| every page (`_app`)                | `OnlineStore`: `logo`/`image`, and `sameAs` to the Instagram and the bot  |
-| `/`                                | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section |
-| `/catalog`                         | `ItemList` of the products currently on screen                            |
-| `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`   |
-| `/promotions/[slug]`               | `BreadcrumbList`                                                          |
-| `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                     |
+| Page                               | Nodes                                                                                           |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
+| every page (`_app`)                | `OnlineStore`: `logo`/`image`, `sameAs` to the Instagram and the bot, `hasMerchantReturnPolicy` |
+| `/`                                | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section                       |
+| `/catalog`                         | `ItemList` of the products currently on screen                                                  |
+| `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                         |
+| `/promotions/[slug]`               | `BreadcrumbList`                                                                                |
+| `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                                           |
 
 The rule the whole file is written around: **markup states only what the same page shows a
 visitor.** So there is no `aggregateRating` or `review` (the shop has no real reviews), no
-delivery terms inside `Offer` yet (the product page now shows them in «Коротко о покупке»,
-8.5, which is the precondition; the `Offer` markup itself is `SEO_PLAN.md` 8.6), and no
+`shippingDetails` (there is no delivery price; see below), and no
 `BreadcrumbList` on the catalogue, which draws no breadcrumb trail. The product page builds
 one array and feeds it to both the visible `Breadcrumbs` and the markup, because two copies
 drift apart at the first edit; the FAQ nodes take the page's own array for the same reason,
@@ -289,6 +295,34 @@ Details that are decisions, not accidents:
   is the owner's job, starting with the top products of `SEO_AUDIT.md`, A.4.
 - **The store node has an `@id`** (`<siteUrl>/#store`), and each `Offer` refers to it instead
   of repeating the organisation — one seller entity across the whole site.
+- **The return policy is defined once, on the store** (`SEO_PLAN.md`, 8.6):
+  `OnlineStore.hasMerchantReturnPolicy`, not a copy inside every `Offer`. Google documents an
+  organization-level `MerchantReturnPolicy` for a policy that covers all products, uses it for
+  merchant listings when the product has none of its own, and keeps the `Offer`-level one for
+  exceptions — and a `ProductGroup` of ten shades would otherwise carry ten identical copies.
+  The store node is on every page, product pages included. It says exactly the owner's facts:
+  `applicableCountry` KG and KZ,
+  `MerchantReturnFiniteReturnWindow` with `merchantReturnDays` 3 (`RETURN_DAYS` in
+  `shopFacts.ts`, the same number the page prints), and `merchantReturnLink` to
+  `/delivery#returns`. "Only for defects" has no schema.org value, so the link carries it; and
+  nothing the owner did not say is claimed — no `returnFees` (free or not is unknown), no
+  `refundType` (money or exchange is unknown), no `returnMethod`, no `itemCondition`
+  (`DamagedCondition` means damaged, not defective, and would read as a condition on the item),
+  no `returnPolicyCountry` (where a returned item goes is not in the owner's facts — a defect
+  reported from Kazakhstan might be refunded without shipping anything back; if the owner
+  confirms returns go to the shop in Kyrgyzstan, add `returnPolicyCountry: 'KG'`).
+  The product page shows the clause in «Коротко о покупке» (see "Trust pages").
+- **No shipping markup at all, on purpose.** Google's `OfferShippingDetails` (the `Offer`'s
+  `shippingDetails`) requires `shippingRate` with a `value` or `maxValue`, and the owner has no
+  delivery price — "agreed separately, depends on the address". `0` would mean free shipping,
+  and an invented number is worse. The organization-level shipping policy
+  (`OnlineStore.hasShippingService` → `ShippingService` → `ShippingConditions`) does not
+  formally require a rate, but without one it would say only "ships to KG and KZ", and the one
+  time fact, "up to 5 working days **from the close of the buying round**", does not fit
+  `handlingTime`/`transitTime`, which count from the order. To add it the owner needs to give a
+  price per zone — Bishkek, the regions of Kyrgyzstan, Kazakhstan — fixed or at least a
+  maximum (`maxValue`); the time can then go in as transit time from the round's close with
+  handling left out, after checking it in the Rich Results Test.
 - **The `Product` description** is the owner's text when it exists, otherwise the same string
   `<meta name="description">` gets: brand, name, price. Nothing is invented either way.
 - **`logo` is not the favicon.** The `OnlineStore` node points at `/logo.png` (180×180, over
@@ -410,8 +444,8 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 ## Not done yet
 
 Tracked in `SEO_PLAN.md`: category and brand routes (and the `BreadcrumbList`/`ItemList` that
-come with them), per-product content, the purchase facts in the product's `Offer` (8.6 — the
-trust pages and the block on the product page are shipped, see "Trust pages" above),
+come with them), per-product content, shipping terms in the markup (8.6 shipped the return policy;
+shipping waits for a delivery price, see "Structured data"),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to
 (phases 8 and 9 of the plan), is in part A of `SEO_AUDIT.md`.
