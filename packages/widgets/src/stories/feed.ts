@@ -677,6 +677,7 @@ export const feedProduct = (overrides: Partial<IProduct> = {}): IProduct => {
     description: faker.commerce.productDescription(),
     descriptionHtml: null,
     brand: faker.company.name(),
+    searchName: null,
     priceCents,
     volumeMl,
     categoryId: faker.string.uuid(),

@@ -83,6 +83,13 @@ const NAME_MAX_LENGTH = 255
 const SLUG_MAX_LENGTH = 255
 
 /**
+ * `MAX_SEARCH_NAME_LENGTH` бэкенда: столько поисковик показывает от
+ * заголовка целиком, а название длиннее не оставило бы места цене, ради
+ * которой поле заведено.
+ */
+const SEARCH_NAME_MAX_LENGTH = 60
+
+/**
  * `MAX_DESCRIPTION_LENGTH` бэкенда — в видимых символах, без разметки: как
  * считают и счётчик редактора, и сервер.
  */
@@ -260,6 +267,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
     () => product?.descriptionHtml ?? plainTextToHtml(product?.description ?? '')
   )
   const [brand, setBrand] = useState(product?.brand ?? '')
+  const [searchName, setSearchName] = useState(product?.searchName ?? '')
   const [variants, setVariants] = useState<IVariantRow[]>(() => toVariantRows(product))
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? '')
   const [isFeatured, setIsFeatured] = useState(product?.isFeatured ?? false)
@@ -458,6 +466,10 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
         : brand.trim().length > BRAND_MAX_LENGTH
           ? `Название производителя длиннее ${BRAND_MAX_LENGTH} символов`
           : null,
+    searchName:
+      searchName.trim().length > SEARCH_NAME_MAX_LENGTH
+        ? `Название для поиска длиннее ${SEARCH_NAME_MAX_LENGTH} символов`
+        : null,
     description:
       richTextLength(descriptionHtml) > DESCRIPTION_MAX_LENGTH
         ? `Описание длиннее ${DESCRIPTION_MAX_LENGTH} символов`
@@ -545,6 +557,8 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
         успевает долететь ровно то, что набрано.
       */
       brand: canonicalBrand(brand),
+      // Внутренние пробелы схлопывает бэкенд, здесь только края — как у остальных полей.
+      searchName: searchName.trim(),
       variants: submittedVariants,
       /*
         Те же три правила, по которым бэкенд пересчитывает витринные поля
@@ -602,6 +616,21 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
             setIsSlugTouched(true)
             setSlug(next)
           }}
+        />
+
+        {/*
+          Зачем поле, сказано прямо в подсказке: без этого владелец не поймёт,
+          чем оно отличается от «Названия», и оставит пустым у тех товаров, где
+          оно нужнее всего, — с длинным корейским названием.
+        */}
+        <Input
+          label="Название для поиска"
+          value={searchName}
+          maxLength={SEARCH_NAME_MAX_LENGTH}
+          placeholder="Тонер B:Lab 9:1 Perfect Balance"
+          hint="Необязательно. Встаёт в заголовок товара в Google вместо полного названия, чтобы рядом поместилась цена: до 45 знаков - видна цена, до 30 - ещё и «купить в Бишкеке». Пусто - производитель и название."
+          error={isSubmitted ? errors.searchName : null}
+          onChange={setSearchName}
         />
 
         <div className={styles.row}>

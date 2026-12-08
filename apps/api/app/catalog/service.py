@@ -728,6 +728,7 @@ class ProductService:
         description_html: str | None = None,
         is_featured: bool = False,
         shade_label: ShadeLabel = ShadeLabel.TONE,
+        search_name: str | None = None,
     ) -> Product:
         """A new product, with at least one variant — always.
 
@@ -762,6 +763,7 @@ class ProductService:
             description=rich.text,
             description_html=rich.html,
             brand=await self.canonical_brand(brand),
+            search_name=search_name,
             price_cents=price_cents,
             volume_ml=volume_ml,
             category_id=category_id,

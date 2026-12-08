@@ -101,3 +101,10 @@ MAX_NEWS_BANNERS = 20
 MAX_NEWS_TITLE_LENGTH = 120
 MAX_NEWS_TEXT_LENGTH = 300
 MAX_NEWS_CTA_LENGTH = 40
+
+# A product's short name for search results (`Product.search_name`) — "Тонер B:Lab 9:1
+# Perfect Balance". It is the head of the product page's `<title>`, which a search engine
+# shows up to about 60 characters, and the price has to fit after it: a name as long as the
+# whole budget defeats the field's only purpose. The column is wider (255), so a change
+# here never needs a migration.
+MAX_SEARCH_NAME_LENGTH = 60

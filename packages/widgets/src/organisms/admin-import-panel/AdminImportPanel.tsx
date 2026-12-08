@@ -57,7 +57,8 @@ export const AdminImportPanel: FC<IAdminImportPanelProps & IBasicStyling> = ({
           Обязательные колонки: <code className={styles.code}>name</code>,{' '}
           <code className={styles.code}>slug</code>, <code className={styles.code}>price</code>.
           Необязательные: <code className={styles.code}>brand</code>,{' '}
-          <code className={styles.code}>description</code>,{' '}
+          <code className={styles.code}>searchName</code> (короткое название для поиска, до 60
+          знаков; пустая ячейка его стирает), <code className={styles.code}>description</code>,{' '}
           <code className={styles.code}>category</code> (слаг или название),{' '}
           <code className={styles.code}>volume</code> (объём в мл),{' '}
           <code className={styles.code}>shade</code> (тон, например 05 Rose),{' '}

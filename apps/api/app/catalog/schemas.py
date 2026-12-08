@@ -13,6 +13,7 @@ from app.common.limits import (
     MAX_PRICE_CENTS,
     MAX_PRODUCT_IMAGES,
     MAX_PRODUCT_VARIANTS,
+    MAX_SEARCH_NAME_LENGTH,
     MAX_SHADE_LENGTH,
     MAX_VOLUME_ML,
 )
@@ -47,6 +48,29 @@ def require_description_length(value: str | None) -> str | None:
     if value is not None and len(html_to_text(value).replace("\n", "")) > MAX_DESCRIPTION_LENGTH:
         raise ValueError(f"description is longer than {MAX_DESCRIPTION_LENGTH} characters")
     return value
+
+
+def normalize_search_name(value: str | None) -> str | None:
+    """A short search name as it is stored — trimmed, inner spaces collapsed, None if blank.
+
+    Blank is None rather than "": the site treats "no search name" as "brand and name", and
+    an empty string would be a third state meaning the same thing. Shared with the import,
+    which reports the length itself as a row error.
+    """
+    collapsed = " ".join((value or "").split())
+    return collapsed or None
+
+
+def require_search_name(value: str | None) -> str | None:
+    """`normalize_search_name`, refused past `MAX_SEARCH_NAME_LENGTH`.
+
+    Normalised before it is measured, for the reason `require_shade` gives: the limit and
+    the stored value have to agree on what the string is.
+    """
+    search_name = normalize_search_name(value)
+    if search_name is not None and len(search_name) > MAX_SEARCH_NAME_LENGTH:
+        raise ValueError(f"search name is longer than {MAX_SEARCH_NAME_LENGTH} characters")
+    return search_name
 
 
 def require_shade(value: str | None) -> str | None:
@@ -203,6 +227,9 @@ class ProductResponse(CamelModel):
     # in the editor, and the page falls back to `description`.
     description_html: str | None
     brand: str | None
+    # The owner's short name for the page's `<title>` (`Product.search_name`); None means
+    # the site builds the title from brand and name.
+    search_name: str | None = None
     price_cents: int
     volume_ml: int | None
     category_id: uuid.UUID | None
@@ -241,6 +268,8 @@ class ProductCreateRequest(CamelModel):
     # server then derives from it — see `catalog/rich_text.py`.
     description_html: str | None = Field(default=None, max_length=MAX_DESCRIPTION_HTML_LENGTH)
     brand: str = Field(min_length=1, max_length=255)
+    # Optional; blank is the same as omitted. See `Product.search_name`.
+    search_name: str | None = None
     # Upper bound is the 32-bit column behind it: without it a fat-fingered price is a
     # 500 out of the driver instead of a field error the form can point at.
     price_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
@@ -263,6 +292,11 @@ class ProductCreateRequest(CamelModel):
     def _validate_brand(cls, value: str) -> str:
         return require_brand(value)
 
+    @field_validator("search_name")
+    @classmethod
+    def _validate_search_name(cls, value: str | None) -> str | None:
+        return require_search_name(value)
+
     @field_validator("description_html")
     @classmethod
     def _validate_description_html(cls, value: str | None) -> str | None:
@@ -279,6 +313,8 @@ class ProductUpdateRequest(CamelModel):
     # None is the "field omitted" default, not a permitted value: a product that has a
     # brand can be given another one, never left without.
     brand: str | None = Field(default=None, max_length=255)
+    # `null` or blank clears it, and the title goes back to brand and name.
+    search_name: str | None = None
     price_cents: int | None = Field(default=None, ge=0, le=MAX_PRICE_CENTS)
     # Unlike `brand`, None here *is* a permitted value: a volume can be wiped off a
     # product that never had one to begin with.
@@ -301,13 +337,18 @@ class ProductUpdateRequest(CamelModel):
     def _validate_brand(cls, value: str | None) -> str:
         return require_brand(value)
 
+    @field_validator("search_name")
+    @classmethod
+    def _validate_search_name(cls, value: str | None) -> str | None:
+        return require_search_name(value)
+
     @field_validator("description_html")
     @classmethod
     def _validate_description_html(cls, value: str | None) -> str | None:
         return require_description_length(value)
 
-    # The columns behind these six are NOT NULL — unlike description/volume_ml/category_id
-    # just above, which a PATCH may legitimately clear.
+    # The columns behind these six are NOT NULL — unlike description, search_name,
+    # volume_ml and category_id just above, which a PATCH may legitimately clear.
     @field_validator(
         "name", "slug", "price_cents", "in_stock", "is_featured", "shade_label", mode="before"
     )

@@ -48,6 +48,8 @@ SHEET_TITLE = "Каталог"
 
 HEADER = [
     "name",
+    # Beside the name it shortens, so the owner fills it in looking at what it shortens.
+    "searchName",
     "slug",
     "brand",
     "category",
@@ -59,10 +61,15 @@ HEADER = [
 ]
 
 # Column indexes, by the header above. Named because both width and alignment are keyed
-# off them.
-TEXT_COLUMNS = (0, 1, 2, 3, 6, 7)
-PRICE_COLUMN = 4
-VOLUME_COLUMN = 5
+# off them; looked up by name so that a new column cannot shift them out of place.
+PRICE_COLUMN = HEADER.index("price")
+VOLUME_COLUMN = HEADER.index("volume")
+IN_STOCK_COLUMN = HEADER.index("inStock")
+TEXT_COLUMNS = tuple(
+    index
+    for index in range(len(HEADER))
+    if index not in (PRICE_COLUMN, VOLUME_COLUMN, IN_STOCK_COLUMN)
+)
 
 QUANTITY_FORMAT = "#,##0"
 
@@ -87,6 +94,9 @@ class ProductExportRow:
     # reads back, and only on a shaded row — on any other it would be a word about nothing.
     shade_label: ShadeLabel
     in_stock: bool
+    # Last, with a default, so that a row built without it reads as "no short name" —
+    # the column then goes out empty, which the import reads back as exactly that.
+    search_name: str | None = None
 
 
 def export_filename() -> str:
@@ -104,6 +114,7 @@ def export_filename() -> str:
 def _cell_values(row: ProductExportRow) -> list[CellValue]:
     return [
         row.name,
+        row.search_name or "",
         row.slug,
         row.brand or "",
         row.category_slug or "",
@@ -243,6 +254,7 @@ class CatalogExportService:
         return [
             ProductExportRow(
                 name=product.name,
+                search_name=product.search_name,
                 slug=product.slug,
                 brand=product.brand,
                 # The slug, not the name: the import reads either, but only the slug is

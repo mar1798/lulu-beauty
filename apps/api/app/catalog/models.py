@@ -116,6 +116,13 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # `description` with its line breaks, which is what it always did.
     description_html: Mapped[str | None] = mapped_column(Text)
     brand: Mapped[str | None] = mapped_column(String(255))
+    # A short name for search results, written by the owner: "Тонер B:Lab 9:1 Perfect
+    # Balance" for a product whose catalogue name is a supplier's sixty-character English
+    # line. The site puts it at the head of the product page's `<title>` so that the price
+    # fits after it (`docs/seo.md`); NULL means "brand and name, as always". Shown nowhere
+    # else — the page itself keeps the full name. Capped at `MAX_SEARCH_NAME_LENGTH` by the
+    # schemas, not by the column, so the cap can move without a migration.
+    search_name: Mapped[str | None] = mapped_column(String(255))
     # NULL when `brand` is, which is what keeps the search arm behaving exactly as it did
     # against the raw column: a product with no brand matches no brand query.
     brand_norm: Mapped[str | None] = mapped_column(String(255), _norm("brand"))

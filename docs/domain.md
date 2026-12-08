@@ -429,6 +429,15 @@ several variants rather than several products. A variant is identified by the pa
   newest in-stock products, which is all the hero showed before the flag existed. A pick is
   shown out of stock too — taking it off the home page is the owner's call. Both product
   listings filter on it with `featured=true`; the admin list offers that as "Только на главной".
+- **A product may carry a short name for search** (`products.search_name`, `searchName` on
+  the wire), e.g. "Тонер B:Lab 9:1 Perfect Balance" for a product whose catalogue name is a
+  sixty-character supplier line. It is optional, written by the owner in the admin form or
+  the import, and shown **nowhere on the page**: it is the head of the product page's
+  `<title>`, so that the price fits after it (the formula is in
+  [seo.md](seo.md#metadata)). Empty is `null` and means "brand and name, as before". Trimmed
+  with inner spaces collapsed, at most `MAX_SEARCH_NAME_LENGTH = 60` characters — the whole
+  title budget; past it there would be no room for the price the field exists for. The
+  column itself is `String(255)`, so the cap moves without a migration.
 - **A renamed product keeps its old address.** Changing a slug in the admin form records the
   old one, and the old URL redirects permanently to the new one; a former slug cannot be given
   to another product (`slug_in_history`), nor created by the import. Details:
@@ -438,7 +447,8 @@ several variants rather than several products. A variant is identified by the pa
   `packages/widgets/src/utils/slug.ts` for the admin forms. **Keep them in sync.**
 - Import accepts xlsx and csv. Required headers: `name`, `slug`, `price`. Headers are
   normalized (lowercased, spaces/dashes → underscores) and aliased — `instock` → `in_stock`,
-  `volume_ml` / `объем` / `объём` → `volume`. The `slug` cell is lower-cased before it is
+  `volume_ml` / `объем` / `объём` → `volume`, `searchname` / `название для поиска` →
+  `search_name`. The `slug` cell is lower-cased before it is
   validated and before it is used as the upsert key, so `Krem-1` and `krem-1` are one
   product; anything still outside `SLUG_PATTERN` after that fails the row. Ceilings: `MAX_IMPORT_ROWS = 50 000`,
   `MAX_REPORTED_ERRORS = 200`, text columns 255 chars. A too-big file is refused as a file
@@ -460,6 +470,10 @@ several variants rather than several products. A variant is identified by the pa
   another file — and the summary reports that once per product rather than guessing; the
   admin form refuses to save the mix, which points the owner straight at it. A row that
   would add a variant past `MAX_PRODUCT_VARIANTS` is refused, as the form refuses it.
+- **The `searchName` column** sets the short name for search. Like `description` and
+  `brand`, **an empty cell clears it** (the export writes the column, so a blank is something
+  the owner erased) and a file without the column leaves it alone. Longer than 60 characters
+  is a row error.
 - **The `shadeLabel` column** sets what the product calls its shades. The cell takes the
   Russian word ("Цвет", any case) or the code (`COLOR`); anything else is a row error naming
   the four words. **An empty cell leaves the label alone** rather than resetting it to "Тон":
@@ -935,7 +949,7 @@ not in the xlsx export, and nobody is notified. Their tick key is `extra|<id>`.
 `GET /admin/export/products` dumps the live catalogue, and exists for the round trip:
 export → edit prices and stock in Excel → upload the same file back through
 `POST /admin/catalog/import`. So its headers are the **import's own column names**
-(`name`, `slug`, `brand`, `category`, `price`, `volume`, `shade`, `shadeLabel`, `inStock`), not Russian
+(`name`, `searchName`, `slug`, `brand`, `category`, `price`, `volume`, `shade`, `shadeLabel`, `inStock`), not Russian
 captions — a caption would break the file on the way back in. A product sold in several
 variants is **several rows with the same slug**, one per variant, which is exactly what the
 import reads. `shadeLabel` is written as the Russian word, and only on rows that have a shade.

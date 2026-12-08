@@ -94,17 +94,37 @@ select a view on the client out of one and the same static HTML, so `/catalog` i
 canonical for all of them. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, which is what Next
 would otherwise call `metadataBase`.
 
-Titles are assembled from a ladder of variants, longest first, and the first one fitting 60
-characters wins; what drops off, in order, is the shop name, then the volume, then the price.
-The product's own name is never cut, and the city never drops — a Korean product name can eat
-the whole budget on its own, and about a quarter of titles come out longer than 60 as a
-result. That is deliberate: a search engine truncates the tail of a long title but still reads
-all of it, whereas a name chopped mid-word is wrong in the result list itself.
+A product title is `{name}, {volume} - {price}, купить в Бишкеке | Sululu` (`SEO_PLAN.md`,
+8.1). `{name}` is the product's **search name** (`searchName`, the owner's short name such as
+"Тонер B:Lab 9:1 Perfect Balance") when it has one, otherwise brand and name as before;
+`{price}` is `2 240 сом`, or `от 1 500 сом` when the variants cost different amounts (the same
+rule as the `AggregateOffer` below). The volume is added only to the brand-and-name form: the
+owner writes the short name, and puts a volume in it if it matters.
 
-Descriptions are `{brand} {name} по выгодной цене — {price}.`, then the first sentence of the
+The title is assembled from a ladder of variants, longest first, and the first one fitting 60
+characters wins; what drops off, in order, is the shop name, then the volume, then
+"купить в Бишкеке". **The price drops last — in fact never**: it is the most frequent question
+in Search Console (`SEO_AUDIT.md`, A.4 and A.8), and the old ladder, which dropped it before
+the city, left it out of nearly every product title because Korean names eat the budget on
+their own. The product's name is never cut either, so a long name without a search name ends
+as `{name} - {price}`, often past 60 characters. That is deliberate: a search engine
+truncates the tail of a long title but still reads all of it, whereas a name chopped mid-word
+is wrong in the result list itself. The search name is what fixes it — up to about 45
+characters the price is visible, up to about 30 "купить в Бишкеке" fits too; the admin form
+says so, and the schema caps it at 60.
+
+Descriptions are `{brand} {name} по выгодной цене - {price}.`, then the first sentence of the
 product's `description` if the owner wrote one, then the delivery line — value first, because
 the tail is what gets cut. The delivery line is appended only when it fits whole: half of it
-reads worse than none of it.
+reads worse than none of it. When the owner's description **already starts with the
+product's name** — the full one, the one without the brand, or the search name, compared
+case-insensitively with punctuation and `ё` folded away and on a whole-word boundary — the
+opening becomes `Выгодная цена - {price}.` instead, and the name arrives in the next sentence
+from the description itself; repeated, a long name used to take half of the 160 characters.
+That sentence is looked for only after the matched name, so a period inside the name
+("Dr. Althea 345 Relief Cream") does not end it early and cut the name off. When only the
+brandless name matched, the brand would vanish from the snippet, so the opening keeps it:
+`{brand} по выгодной цене - {price}.`. The formulas are tested in `src/utils/seo.test.ts`.
 
 Nothing in these formulas is invented. A product with no description simply gets a shorter
 one, built from brand, name and price. Filling `description` for the catalogue is the owner's

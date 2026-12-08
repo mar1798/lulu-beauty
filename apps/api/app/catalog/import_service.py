@@ -14,12 +14,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.catalog.models import Category, Product, ProductSlugHistory, ProductVariant
-from app.catalog.schemas import SLUG_PATTERN, ImportRowErrorResponse, ImportSummaryResponse
+from app.catalog.schemas import (
+    SLUG_PATTERN,
+    ImportRowErrorResponse,
+    ImportSummaryResponse,
+    normalize_search_name,
+)
 from app.catalog.service import UNIQUE_VIOLATION, ProductService
 from app.catalog.shades import SHADE_LABEL_NAMES, normalize_shade, parse_shade_label, shade_key
 from app.common.limits import (
     MAX_PRICE_CENTS,
     MAX_PRODUCT_VARIANTS,
+    MAX_SEARCH_NAME_LENGTH,
     MAX_SHADE_LENGTH,
     MAX_VOLUME_ML,
 )
@@ -41,6 +47,10 @@ HEADER_ALIASES = {
     "оттенок": "shade",
     # What the shades are called on the page — the export's camelCase `shadeLabel`.
     "shadelabel": "shade_label",
+    # The short name for search results — the export's camelCase `searchName`, or the
+    # caption the admin form gives the field.
+    "searchname": "search_name",
+    "название_для_поиска": "search_name",
 }
 # The columns are String(255) in the database; past that the row failed at flush, which is
 # a 500 for the whole upload rather than one reported line.
@@ -653,6 +663,17 @@ class CatalogImportService:
             # and all: left in place, the old HTML would go on showing on the product
             # page over the description the file has just put in (see `rich_text.py`).
             fields["description_html"] = None
+
+        if "search_name" in columns:
+            # An empty cell clears it, as it does the description and the brand: the export
+            # writes the column out, so a blank is something the owner erased, and the title
+            # goes back to brand and name. A file without the column leaves it alone.
+            search_name = normalize_search_name(row.get("search_name"))
+            if search_name is not None and len(search_name) > MAX_SEARCH_NAME_LENGTH:
+                raise ImportRowError(
+                    f"название для поиска длиннее {MAX_SEARCH_NAME_LENGTH} символов"
+                )
+            fields["search_name"] = search_name
 
         if "brand" in columns:
             # Optional, unlike in the product form: a file is what the shop is stocked

@@ -217,6 +217,13 @@ def test_normalize_header_accepts_the_camel_case_spelling_the_admin_panel_docume
     assert normalize_header("InStock") == "in_stock"
 
 
+def test_search_name_header_aliases_meet_at_one_column() -> None:
+    """The export writes `searchName`; a hand-made file may use the form's caption."""
+    assert normalize_header("searchName") == "search_name"
+    assert normalize_header("search_name") == "search_name"
+    assert normalize_header("Название для поиска") == "search_name"
+
+
 def test_xlsx_rows_carry_every_header_even_when_a_row_is_short() -> None:
     """Which columns the file has is what decides whether an absent value means "leave it
     alone" or "clear it", so a short row must not look like a file without the column."""

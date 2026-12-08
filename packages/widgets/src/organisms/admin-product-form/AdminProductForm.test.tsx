@@ -218,6 +218,31 @@ describe('AdminProductForm и несколько объёмов', () => {
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ isFeatured: true }))
   })
+
+  it('отправляет название для поиска без пробелов по краям', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    const field = screen.getByRole('textbox', { name: 'Название для поиска' })
+    expect(field).toHaveValue('')
+
+    await userEvent.type(field, '  Тонер B:Lab 9:1 Perfect Balance ')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ searchName: 'Тонер B:Lab 9:1 Perfect Balance' })
+    )
+  })
+
+  it('не даёт набрать название для поиска длиннее заголовка', async () => {
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} />)
+
+    const field = screen.getByRole('textbox', { name: 'Название для поиска' })
+    await userEvent.type(field, 'x'.repeat(70))
+
+    expect(field).toHaveValue('x'.repeat(60))
+  })
 })
 
 describe('AdminProductForm и тона', () => {

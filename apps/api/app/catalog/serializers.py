@@ -65,6 +65,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
         description=product.description,
         description_html=product.description_html,
         brand=product.brand,
+        search_name=product.search_name,
         price_cents=product.price_cents,
         volume_ml=product.volume_ml,
         category_id=product.category_id,

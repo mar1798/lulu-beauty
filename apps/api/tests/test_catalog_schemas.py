@@ -6,6 +6,7 @@ from app.catalog.schemas import (
     ProductCreateRequest,
     ProductUpdateRequest,
 )
+from app.common.limits import MAX_SEARCH_NAME_LENGTH
 from app.common.schemas import PageResponse
 
 
@@ -108,3 +109,41 @@ def test_description_html_refuses_a_raw_payload_past_its_ceiling() -> None:
             price_cents=100,
             description_html="<p></p>" * 3000,
         )
+
+
+def test_search_name_is_optional_on_create() -> None:
+    request = ProductCreateRequest(name="Toner", slug="toner", brand="B:Lab", price_cents=100)
+    assert request.search_name is None
+
+
+def test_search_name_arrives_camel_cased_and_is_tidied() -> None:
+    request = ProductCreateRequest.model_validate(
+        {
+            "name": "Toner",
+            "slug": "toner",
+            "brand": "B:Lab",
+            "priceCents": 100,
+            "searchName": "  Тонер   B:Lab 9:1  ",
+        }
+    )
+    assert request.search_name == "Тонер B:Lab 9:1"
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_a_blank_search_name_is_no_search_name(blank: str) -> None:
+    request = ProductUpdateRequest.model_validate({"searchName": blank})
+    assert request.search_name is None
+    # Sent, so the PATCH clears the column rather than leaving it alone.
+    assert "search_name" in request.model_dump(exclude_unset=True)
+
+
+def test_search_name_null_clears_it_on_update() -> None:
+    request = ProductUpdateRequest.model_validate({"searchName": None})
+    assert request.model_dump(exclude_unset=True) == {"search_name": None}
+
+
+def test_search_name_past_the_title_budget_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        ProductUpdateRequest.model_validate({"searchName": "x" * (MAX_SEARCH_NAME_LENGTH + 1)})
+    request = ProductUpdateRequest.model_validate({"searchName": "x" * MAX_SEARCH_NAME_LENGTH})
+    assert request.search_name == "x" * MAX_SEARCH_NAME_LENGTH

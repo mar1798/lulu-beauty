@@ -355,6 +355,19 @@ former product slug (primary key, so unique) to the product (`product_id`, FK
   (`INSERT INTO product_slug_history (slug, product_id) VALUES (...)`); nothing checks the old
   slug against `SLUG_PATTERN`, so a legacy slug with a colon works as well.
 
+## Product search name
+
+`products.search_name` (migration `7b3e9d41c2a8`, expanding: one nullable column) is the
+owner's short name for the product page's `<title>` (`SEO_PLAN.md`, 8.1; the rule is in
+[domain.md](domain.md#a-product-is-sold-in-variants-volumes-and-shades), the title formula in
+[seo.md](seo.md#metadata)). It travels as `searchName` on `ProductResponse` (public and
+admin alike: the site's `getStaticProps` builds the title from the public product), on
+`ProductCreateRequest` and on `ProductUpdateRequest`, where `null` or a blank string clears
+it. Both requests run it through `require_search_name` in `catalog/schemas.py`: trimmed,
+inner whitespace collapsed, blank → `None`, longer than `MAX_SEARCH_NAME_LENGTH` (60) → 422.
+The import shares `normalize_search_name` and reports the length as a row error; the catalogue
+export writes it as the `searchName` column right after `name`, so it survives the round trip.
+
 ## Promotions and promo codes
 
 Rules and meaning: [domain.md](domain.md#promotions). What lives where in

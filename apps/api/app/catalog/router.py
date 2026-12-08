@@ -375,6 +375,7 @@ async def create_product(
             body.description_html,
             body.is_featured,
             body.shade_label,
+            body.search_name,
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error

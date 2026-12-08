@@ -46,6 +46,7 @@ async def make_product(
     description: str | None = None,
     variants: list[tuple[int | None, int, bool]] | None = None,
     is_featured: bool = False,
+    search_name: str | None = None,
 ) -> Product:
     """A product and the volumes it is sold in.
 
@@ -60,6 +61,7 @@ async def make_product(
         name=name,
         slug=slug or f"test-product-{uuid.uuid4().hex[:12]}",
         brand=brand,
+        search_name=search_name,
         description=description,
         volume_ml=volume_ml,
         category_id=category_id,
