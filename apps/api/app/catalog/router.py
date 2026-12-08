@@ -12,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +27,7 @@ from app.catalog.schemas import (
     ProductCreateRequest,
     ProductImageResponse,
     ProductImagesArrangeRequest,
+    ProductMovedResponse,
     ProductResponse,
     ProductUpdateRequest,
     ProductVariantRequest,
@@ -55,6 +57,7 @@ from app.catalog.service import (
     ShadeMissingError,
     ShadePricesDifferError,
     SlugAlreadyExistsError,
+    SlugInHistoryError,
     TooManyImagesError,
     TooManyVariantsError,
     clean_tags,
@@ -245,8 +248,14 @@ async def suggest_search(
     return suggest_response(await ProductService(session).suggest(q))
 
 
-@router.get("/products/{slug}", response_model=ProductResponse)
-async def get_product(slug: str, session: AsyncSession = Depends(get_session)) -> ProductResponse:
+@router.get(
+    "/products/{slug}",
+    response_model=ProductResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ProductMovedResponse}},
+)
+async def get_product(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> ProductResponse | JSONResponse:
     """A live product, or the reason this address has none.
 
     The two failures are answered apart on purpose. A slug the catalogue never had is a
@@ -256,9 +265,25 @@ async def get_product(slug: str, session: AsyncSession = Depends(get_session)) -
     signals is worth more than the row behind it (`docs/seo.md`). Withdrawal is *not*
     permanent here — the xlsx import revives a product it meets again — so the redirect
     the site sends is temporary, whatever 410 usually implies.
+
+    A slug the product *used to* have is a third answer: 404 `product_moved`, with the
+    current slug beside the code, and the site turns it into a permanent redirect — a
+    rename, unlike a withdrawal, is not undone by the next round. Not a 3xx from here:
+    `fetch` would follow it on its own, and the page would render the product under the
+    old address instead of redirecting to the new one. A withdrawn product behind an old
+    slug is `product_gone`, exactly as behind its current one.
     """
-    product = await ProductService(session).get_by_slug(slug, include_deleted=True)
+    service = ProductService(session)
+    product = await service.get_by_slug(slug, include_deleted=True)
     if product is None:
+        moved = await service.moved_to(slug)
+        if moved is not None and moved.deleted_at is not None:
+            raise HTTPException(status.HTTP_410_GONE, "product_gone")
+        if moved is not None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=ProductMovedResponse(slug=moved.slug).model_dump(),
+            )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
     if product.deleted_at is not None:
         raise HTTPException(status.HTTP_410_GONE, "product_gone")
@@ -353,6 +378,8 @@ async def create_product(
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
+    except SlugInHistoryError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "slug_in_history") from error
     except CategoryNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
     except FeaturedLimitError as error:
@@ -389,6 +416,8 @@ async def update_product(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
+    except SlugInHistoryError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "slug_in_history") from error
     except CategoryNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
     except FeaturedLimitError as error:

@@ -14,7 +14,7 @@ import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { WishlistButton } from '@/components/WishlistButton'
 import { isApiError } from '@/services/apiErrors'
-import { getProduct, listProducts } from '@/services/endpoints/catalog'
+import { getProduct, listProducts, movedProductSlug } from '@/services/endpoints/catalog'
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
@@ -151,6 +151,24 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       revalidate: REVALIDATE_SECONDS,
     }
   } catch (error) {
+    /*
+      Товар переименовали: старый адрес навсегда ведёт на новый (`SEO_PLAN.md`,
+      задача 8.3). Здесь постоянная переадресация уместна, в отличие от снятия:
+      переименование - осознанный выбор владельца, следующий сбор его не отменит,
+      а накопленное адресом в поиске переходит к новому. Вернуть товару прежний
+      адрес сервер позволяет, но это редкий случай, которого лучше избегать:
+      браузеры запоминают 308 и могут уйти в петлю. Next отдаёт её как 308 — для
+      поисковиков то же, что 301.
+    */
+    const moved = movedProductSlug(error)
+
+    if (moved !== null) {
+      return {
+        redirect: { destination: `/catalog/${encodeURIComponent(moved)}`, permanent: true },
+        revalidate: REVALIDATE_SECONDS,
+      }
+    }
+
     /*
       Снятый товар уводит в каталог, а не упирается в 404: страница у него была,
       на неё ссылались, и обрывать эти ссылки незачем (`SEO_PLAN.md`, задача 2.4).

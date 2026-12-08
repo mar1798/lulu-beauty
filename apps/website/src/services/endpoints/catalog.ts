@@ -1,5 +1,6 @@
 import type { ICategory, IPage, IProduct } from 'widgets/types'
 import { api } from '../api'
+import { isApiError } from '../apiErrors'
 
 /**
  * Публичный каталог: доступен и с сервера (getStaticProps/ISR), и из браузера.
@@ -62,6 +63,24 @@ export const listProducts = (params: IProductListParams = {}): Promise<IPage<IPr
 
 export const getProduct = (slug: string): Promise<IProduct> =>
   api.get(`/products/${encodeURIComponent(slug)}`)
+
+/**
+ * Нынешний адрес товара, если `getProduct` упал на его прежнем слаге.
+ *
+ * API отвечает на старый слаг 404 с кодом `product_moved` и актуальным `slug` в
+ * теле, а не переадресацией: `fetch` прошёл бы её сам, и страница отрисовала бы
+ * товар под старым адресом. Цепочка переименований приходит уже свёрнутой —
+ * всегда последний слаг. `null` — ошибка о другом.
+ */
+export const movedProductSlug = (error: unknown): string | null => {
+  if (!isApiError(error) || error.code !== 'product_moved') {
+    return null
+  }
+
+  const slug = error.extra.slug
+
+  return typeof slug === 'string' && slug !== '' ? slug : null
+}
 
 /**
  * Подсказки для поиска в шапке: три группы под один запрос.

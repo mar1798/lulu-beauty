@@ -1,8 +1,8 @@
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.catalog.rich_text import html_to_text
 from app.catalog.shades import ShadeLabel, normalize_shade
@@ -180,6 +180,17 @@ class CategoryUpdateRequest(CamelModel):
     @classmethod
     def _reject_null(cls, value: object) -> object:
         return require_not_null(value)
+
+
+class ProductMovedResponse(BaseModel):
+    """404 from public `GET /products/{slug}` for a slug the product used to have.
+
+    The usual error envelope — `detail` is the machine code — plus the address the
+    product lives at now, which the site redirects to permanently (`docs/seo.md`).
+    """
+
+    detail: Literal["product_moved"] = "product_moved"
+    slug: str
 
 
 class ProductResponse(CamelModel):

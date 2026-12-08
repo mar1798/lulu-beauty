@@ -196,11 +196,12 @@ out of `curl <url> | grep ld+json`.
 The catalogue is rewritten before every buying round (сбор), and a product URL that
 disappears takes every signal it collected with it. Three states, three answers:
 
-| State                                                  | API                     | The page                                                                             |
-| ------------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------ |
-| in the catalogue, not in this round (`inStock: false`) | 200                     | 200, "нет в сборе" plus the wishlist; `PreOrder` in the markup; stays in the sitemap |
-| withdrawn by the owner (soft-deleted)                  | 410 `product_gone`      | 307 to `/catalog`; out of the sitemap                                                |
-| never existed                                          | 404 `product_not_found` | 404                                                                                  |
+| State                                                  | API                     | The page                                                                              |
+| ------------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------- |
+| in the catalogue, not in this round (`inStock: false`) | 200                     | 200, "нет в сборе" plus the wishlist; `PreOrder` in the markup; stays in the sitemap  |
+| withdrawn by the owner (soft-deleted)                  | 410 `product_gone`      | 307 to `/catalog`; out of the sitemap                                                 |
+| renamed: a slug the product used to have               | 404 `product_moved`     | 308 (permanent) to `/catalog/<current slug>`; only the current slug is in the sitemap |
+| never existed                                          | 404 `product_not_found` | 404                                                                                   |
 
 The redirect is **temporary, not the 301 `SEO_PLAN.md` asks for**, and that is deliberate.
 Withdrawal is reversible by design here: the xlsx import revives a product it meets again
@@ -212,6 +213,24 @@ when they do (phase 3), the category page becomes the target.
 
 The 410 carries no body, so the site cannot pick a cleverer destination today — and should
 not: the price and stock of a withdrawn product are nobody's business.
+
+A **renamed** product is the opposite case, and gets the permanent redirect (`SEO_PLAN.md`,
+8.3). Every admin rename leaves the old slug in `product_slug_history`; the API answers it
+with `product_moved` and the current slug, and `getStaticProps` in `pages/catalog/[slug].tsx`
+returns `redirect: { permanent: true }` — Next sends that as 308, which search engines treat
+like 301. A chain of renames lands on the last slug in one hop, and a renamed product that is
+later withdrawn answers `product_gone` behind every slug it ever had. The admin already
+revalidates the slug a product had before an edit, so the old page turns into the redirect at
+once. The rules for the table — a former slug is never live and never given to another
+product — are in [backend.md](backend.md#product-slug-history).
+
+Two consequences of the redirect being permanent:
+
+- **Do not rename a product back and forth.** A browser that cached A → B and then meets
+  B → A after a rename back loops until its cache is cleared. Taking back an old slug works on
+  the server side (its history row goes away), but it should be rare.
+- **Only renames from this change on are recorded.** Slugs changed earlier left no trace and
+  still 404, unless a row is added by hand.
 
 What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 

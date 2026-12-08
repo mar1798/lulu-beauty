@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.catalog.models import Category, Product, ProductVariant
+from app.catalog.models import Category, Product, ProductSlugHistory, ProductVariant
 from app.catalog.schemas import SLUG_PATTERN, ImportRowErrorResponse, ImportSummaryResponse
 from app.catalog.service import UNIQUE_VIOLATION, ProductService
 from app.catalog.shades import SHADE_LABEL_NAMES, normalize_shade, parse_shade_label, shade_key
@@ -373,6 +373,13 @@ class CatalogImportService:
         existing = await self._load_products_by_slug(
             [str(fields["slug"]) for _, fields in validated]
         )
+        # Slugs the file would create that are a renamed product's former address. The
+        # import is keyed by slug and never renames, so such a row can only mean a price
+        # list written before the rename — creating a product there would put a twin of
+        # the renamed one on the old URL and take its redirect away (`SlugInHistoryError`).
+        former = await self._load_moved_slugs(
+            [str(fields["slug"]) for _, fields in validated if str(fields["slug"]) not in existing]
+        )
 
         # Taken before `_upsert` overwrites them: after the loop the ORM objects carry the
         # file's prices, and "did this row change anything" is no longer answerable.
@@ -412,6 +419,14 @@ class CatalogImportService:
 
         for row_number, fields in validated:
             slug = str(fields["slug"])
+            if slug in former:
+                self._report(
+                    errors,
+                    row_number,
+                    f"slug {slug} - прежний адрес товара {former[slug]}, он ведёт на "
+                    f"этот товар; укажите в файле {former[slug]}",
+                )
+                continue
             raw_volume = fields.get("volume_ml")
             volume_ml = raw_volume if isinstance(raw_volume, int) else None
             raw_shade = fields.get("shade")
@@ -867,6 +882,19 @@ class CatalogImportService:
             )
             products.update({product.slug: product for product in result.scalars().all()})
         return products
+
+    async def _load_moved_slugs(self, slugs: list[str]) -> dict[str, str]:
+        """Former slugs among these, each mapped to its product's current slug."""
+        moved: dict[str, str] = {}
+        unique = list(dict.fromkeys(slugs))
+        for start in range(0, len(unique), _SLUG_CHUNK):
+            result = await self._session.execute(
+                select(ProductSlugHistory.slug, Product.slug)
+                .join(Product, Product.id == ProductSlugHistory.product_id)
+                .where(ProductSlugHistory.slug.in_(unique[start : start + _SLUG_CHUNK]))
+            )
+            moved.update({old: current for old, current in result.tuples().all()})
+        return moved
 
     async def _load_categories(self) -> list[Category]:
         result = await self._session.execute(select(Category))

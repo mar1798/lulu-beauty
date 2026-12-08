@@ -10,7 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.catalog.images import image_shade_keys
-from app.catalog.models import Category, Product, ProductImage, ProductVariant
+from app.catalog.models import (
+    Category,
+    Product,
+    ProductImage,
+    ProductSlugHistory,
+    ProductVariant,
+)
 from app.catalog.results import CatalogSuggestions, ImageArrangement, VariantSpec
 from app.catalog.rich_text import Description, description_from_html
 from app.catalog.search import normalize_search
@@ -26,6 +32,16 @@ from app.orders.models import OrderItem
 
 class SlugAlreadyExistsError(Exception):
     pass
+
+
+class SlugInHistoryError(Exception):
+    """The slug is a former address of another product, and redirects to it.
+
+    Refused rather than taken over: the redirect is what keeps the old URL's search
+    signals, and the likeliest way to hit this is a price list still carrying the slug
+    from before a rename — which would otherwise quietly create a twin of the renamed
+    product and kill its redirect. The product the slug belongs to can take it back.
+    """
 
 
 # Postgres' SQLSTATE for a unique-constraint violation.
@@ -647,6 +663,46 @@ class ProductService:
         )
         return result.scalar_one_or_none()
 
+    async def moved_to(self, slug: str) -> Product | None:
+        """The product that used to live at this slug, withdrawn or not.
+
+        `ProductSlugHistory` points at the product rather than at the next slug, so the
+        answer is always the product's *current* address, however many renames ago this
+        one was. The caller tells a withdrawn product apart (`deleted_at`).
+        """
+        result = await self._session.execute(
+            select(Product)
+            .join(ProductSlugHistory, ProductSlugHistory.product_id == Product.id)
+            .where(ProductSlugHistory.slug == slug)
+        )
+        return result.scalar_one_or_none()
+
+    async def slug_history_owner(self, slug: str) -> uuid.UUID | None:
+        """The product this slug is a former address of, if it is one."""
+        result = await self._session.execute(
+            select(ProductSlugHistory.product_id).where(ProductSlugHistory.slug == slug)
+        )
+        return result.scalar_one_or_none()
+
+    async def _record_rename(self, product: Product, new_slug: str) -> None:
+        """Keep the slug the product is leaving, and forget the one it is taking.
+
+        Same transaction as the rename itself — the caller commits both or neither. The
+        new slug can only be in history as this product's own former address (`update`
+        refused any other); a live slug must never redirect, so that row goes.
+        """
+        reclaimed = await self._session.get(ProductSlugHistory, new_slug)
+        if reclaimed is not None:
+            await self._session.delete(reclaimed)
+
+        # A current slug is never in history, so normally there is nothing here; a row
+        # left by a race (or added by hand) is repointed rather than duplicated.
+        leaving = await self._session.get(ProductSlugHistory, product.slug)
+        if leaving is None:
+            self._session.add(ProductSlugHistory(slug=product.slug, product_id=product.id))
+        else:
+            leaving.product_id = product.id
+
     async def get_by_id(self, product_id: uuid.UUID) -> Product:
         result = await self._session.execute(
             select(Product)
@@ -685,6 +741,8 @@ class ProductService:
         """
         if await self._slug_taken(slug):
             raise SlugAlreadyExistsError
+        if await self.slug_history_owner(slug) is not None:
+            raise SlugInHistoryError
         await self._require_category(category_id)
         if is_featured:
             await self._require_featured_slot()
@@ -739,9 +797,15 @@ class ProductService:
         """
         product = await self.get_by_id(product_id)
 
-        new_slug = updates.get("slug")
-        if new_slug is not None and new_slug != product.slug and await self._slug_taken(new_slug):
-            raise SlugAlreadyExistsError
+        new_slug: str | None = updates.get("slug")
+        if new_slug == product.slug:
+            new_slug = None
+        if new_slug is not None:
+            if await self._slug_taken(new_slug):
+                raise SlugAlreadyExistsError
+            history_owner = await self.slug_history_owner(new_slug)
+            if history_owner is not None and history_owner != product.id:
+                raise SlugInHistoryError
 
         if "brand" in updates:
             updates["brand"] = await self.canonical_brand(updates["brand"])
@@ -769,6 +833,9 @@ class ProductService:
         }
         if variants is None and single_fields and len(product.live_variants) > 1:
             raise ProductHasVariantsError
+
+        if new_slug is not None:
+            await self._record_rename(product, new_slug)
 
         for field, value in updates.items():
             setattr(product, field, value)

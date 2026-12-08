@@ -141,6 +141,19 @@ const MESSAGES: Record<string, string> = {
     не доходит, она отвечает на 410 переадресацией в каталог (`pages/catalog/[slug].tsx`).
   */
   product_gone: 'Этот товар сняли с продажи - посмотрите, что есть в каталоге сейчас.',
+  /*
+    404 от `GET /products/{slug}` по прежнему адресу переименованного товара; рядом с
+    кодом приходит нынешний `slug`. Страница товара отвечает на него постоянной
+    переадресацией (`pages/catalog/[slug].tsx`) — текст на случай, если код всплывёт
+    где-то ещё.
+  */
+  product_moved: 'Товар переехал на новый адрес - найдите его в каталоге.',
+  /*
+    409 из формы товара: этот адрес раньше был у другого товара и ведёт на него.
+    Занять его нельзя, пока не пропадёт переадресация (`SlugInHistoryError`).
+  */
+  slug_in_history:
+    'Этот адрес (slug) раньше был у другого товара и теперь ведёт на него. Выберите другой slug.',
   product_image_not_found: 'Фотография не найдена - её уже удалили. Обновите страницу.',
   category_not_found: 'Категория не найдена - возможно, её удалили. Обновите страницу.',
   category_parent_not_found: 'Выбранного раздела больше нет - обновите страницу и выберите заново',
@@ -531,10 +544,14 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
 
   'admin.product.create': {
     slug_already_exists: 'Товар с таким адресом (slug) уже есть. Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него - новый товар его занять не может. Измените slug.',
     category_not_found: 'Выбранной категории больше нет - обновите страницу и выберите заново',
   },
   'admin.product.update': {
     slug_already_exists: 'Другой товар уже занял этот адрес (slug). Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него. Выберите другой slug.',
     product_not_found: 'Товар удалён - сохранять нечего. Вернитесь к списку.',
   },
   'admin.product.images': {
@@ -998,14 +1015,26 @@ export class ApiError extends Error {
   readonly code: string
   /** Разбор 422: имя поля → готовая подпись под инпут. Пусто для остальных ошибок. */
   readonly fields: Readonly<Record<string, string>>
+  /**
+   * Остальные поля тела рядом с `detail`. Почти всегда пусто; заполнено там, где
+   * коду нужен довесок, — `product_moved` несёт `slug`, по которому товар живёт
+   * теперь (`movedProductSlug` в `endpoints/catalog.ts`).
+   */
+  readonly extra: Readonly<Record<string, unknown>>
   /** Разбор 422 в исходном виде — из него собирается текст под нужную область. */
   private readonly issues: readonly IFieldIssue[]
 
-  constructor(status: number, code: string, issues: readonly IFieldIssue[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    issues: readonly IFieldIssue[] = [],
+    extra: Readonly<Record<string, unknown>> = {}
+  ) {
     super(resolveMessage(code, status, issues))
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.extra = extra
     this.issues = issues
     this.fields = Object.fromEntries(
       issues
@@ -1033,19 +1062,23 @@ export const messageForError = (cause: unknown, scope: ErrorScope): string =>
 /** Превращает неуспешный ответ в `ApiError`, не бросая на пустом/нечитаемом теле. */
 export const toApiError = async (response: Response): Promise<ApiError> => {
   let detail: unknown = null
+  let extra: Record<string, unknown> = {}
 
   try {
     const payload: unknown = await response.json()
 
     if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
-      detail = (payload as { detail: unknown }).detail
+      const { detail: code, ...rest } = payload as { detail: unknown } & Record<string, unknown>
+
+      detail = code
+      extra = rest
     }
   } catch {
     detail = null
   }
 
   if (typeof detail === 'string') {
-    return new ApiError(response.status, detail)
+    return new ApiError(response.status, detail, [], extra)
   }
 
   if (Array.isArray(detail)) {

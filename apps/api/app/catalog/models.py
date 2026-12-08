@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    func,
     text,
 )
 from sqlalchemy import Enum as SAEnum
@@ -272,3 +273,25 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     product: Mapped["Product"] = relationship(back_populates="variants")
+
+
+class ProductSlugHistory(Base):
+    """An address a product used to have, so that the old URL can redirect to the new one.
+
+    Written by `ProductService.update` whenever a product's slug changes — the only path
+    that renames one (the import is keyed by slug and never does). Rows point at the
+    *product*, not at the next slug, so a chain of renames A → B → C resolves to C in one
+    hop: both A and B name the product, and the product knows its current slug.
+
+    A slug is never live and in history at once: a product taking back one of its old
+    slugs deletes the row, and a slug in history is refused to every other product
+    (`slug_in_history`) — see `docs/seo.md`, "URLs that survive a buying round".
+    """
+
+    __tablename__ = "product_slug_history"
+
+    slug: Mapped[str] = mapped_column(String(255), primary_key=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

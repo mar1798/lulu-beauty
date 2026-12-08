@@ -96,7 +96,7 @@ Public and customer-facing:
 | `POST`                        | `/auth/refresh`, `/auth/logout`               |                                                                                                                                                                |
 | `GET`                         | `/categories`, `/brands`                      |                                                                                                                                                                |
 | `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`.                                               |
-| `GET`                         | `/products/{slug}`                            |                                                                                                                                                                |
+| `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                         |
 | `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                    |
 | `GET`                         | `/cycles/active`                              |                                                                                                                                                                |
 | `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                            |
@@ -280,6 +280,7 @@ super_admin_not_assignable                          super_admin_only
 featured_limit_reached
 product_gone              product_image_not_found   product_not_found
 product_has_variants      product_variants_empty    slug_already_exists
+product_moved             slug_in_history
 too_many_variants         variant_volume_duplicate
 telegram_account_not_linked                         telegram_auth_expired
 telegram_auth_invalid     telegram_webhook_forbidden
@@ -305,6 +306,19 @@ and 404s the second, so a withdrawn product's URL keeps whatever search signals 
 withdrawal here is not: the xlsx import revives a product it meets again, and the admin can
 restore one by hand.
 
+`product_moved` is the third answer of the same endpoint: the slug is not anyone's current
+one, but it is in `product_slug_history` — a slug the product had before the owner renamed
+it. It is a 404 so that a client unaware of the code reads it as "not here", and the body is
+the usual envelope plus the address to go to: `{"detail": "product_moved", "slug": "<current>"}`
+(`ProductMovedResponse`, returned as a `JSONResponse` from the route, since `HTTPException`
+carries nothing beside `detail`). Not a 3xx: the site fetches with `fetch`, which would follow
+it silently and render the product under the old URL. The site turns it into a permanent
+redirect ([seo.md](seo.md#urls-that-survive-a-buying-round)). If the product behind the old
+slug has been withdrawn, the answer is `product_gone`, as behind its current slug.
+
+`slug_in_history` (409) is the admin form's refusal to create a product on — or rename
+another product to — a slug that is in that history. See "Product slug history" below.
+
 The six variant codes are all 409s the owner's product form can point at a row with: an
 empty list of variants, the same (volume, shade) twice, past `MAX_PRODUCT_VARIANTS`, a flat
 price/volume/stock sent to a product sold in several, a shade on some rows but not all
@@ -314,6 +328,32 @@ partial unique index at flush.
 
 **Money** is integer `*_cents`. **Products are soft-deleted**, and so are their variants.
 See [domain.md](domain.md).
+
+## Product slug history
+
+`product_slug_history` (migration `2216686c74a3`, expanding: a new table only) maps each
+former product slug (primary key, so unique) to the product (`product_id`, FK
+`ON DELETE CASCADE`, indexed) plus `created_at`. Rules, all in `ProductService`:
+
+- **Written only by `update`**, the admin PATCH — the one path that renames a product. The
+  xlsx/csv import is keyed by slug, so it never renames; it only creates and updates. The row
+  is added to the caller's session next to the rename itself, so both commit or neither does.
+- **Rows point at the product, not at the next slug**, so a chain A → B → C needs no walk:
+  A and B both name the product, whose slug is C. `moved_to(slug)` is one join.
+- **A live slug never redirects.** A product taking back one of its own former slugs deletes
+  that row (and records the one it leaves). The public lookup also reads `products` first, so
+  even a row left behind by a race loses to a live product.
+- **A former slug is reserved for its product.** Creating a product on it, or renaming another
+  product to it, is `409 slug_in_history`; the import reports such a row as a row error naming
+  the current slug and applies the rest of the file. Refusal was chosen over "the new product
+  wins and the row is dropped" because the likely way to hit it is a price list written before
+  the rename: taking the slug over would silently create a twin of the renamed product and kill
+  the redirect the history exists for. This matches the old rule for withdrawn products — a
+  soft-deleted product keeps its slug too. To free a former slug on purpose, delete its row in
+  the database.
+- Renames made before this table existed left nothing behind. A row can be inserted by hand
+  (`INSERT INTO product_slug_history (slug, product_id) VALUES (...)`); nothing checks the old
+  slug against `SLUG_PATTERN`, so a legacy slug with a colon works as well.
 
 ## Promotions and promo codes
 

@@ -10,7 +10,7 @@ from app.auth.dependencies import CurrentUser, require_admin
 from app.auth.models import Role
 from app.catalog.models import Category, Product, ProductImage, ProductVariant
 from app.catalog.results import CatalogSuggestions
-from app.catalog.service import FeaturedLimitError
+from app.catalog.service import FeaturedLimitError, SlugInHistoryError
 from app.catalog.shades import ShadeLabel
 from app.catalog.sorting import DEFAULT_ORDER, ProductOrder, SortDirection, SortField
 from app.db import get_session
@@ -52,9 +52,12 @@ def _product(*, deleted_at: datetime | None = None) -> Product:
     return product
 
 
-def _service(mock_service_cls: MagicMock, product: Product | None) -> MagicMock:
+def _service(
+    mock_service_cls: MagicMock, product: Product | None, moved_to: Product | None = None
+) -> MagicMock:
     service = mock_service_cls.return_value
     service.get_by_slug = AsyncMock(return_value=product)
+    service.moved_to = AsyncMock(return_value=moved_to)
     return service
 
 
@@ -80,6 +83,27 @@ async def test_withdrawn_product_is_gone_not_missing(client: AsyncClient) -> Non
     assert service.get_by_slug.await_args.kwargs == {"include_deleted": True}
     assert response.status_code == 410
     assert response.json()["detail"] == "product_gone"
+
+
+async def test_former_slug_answers_with_the_current_one(client: AsyncClient) -> None:
+    """A renamed product: its own code, and the slug the site redirects to permanently."""
+    with patch("app.catalog.router.ProductService") as mock_service_cls:
+        service = _service(mock_service_cls, None, moved_to=_product())
+        response = await client.get("/products/old-rose-serum")
+
+    service.moved_to.assert_awaited_once_with("old-rose-serum")
+    assert response.status_code == 404
+    assert response.json() == {"detail": "product_moved", "slug": "rose-serum"}
+
+
+async def test_former_slug_of_a_withdrawn_product_is_gone(client: AsyncClient) -> None:
+    """Withdrawn behind an old slug answers as behind the current one — no detour via it."""
+    with patch("app.catalog.router.ProductService") as mock_service_cls:
+        _service(mock_service_cls, None, moved_to=_product(deleted_at=datetime.now(UTC)))
+        response = await client.get("/products/old-rose-serum")
+
+    assert response.status_code == 410
+    assert response.json() == {"detail": "product_gone"}
 
 
 async def test_live_product_carries_its_modification_time(client: AsyncClient) -> None:
@@ -321,3 +345,18 @@ async def test_gallery_save_passes_alt_only_for_photos_that_send_one(
     arrangement = mock_service_cls.return_value.arrange_images.call_args.args[1]
     assert (arrangement[0].alt, arrangement[0].alt_given) == ("Tube, front", True)
     assert (arrangement[1].alt, arrangement[1].alt_given) == (None, False)
+
+
+async def test_a_former_slug_of_another_product_is_a_conflict(client: AsyncClient) -> None:
+    """Its own code, not `slug_already_exists`: the form says whose address it was."""
+    app.dependency_overrides[require_admin] = lambda: CurrentUser(id=uuid.uuid4(), role=Role.ADMIN)
+    with patch("app.catalog.router.ProductService") as mock_service_cls:
+        service = mock_service_cls.return_value
+        service.variant_prices = AsyncMock(return_value={})
+        service.variant_shades = AsyncMock(return_value={})
+        service.live_variant_ids = AsyncMock(return_value=set())
+        service.update = AsyncMock(side_effect=SlugInHistoryError)
+        response = await client.patch(f"/admin/products/{uuid.uuid4()}", json={"slug": "old-one"})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "slug_in_history"
