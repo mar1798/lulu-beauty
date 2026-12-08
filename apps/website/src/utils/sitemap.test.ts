@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { absoluteImageUrl, buildSitemap } from './sitemap'
+import { absoluteImageUrl, buildSitemap, STATIC_SITEMAP_ENTRIES } from './sitemap'
 
 const SITE = 'https://sululu.store'
 const IMAGE_NS = 'http://www.google.com/schemas/sitemap-image/1.1'
@@ -48,5 +48,26 @@ describe('карта сайта', () => {
     expect(absoluteImageUrl(SITE, 'files/a.webp')).toBeNull()
     expect(absoluteImageUrl(SITE, '')).toBeNull()
     expect(absoluteImageUrl(SITE, undefined)).toBeNull()
+  })
+})
+
+describe('статические адреса карты', () => {
+  it('включают справочные страницы фазы 5 рядом с витриной и политикой', () => {
+    const paths = STATIC_SITEMAP_ENTRIES.map(entry => entry.path)
+
+    expect(paths).toEqual(['/', '/catalog', '/delivery', '/about', '/contacts', '/privacy'])
+  })
+
+  it('не выдумывают lastmod статическим страницам', () => {
+    // Машинной даты правки у статики нет, а дата сборки была бы ложью.
+    expect(STATIC_SITEMAP_ENTRIES.every(entry => entry.lastModified === undefined)).toBe(true)
+  })
+
+  it('справочные страницы попадают в XML абсолютными адресами', () => {
+    const xml = buildSitemap(SITE, STATIC_SITEMAP_ENTRIES)
+
+    expect(xml).toContain('<loc>https://sululu.store/delivery</loc>')
+    expect(xml).toContain('<loc>https://sululu.store/about</loc>')
+    expect(xml).toContain('<loc>https://sululu.store/contacts</loc>')
   })
 })

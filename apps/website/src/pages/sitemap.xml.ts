@@ -1,7 +1,7 @@
 import type { GetServerSideProps } from 'next'
 import { listProducts } from '@/services/endpoints/catalog'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
-import { buildSitemap, type ISitemapEntry } from '@/utils/sitemap'
+import { buildSitemap, STATIC_SITEMAP_ENTRIES, type ISitemapEntry } from '@/utils/sitemap'
 import { publicConfig } from '@/сonfig'
 
 /**
@@ -12,8 +12,9 @@ import { publicConfig } from '@/сonfig'
  * Компонент здесь формальность — ответ дописан в `res` и закрыт до того, как
  * Next дойдёт до рендера.
  *
- * В карте только те адреса, которые **существуют сейчас**: главная, каталог и
- * страница каждого товара. Категории и бренды живут в query-параметрах
+ * В карте только те адреса, которые **существуют сейчас**: статические страницы
+ * (`STATIC_SITEMAP_ENTRIES` — главная, каталог, справочные, политика) и страница
+ * каждого товара. Категории и бренды живут в query-параметрах
  * (`/catalog?category=…`) — это не отдельные страницы, и в карту они попадут,
  * когда появятся настоящими маршрутами (фаза 3 плана).
  *
@@ -49,21 +50,6 @@ const SERVICE_UNAVAILABLE = 503
 
 /** Час — столько же, сколько живёт ISR-кеш витрины; карту незачем собирать чаще. */
 const CACHE_CONTROL = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400'
-
-/**
- * Статические публичные адреса. Приватное (корзина, заявки, вход) закрыто в `robots.txt`.
- *
- * Политика обработки данных здесь наравне с витриной: на неё ссылается бот в первом
- * сообщении, её ищут поиском по названию магазина, и закрывать её от индексации значило
- * бы прятать документ, который существует ровно затем, чтобы его нашли. `lastmod` у неё
- * нет по той же причине, что у главной: дата редакции живёт в самой странице, а честной
- * машинной даты правки у статического файла не существует.
- */
-const STATIC_ENTRIES: readonly ISitemapEntry[] = [
-  { path: '/' },
-  { path: '/catalog' },
-  { path: '/privacy' },
-]
 
 /**
  * `updatedAt` в виде, который понимает формат карты сайта (W3C Datetime).
@@ -142,7 +128,7 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   res.setHeader('Cache-Control', CACHE_CONTROL)
   res.end(
     buildSitemap(publicConfig('siteUrl'), [
-      ...STATIC_ENTRIES,
+      ...STATIC_SITEMAP_ENTRIES,
       ...(await collectPromotionEntries()),
       ...productEntries,
     ])

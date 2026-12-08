@@ -49,6 +49,9 @@ const PUBLIC_PATHS = [
   '/catalog',
   '/catalog/some-product',
   '/privacy',
+  '/delivery',
+  '/about',
+  '/contacts',
   '/promotions/some-promo',
   '/sitemap.xml',
 ]

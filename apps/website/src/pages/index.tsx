@@ -29,6 +29,7 @@ import { HomeTemplate } from 'widgets/templates'
 import { pluralize, staggerDelay, topLevelCategories } from 'widgets/utils'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { AddToCartButton } from '@/components/AddToCartButton'
+import { DeliveryNote } from '@/components/DeliveryNote'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { WishlistButton } from '@/components/WishlistButton'
@@ -796,7 +797,7 @@ const HomePage: React.FC<IHomePageProps> = ({
                 background={CTA_DECOR}
                 title="Вход и подтверждение - в Telegram"
                 description="Бот заводит аккаунт, подтверждает вход, присылает счёт по заявке и принимает чек. Через него же можно написать магазину."
-                note="Оплата - переводом, чек отправляете боту. Доставка обсуждается лично"
+                note={<DeliveryNote />}
                 actions={
                   /*
                     Чистая ссылка на бота, без `?start=`. Без настроенного имени

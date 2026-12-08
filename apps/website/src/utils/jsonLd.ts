@@ -7,7 +7,7 @@ import {
   variantShades,
   variantVolumes,
 } from 'widgets/utils'
-import { INSTAGRAM_URL } from '@/utils/contacts'
+import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
 import {
   absoluteUrl,
   productDescription,
@@ -15,7 +15,6 @@ import {
   SITE_DESCRIPTION,
   SITE_NAME,
 } from '@/utils/seo'
-import { publicConfig } from '@/сonfig'
 
 /**
  * Микроразметка `schema.org` — то же, что уже написано на странице, но в
@@ -71,11 +70,7 @@ function priceUnits(priceCents: number): string {
  * `favicon.ico` при обходе главной, и разметка на него не влияет.
  */
 export function storeLd(): IJsonLdNode {
-  const botUsername = publicConfig('telegramBotUsername')
-
-  const sameAs = [INSTAGRAM_URL, botUsername === '' ? null : `https://t.me/${botUsername}`].filter(
-    (link): link is string => link !== null
-  )
+  const sameAs = [INSTAGRAM_URL, telegramBotUrl()].filter((link): link is string => link !== null)
 
   return {
     '@context': SCHEMA_CONTEXT,

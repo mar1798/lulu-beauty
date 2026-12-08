@@ -8,7 +8,7 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed.
@@ -44,7 +44,8 @@ route.
 XML into `res` and closes the response; the default export is a component that renders `null`
 and is never reached.
 
-It lists the home page, `/catalog`, `/privacy`, one URL per **running promotion**, and one URL per product, walking `GET /products` in pages
+It lists the static pages (`STATIC_SITEMAP_ENTRIES` in `src/utils/sitemap.ts`: the home page,
+`/catalog`, `/delivery`, `/about`, `/contacts`, `/privacy`), one URL per **running promotion**, and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
 cannot spin forever. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
@@ -55,8 +56,8 @@ Two decisions worth keeping:
   the public product response now carries; a build date or "today" would be a fabrication, and
   Google stops trusting `lastmod` across the whole file once it catches one. The home page and
   the catalogue have no honest modification date of their own — both are assembled out of the
-  whole catalogue — so they carry no tag. `/privacy` carries none either: its revision date is
-  written into the page itself, and a static file has no machine-readable one. `<changefreq>` and `<priority>` are never written:
+  whole catalogue — so they carry no tag. `/privacy` and the trust pages carry none either: a static page
+  has no machine-readable modification date, and the build date would be a fabrication. `<changefreq>` and `<priority>` are never written:
   Google has ignored them since 2023.
 - **API failure answers `503`, not a short sitemap.** A map missing half the catalogue reads
   as "those URLs are gone". A `503` with `Retry-After` is re-fetched; a truncated list is
@@ -152,6 +153,35 @@ catalogue changes: that the four sections are face care, hair care, sets and gad
 used to call the whole catalogue Korean; it no longer does, because the range isn't only Korean
 any more.
 
+### Trust pages
+
+`/delivery` («Доставка и оплата»), `/about` («О магазине») and `/contacts` («Контакты») are
+plain SSG pages (`SEO_PLAN.md`, phase 5), built on the `InfoTemplate` widget through
+`components/InfoPage.tsx`, which renders `PageMeta`, the visible `Breadcrumbs` and their
+`BreadcrumbList` (Главная > the page) from one array. Path, `h1`, `<title>` and description
+live in `src/utils/infoPages.ts` — pure, like `promotionSeo.ts`, so the sitemap and
+`infoPages.test.ts` read it without mocks; the test holds every title to 60 characters and
+every description to 140–160. The footer links all three on every page (column
+«Покупателям», from the same `INFO_PAGES`), and the footer note and the home page's CTA note
+(`components/DeliveryNote.tsx`) link «Доставка - по Бишкеку, регионам и в Казахстан» to
+`/delivery`.
+
+**Every claim on these pages comes from the owner's facts table** in `SEO_PLAN.md`, section 6
+(«Факты владельца (08.12.2026)»), or from how the shop actually works (`domain.md`: the
+buying round, the bill and the receipt in the bot). So: delivery to Bishkek, the regions of
+Kyrgyzstan and Kazakhstan (the last two through intermediary couriers), up to 5 working days
+from the close of the round, the cost "agreed separately, depends on the address" — **no
+number**, because there is none — pickup by arrangement, transfer to a card (О!Деньги, Бакай
+Банк, MBank, Simbank), returns only for defects reported within 3 days. `/about` says Korean
+brands come straight from Korea and says **nothing** about where the other brands come from;
+the barcode line is the owner's soft wording (the barcode lets you check the producer and the
+country) and promises nothing about spotting fakes. There is no biography, founding year,
+team or warehouse. `/contacts` lists the Instagram and the bot — no phone, no address, and
+therefore no `LocalBusiness`/`PostalAddress` markup. The bot's name comes from
+`NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (`telegramBotUrl` in `utils/contacts.ts`), as everywhere
+else. When the facts change, the table in the plan, these pages and `DeliveryNote` change
+together.
+
 ### Promotion pages
 
 `/promotions/[slug]` is self-canonical like every public page. The `<title>` is «<название> -
@@ -176,17 +206,20 @@ not apply: `ld+json` is a data block, the browser never executes it.
 
 What each page carries:
 
-| Page                 | Nodes                                                                     |
-| -------------------- | ------------------------------------------------------------------------- |
-| every page (`_app`)  | `OnlineStore`: `logo`/`image`, and `sameAs` to the Instagram and the bot  |
-| `/`                  | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section |
-| `/catalog`           | `ItemList` of the products currently on screen                            |
-| `/catalog/[slug]`    | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`   |
-| `/promotions/[slug]` | `BreadcrumbList`                                                          |
+| Page                               | Nodes                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| every page (`_app`)                | `OnlineStore`: `logo`/`image`, and `sameAs` to the Instagram and the bot  |
+| `/`                                | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section |
+| `/catalog`                         | `ItemList` of the products currently on screen                            |
+| `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`   |
+| `/promotions/[slug]`               | `BreadcrumbList`                                                          |
+| `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                     |
 
 The rule the whole file is written around: **markup states only what the same page shows a
 visitor.** So there is no `aggregateRating` or `review` (the shop has no real reviews), no
-delivery terms inside `Offer` (the site does not state any yet — that is phase 5), and no
+delivery terms inside `Offer` yet (the site states them on `/delivery` now, but not on the
+product page itself, and markup must match the page it sits on — that is `SEO_PLAN.md` 8.5
+and 8.6), and no
 `BreadcrumbList` on the catalogue, which draws no breadcrumb trail. The product page builds
 one array and feeds it to both the visible `Breadcrumbs` and the markup, because two copies
 drift apart at the first edit; the FAQ nodes take the page's own array for the same reason,
@@ -354,7 +387,8 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 ## Not done yet
 
 Tracked in `SEO_PLAN.md`: category and brand routes (and the `BreadcrumbList`/`ItemList` that
-come with them), per-product content, the trust pages (`/about`, `/delivery`, `/contacts`),
+come with them), per-product content, the purchase facts on the product page and in its
+`Offer` (8.5, 8.6 — the trust pages themselves are shipped, see "Trust pages" above),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to
 (phases 8 and 9 of the plan), is in part A of `SEO_AUDIT.md`.

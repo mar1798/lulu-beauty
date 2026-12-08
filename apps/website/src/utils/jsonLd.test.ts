@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { IProduct } from 'widgets/types'
-import { productLd, variantUrl } from './jsonLd'
+import { breadcrumbsLd, productLd, storeLd, variantUrl } from './jsonLd'
+import { DELIVERY_PAGE, infoBreadcrumbs } from './infoPages'
+import { INSTAGRAM_URL } from './contacts'
 
 /* Баррели `widgets/*` тянут стили vanilla-extract — подмена та же, что в `seo.test.ts`. */
 vi.mock('widgets/atoms', () => ({
@@ -208,5 +210,27 @@ describe('productLd и варианты', () => {
 
   it('адрес варианта - страница товара с параметром', () => {
     expect(variantUrl('krem', 'v 1')).toBe('http://localhost:3000/catalog/krem?variant=v%201')
+  })
+})
+
+describe('справочные страницы и магазин', () => {
+  it('BreadcrumbList справочной страницы - «Главная» и она сама, адреса абсолютные', () => {
+    const node = breadcrumbsLd(infoBreadcrumbs(DELIVERY_PAGE))
+    const items = node.itemListElement as { position: number; name: string; item: string }[]
+
+    expect(node['@type']).toBe('BreadcrumbList')
+    expect(items.map(item => [item.position, item.name])).toEqual([
+      [1, 'Главная'],
+      [2, 'Доставка и оплата'],
+    ])
+    expect(items[1].item).toMatch(/^https?:\/\/.+\/delivery$/)
+  })
+
+  it('sameAs магазина - Instagram, а бот только с заданным именем', () => {
+    // В тестах имя бота не задано: ссылки в никуда в разметке быть не должно.
+    const sameAs = storeLd().sameAs as string[]
+
+    expect(sameAs).toContain(INSTAGRAM_URL)
+    expect(sameAs.every(link => !link.endsWith('t.me/'))).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import { style } from '@vanilla-extract/css'
+import { globalStyle, style } from '@vanilla-extract/css'
 import { border, color, font, transition } from '../../styling/lib'
 import { media } from '../../styling/lib/media'
 import { flexColumn, flexRow, focusVisibleRing, gridAutoFit } from '../../styling/mixin'
@@ -72,6 +72,17 @@ export const bottom = style({
 export const note = style({
   font: font('12/20'),
   color: color.neutral('400'),
+})
+
+/** Ссылка внутри служебной строки («Доставка - …» ведёт на `/delivery`): подчёркнута, наведение - марка. */
+globalStyle(`${note} a`, {
+  textDecoration: 'underline',
+  textUnderlineOffset: '0.2em',
+  transition: transition('color'),
+})
+
+globalStyle(`${note} a:hover`, {
+  color: color.brand('300'),
 })
 
 /**

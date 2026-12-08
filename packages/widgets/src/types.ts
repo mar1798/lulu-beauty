@@ -1187,7 +1187,8 @@ export interface IFooterColumn {
 export interface IFooterProps {
   columns: IFooterColumn[]
   copyright: string
-  note?: string
+  /** Служебная строка у копирайта. Может нести ссылку (`AppLink`) - она подчёркнута. */
+  note?: ReactNode
   /**
    * Сезонный декор подвала (ёлки и т. п.). Слой `absolute` на весь подвал, под
    * содержимым, без кликов и с `overflow: hidden`: места в потоке не занимает и
@@ -1417,8 +1418,8 @@ export interface IHomeCtaProps {
   description?: string
   /** Кнопки. Адрес бота знает страница. */
   actions: ReactNode
-  /** Мелкая приписка под кнопками. */
-  note?: string
+  /** Мелкая приписка под кнопками. Может нести ссылку (`AppLink`) - она подчёркнута. */
+  note?: ReactNode
   /** Слот под `DecorField`. */
   background?: ReactNode
 }
@@ -2220,6 +2221,38 @@ export interface ILegalTemplateProps {
   summary?: string
   sections: ILegalSection[]
   /** Слот под контакты: куда писать по поводу написанного выше. */
+  footer?: ReactNode
+}
+
+/**
+ * Блок раздела справочной страницы: строка - абзац, массив строк - список,
+ * элемент - как есть (абзац со ссылкой внутри, который строкой не передать).
+ */
+export type IInfoBlock = string | string[] | React.ReactElement
+
+export interface IInfoSection {
+  /** Якорь раздела: на него ссылаются подвал и другие страницы (`/delivery#payment`). */
+  id: string
+  title: string
+  body: IInfoBlock[]
+}
+
+/** Строка сводки «коротко»: что и как, одной парой. */
+export interface IInfoFact {
+  label: string
+  value: string
+}
+
+export interface IInfoTemplateProps {
+  /** Слот под `Breadcrumbs`: та же цепочка, что уходит в `BreadcrumbList`. */
+  breadcrumbs?: ReactNode
+  title: string
+  /** Вводный абзац под заголовком. */
+  lead?: string
+  /** Сводка главного над разделами - то, что человек должен понять за секунду. */
+  facts?: IInfoFact[]
+  sections: IInfoSection[]
+  /** Слот под приписку внизу: куда писать с вопросами. */
   footer?: ReactNode
 }
 
