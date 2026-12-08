@@ -53,6 +53,8 @@ const PUBLIC_PATHS = [
   '/about',
   '/contacts',
   '/promotions/some-promo',
+  '/brands',
+  '/brands/b-lab',
   '/sitemap.xml',
 ]
 

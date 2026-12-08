@@ -1,7 +1,12 @@
 import type { GetServerSideProps } from 'next'
-import { listProducts } from '@/services/endpoints/catalog'
+import { listBrandPages, listProducts } from '@/services/endpoints/catalog'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
-import { buildSitemap, STATIC_SITEMAP_ENTRIES, type ISitemapEntry } from '@/utils/sitemap'
+import {
+  brandSitemapEntries,
+  buildSitemap,
+  STATIC_SITEMAP_ENTRIES,
+  type ISitemapEntry,
+} from '@/utils/sitemap'
 import { publicConfig } from '@/сonfig'
 
 /**
@@ -14,9 +19,11 @@ import { publicConfig } from '@/сonfig'
  *
  * В карте только те адреса, которые **существуют сейчас**: статические страницы
  * (`STATIC_SITEMAP_ENTRIES` — главная, каталог, справочные, политика) и страница
- * каждого товара. Категории и бренды живут в query-параметрах
+ * каждого товара. Оглавление брендов `/brands` стоит среди статики, а страницы
+ * брендов - только индексируемые (с текстом владельца и хотя бы двумя
+ * товарами, `utils/brandPages.ts`). Категории живут в query-параметрах
  * (`/catalog?category=…`) — это не отдельные страницы, и в карту они попадут,
- * когда появятся настоящими маршрутами (фаза 3 плана).
+ * когда появятся настоящими маршрутами (3.1 плана).
  *
  * Товар, которого нет в текущем сборе, из карты **не исчезает**: его страница
  * жива и отвечает 200, а вычеркнуть адрес из карты — сказать поисковику, что
@@ -108,6 +115,19 @@ async function collectPromotionEntries(): Promise<ISitemapEntry[]> {
   }
 }
 
+/**
+ * Индексируемые страницы брендов. Отказ списка карту не роняет, как и у акций:
+ * поисковик, не увидевший их один раз, перечитает карту через час, а сами
+ * страницы от этого не перестают отвечать.
+ */
+async function collectBrandEntries(): Promise<ISitemapEntry[]> {
+  try {
+    return brandSitemapEntries(await listBrandPages())
+  } catch {
+    return []
+  }
+}
+
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   let productEntries: ISitemapEntry[]
 
@@ -130,6 +150,7 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
     buildSitemap(publicConfig('siteUrl'), [
       ...STATIC_SITEMAP_ENTRIES,
       ...(await collectPromotionEntries()),
+      ...(await collectBrandEntries()),
       ...productEntries,
     ])
   )

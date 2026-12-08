@@ -122,3 +122,8 @@ MAX_BRAND_ALT_NAMES = 10
 # Other spellings of a brand the import recognises ("Centelian24" after a merge into
 # "Centellian24"). Never shown anywhere; they grow by one with every merge and rename.
 MAX_BRAND_ALIASES = 50
+
+# The owner's words about a brand on its page (`SEO_PLAN.md`, 3.2): two to four sentences of
+# facts now, the 150-250 words of 3.3 later. Plain text, paragraphs split by blank lines;
+# the same ceiling as a product description, which is the same kind of text.
+MAX_BRAND_DESCRIPTION_LENGTH = 2000

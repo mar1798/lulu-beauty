@@ -43,6 +43,8 @@ describe('AdminBrandsPanel', () => {
       slug: 'b-lab',
       altNames: ['Б Лаб', 'Би Лаб', 'Билаб'],
       aliases: [],
+      description:
+        'Фактический текст владельца о бренде: два-четыре предложения для страницы бренда.',
     })
   })
 
@@ -73,6 +75,27 @@ describe('AdminBrandsPanel', () => {
     expect(onMerge).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'brand-centelian' }),
       expect.objectContaining({ id: 'brand-centellian' })
+    )
+  })
+
+  it('показывает, есть ли текст для страницы бренда', () => {
+    renderWidget(<AdminBrandsPanel {...feedAdminBrandsPanel()} />)
+
+    expect(screen.getAllByText('Текст страницы бренда: есть')).toHaveLength(1)
+    expect(screen.getAllByText('Текст страницы бренда: нет')).toHaveLength(2)
+  })
+
+  it('отправляет текст страницы бренда и стирает его пустым полем', async () => {
+    const onUpdate = vi.fn()
+
+    renderWidget(<AdminBrandsPanel {...feedAdminBrandsPanel()} onUpdate={onUpdate} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Изменить «B:Lab»' }))
+    await userEvent.clear(screen.getByLabelText('Текст для страницы бренда'))
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить бренд' }))
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'brand-b-lab' }),
+      expect.objectContaining({ description: '' })
     )
   })
 })

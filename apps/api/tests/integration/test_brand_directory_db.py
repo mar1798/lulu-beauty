@@ -429,3 +429,88 @@ async def test_brand_names_come_from_the_directory_and_legacy_rows(
     await make_product(db_session, brand="Bloom", legacy_brand=True)
 
     assert await ProductService(db_session).list_brands() == ["Bloom", "Lulu"]
+
+
+# --- the public brand pages (SEO_PLAN.md, 3.2) -------------------------------------------
+
+
+async def test_the_hub_lists_only_brands_with_live_products(db_session: AsyncSession) -> None:
+    await make_product(db_session, slug="a", brand="Lulu")
+    await make_product(db_session, slug="b", brand="Lulu")
+    await make_product(db_session, slug="c", brand="anua")
+    await make_product(db_session, slug="d", brand="Gone", deleted_at=datetime.now(UTC))
+    await make_product(db_session, slug="e", brand="Lulu", deleted_at=datetime.now(UTC))
+
+    hub = await BrandService(db_session).public_directory()
+
+    # Alphabetical ignoring case; a withdrawn product counts for nothing.
+    assert [(entry.brand.name, entry.product_count) for entry in hub] == [
+        ("anua", 1),
+        ("Lulu", 2),
+    ]
+
+
+async def test_a_brand_page_is_found_by_slug_and_by_a_former_one(
+    db_session: AsyncSession,
+) -> None:
+    product = await make_product(db_session, slug="toner", brand="BLab")
+    await make_product(db_session, slug="gone", brand="BLab", deleted_at=datetime.now(UTC))
+    assert product.brand_entry is not None
+    service = BrandService(db_session)
+    await service.update(product.brand_entry.id, slug="b-lab")
+
+    entry = await service.by_slug("b-lab")
+    assert entry is not None
+    assert (entry.brand.name, entry.product_count) == ("BLab", 1)
+
+    # "blab" was its slug before the edit: no longer a page, a redirect.
+    assert await service.by_slug("blab") is None
+    moved = await service.moved_to("blab")
+    assert moved is not None and moved.slug == "b-lab"
+    assert await service.moved_to("never") is None
+
+
+async def test_the_brand_page_lists_products_by_the_brand_slug(db_session: AsyncSession) -> None:
+    await make_product(db_session, slug="toner", brand="B:Lab")
+    await make_product(db_session, slug="cream", brand="B:Lab")
+    await make_product(db_session, slug="serum", brand="Anua")
+
+    products, total = await ProductService(db_session).list_public(None, None, 1, 20, brand="b-lab")
+
+    assert total == 2
+    assert sorted(product.slug for product in products) == ["cream", "toner"]
+
+
+async def test_the_description_is_set_tidied_and_cleared(db_session: AsyncSession) -> None:
+    product = await make_product(db_session, brand="Anua")
+    assert product.brand_entry is not None
+    service = BrandService(db_session)
+
+    brand = await service.update(product.brand_entry.id, description=" Абзац.\r\n\r\n\r\nЕщё. ")
+    assert brand.description == "Абзац.\n\nЕщё."
+
+    # Omitted leaves it alone; empty clears it.
+    brand = await service.update(product.brand_entry.id, alt_names=["Ануа"])
+    assert brand.description == "Абзац.\n\nЕщё."
+    brand = await service.update(product.brand_entry.id, description="")
+    assert brand.description is None
+
+
+async def test_a_merge_keeps_the_target_text_or_takes_the_source_one(
+    db_session: AsyncSession,
+) -> None:
+    typo = await make_product(db_session, slug="cream", brand="Centelian24")
+    right = await make_product(db_session, slug="serum", brand="Centellian24")
+    other = await make_product(db_session, slug="toner", brand="Anua")
+    assert typo.brand_entry is not None and right.brand_entry is not None
+    assert other.brand_entry is not None
+    service = BrandService(db_session)
+    await service.update(typo.brand_entry.id, description="Текст опечатки.")
+
+    # The target had no text: the source's survives the merge.
+    target = await service.merge(typo.brand_entry.id, right.brand_entry.id)
+    assert target.description == "Текст опечатки."
+
+    await service.update(other.brand_entry.id, description="Текст Anua.")
+    target = await service.merge(right.brand_entry.id, other.brand_entry.id)
+    assert target.description == "Текст Anua."

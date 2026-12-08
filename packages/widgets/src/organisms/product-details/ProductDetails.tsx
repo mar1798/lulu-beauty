@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { type FC, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, m, useReducedMotion } from 'motion/react'
 import type { IBasicStyling, IProductDetailsProps } from '../../types'
+import { AppLink } from '../../atoms/app-link'
 import { Badge } from '../../atoms/badge'
 import { Heading } from '../../atoms/heading'
 import { Price } from '../../atoms/price'
@@ -59,6 +60,7 @@ const COMPACT_ACTION_WIDTH = 52
 export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   product,
   categoryName,
+  brandHref,
   selectedVariantId,
   onSelectVariant,
   quantity,
@@ -293,7 +295,19 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
               цветной акцент над заголовком, и в сером они читались как
               служебная подпись, а не как часть карточки товара.
             */}
-            {product.brand !== null && <Badge tone="brand">{product.brand}</Badge>}
+            {/*
+              С адресом страницы бренда метка - ссылка: «все товары B:Lab» ищут
+              именно с карточки, а странице бренда эта ссылка даёт вес
+              (SEO_PLAN.md, 3.2). Подпись ссылки - имя бренда, как и было.
+            */}
+            {product.brand !== null &&
+              (brandHref === undefined ? (
+                <Badge tone="brand">{product.brand}</Badge>
+              ) : (
+                <AppLink href={brandHref} className={styles.brandLink}>
+                  <Badge tone="brand">{product.brand}</Badge>
+                </AppLink>
+              ))}
             {categoryName !== undefined && categoryName !== null && (
               <Badge tone="brand">{categoryName}</Badge>
             )}

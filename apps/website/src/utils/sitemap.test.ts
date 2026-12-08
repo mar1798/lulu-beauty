@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { absoluteImageUrl, buildSitemap, STATIC_SITEMAP_ENTRIES } from './sitemap'
+import {
+  absoluteImageUrl,
+  brandSitemapEntries,
+  buildSitemap,
+  STATIC_SITEMAP_ENTRIES,
+} from './sitemap'
 
 const SITE = 'https://sululu.store'
 const IMAGE_NS = 'http://www.google.com/schemas/sitemap-image/1.1'
@@ -55,7 +60,15 @@ describe('статические адреса карты', () => {
   it('включают справочные страницы фазы 5 рядом с витриной и политикой', () => {
     const paths = STATIC_SITEMAP_ENTRIES.map(entry => entry.path)
 
-    expect(paths).toEqual(['/', '/catalog', '/delivery', '/about', '/contacts', '/privacy'])
+    expect(paths).toEqual([
+      '/',
+      '/catalog',
+      '/brands',
+      '/delivery',
+      '/about',
+      '/contacts',
+      '/privacy',
+    ])
   })
 
   it('не выдумывают lastmod статическим страницам', () => {
@@ -69,5 +82,17 @@ describe('статические адреса карты', () => {
     expect(xml).toContain('<loc>https://sululu.store/delivery</loc>')
     expect(xml).toContain('<loc>https://sululu.store/about</loc>')
     expect(xml).toContain('<loc>https://sululu.store/contacts</loc>')
+  })
+})
+
+describe('страницы брендов в карте сайта', () => {
+  it('только с текстом владельца и хотя бы двумя товарами', () => {
+    expect(
+      brandSitemapEntries([
+        { slug: 'b-lab', hasDescription: true, productCount: 3 },
+        { slug: 'pom7', hasDescription: true, productCount: 1 },
+        { slug: 'anua', hasDescription: false, productCount: 20 },
+      ])
+    ).toEqual([{ path: '/brands/b-lab' }])
   })
 })

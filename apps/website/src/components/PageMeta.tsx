@@ -67,12 +67,25 @@ interface IPageMetaProps {
   path: string
   /** Абсолютный адрес своей картинки — фотография товара вместо общей витрины. */
   image?: { url: string; alt: string }
+  /**
+   * Не индексировать страницу, но ходить по её ссылкам (`noindex, follow`):
+   * публичная страница, которой пока нечего сказать поисковику, — страница
+   * бренда без текста владельца (`utils/brandPages.ts`). `canonical` остаётся.
+   */
+  isNoindex?: boolean
 }
 
 /** Сменная часть превью. Для публичных страниц — приватным хватает `SiteMeta`. */
-export const PageMeta: React.FC<IPageMetaProps> = ({ title, description, path, image }) => (
+export const PageMeta: React.FC<IPageMetaProps> = ({
+  title,
+  description,
+  path,
+  image,
+  isNoindex = false,
+}) => (
   <Head>
     <title>{title}</title>
+    {isNoindex && <meta key="robots" name="robots" content="noindex, follow" />}
     <link key="canonical" rel="canonical" href={absoluteUrl(path)} />
     <meta key="og:title" property="og:title" content={title} />
     <meta key="og:url" property="og:url" content={absoluteUrl(path)} />

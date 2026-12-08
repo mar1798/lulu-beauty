@@ -3,7 +3,7 @@ import { color } from '../../styling/lib/color'
 import { font } from '../../styling/lib/font'
 import { rem } from '../../styling/lib/rem'
 import { media } from '../../styling/lib/media'
-import { flexColumn, flexRow } from '../../styling/mixin'
+import { flexColumn, flexRow, focusVisibleRing } from '../../styling/mixin'
 import { vars } from '../../styling/themes/contract.css'
 
 /**
@@ -31,6 +31,25 @@ export const tags = style({
   ...flexRow(6),
   flexWrap: 'wrap',
 })
+
+/**
+ * Метка бренда ссылкой на его страницу: выглядит той же меткой, подчёркивание
+ * появляется только при наведении - иначе строка меток пестрила бы.
+ */
+export const brandLink = style([
+  {
+    display: 'inline-flex',
+    borderRadius: vars.radius.pill,
+    textDecoration: 'none',
+    color: 'inherit',
+    ...media({
+      hoverAnimatable: {
+        selectors: { '&:hover': { textDecoration: 'underline' } },
+      },
+    }),
+  },
+  focusVisibleRing(),
+])
 
 /**
  * Русские написания под заголовком. Прижаты к нему (половина обычного шага

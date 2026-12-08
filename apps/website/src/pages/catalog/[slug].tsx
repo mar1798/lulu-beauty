@@ -19,6 +19,7 @@ import { isApiError } from '@/services/apiErrors'
 import { getProduct, listProducts, movedProductSlug } from '@/services/endpoints/catalog'
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
+import { brandPath } from '@/utils/brandPages'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
 import { productSummary } from '@/utils/productSummary'
 import { productDescription, productTitle } from '@/utils/seo'
@@ -190,10 +191,10 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       надолго — вернувшийся в следующем сборе товар открывался бы каталогом у
       всех, кто застал его снятым.
 
-      Цель у 301 в плане — категория или бренд товара. Таких маршрутов пока нет
-      (фаза 3), а выбирать между `?brand=` и `?category=` не из чего: тела у 410
-      нет, и это намеренно — цену и наличие снятого товара наружу отдавать
-      нечего. Когда маршруты появятся, адресом станет страница категории.
+      Цель у 301 в плане — категория или бренд товара. Страница бренда уже есть
+      (`/brands/<slug>`, 3.2), но бренда снятого товара здесь не узнать: тела у
+      410 нет, и это намеренно — цену и наличие снятого товара наружу отдавать
+      нечего. Когда появятся страницы категорий (3.1), решим, куда вести.
     */
     if (isApiError(error) && error.status === GONE) {
       return {
@@ -341,6 +342,16 @@ const ProductPage: React.FC<IProductPageProps> = ({
         <ProductDetails
           product={product}
           categoryName={categoryName}
+          /*
+            Метка бренда ведёт на страницу бренда (`SEO_PLAN.md`, 3.2) - адрес
+            из справочника. Товар, сохранённый прошлым релизом без бренда из
+            справочника, остаётся с меткой без ссылки.
+          */
+          brandHref={
+            product.brandInfo === undefined || product.brandInfo === null
+              ? undefined
+              : brandPath(product.brandInfo.slug)
+          }
           /*
             Предложение-факт вверху описания (`SEO_PLAN.md`, 9.3): что за
             товар, цена, куда доставят - одной фразой, которую можно

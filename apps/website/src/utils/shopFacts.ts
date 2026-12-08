@@ -55,6 +55,47 @@ export const CONFIRMATION = 'в Telegram, от бота магазина'
  */
 export const BARCODE_CHECK = 'по штрихкоду на упаковке можно проверить производителя и страну'
 
+/*
+ * Отдельные строки блоков «Коротко о покупке». Собраны из фактов владельца
+ * выше; из них составлены и список карточки товара, и список страницы бренда,
+ * чтобы одна и та же строка не расходилась между ними.
+ */
+const DELIVERY_FACT: IPurchaseFact = {
+  label: 'Доставка',
+  value: `${DELIVERY_AREA} - ${DELIVERY_TIME}, стоимость ${DELIVERY_COST}; возврат - ${RETURN_POLICY}`,
+  link: { href: '/delivery' },
+}
+
+const PAYMENT_FACT: IPurchaseFact = {
+  label: 'Оплата',
+  value: `после подтверждения заявки - ${PAYMENT_METHODS}`,
+  link: { href: '/delivery#payment' },
+}
+
+const ORDER_FACT: IPurchaseFact = {
+  label: 'Как заказать',
+  value: `${HOW_TO_ORDER}; подтверждение и счёт - ${CONFIRMATION}`,
+  link: { href: '/about#cycle' },
+}
+
+const BARCODE_FACT: IPurchaseFact = {
+  label: 'Проверка',
+  value: BARCODE_CHECK,
+  link: { href: '/about#barcode' },
+}
+
+/**
+ * Цены - словами страницы «О магазине» (`/about#prices`): выгодные, потому что
+ * товар закупается общим заказом по заявкам сбора. Без сравнения с другими
+ * магазинами («дешевле», «самые низкие») - это была бы неправда.
+ */
+const PRICES_FACT: IPurchaseFact = {
+  label: 'Цены',
+  value:
+    'выгодные - товар закупается общим заказом по всем заявкам сбора; в счёте - цены на момент подтверждения',
+  link: { href: '/about#prices' },
+}
+
 /**
  * Строки блока «Коротко о покупке» на карточке товара (`SEO_PLAN.md`, 8.5),
  * одинаковые для всех товаров. Подпись каждой ведёт на раздел справки, где
@@ -72,26 +113,24 @@ export const BARCODE_CHECK = 'по штрихкоду на упаковке мо
  * говорила бы то, чего посетитель на странице товара не видит.
  */
 export const PURCHASE_FACTS: readonly IPurchaseFact[] = [
-  {
-    label: 'Доставка',
-    value: `${DELIVERY_AREA} - ${DELIVERY_TIME}, стоимость ${DELIVERY_COST}; возврат - ${RETURN_POLICY}`,
-    link: { href: '/delivery' },
-  },
-  {
-    label: 'Оплата',
-    value: `после подтверждения заявки - ${PAYMENT_METHODS}`,
-    link: { href: '/delivery#payment' },
-  },
-  {
-    label: 'Как заказать',
-    value: `${HOW_TO_ORDER}; подтверждение и счёт - ${CONFIRMATION}`,
-    link: { href: '/about#cycle' },
-  },
-  {
-    label: 'Проверка',
-    value: BARCODE_CHECK,
-    link: { href: '/about#barcode' },
-  },
+  DELIVERY_FACT,
+  PAYMENT_FACT,
+  ORDER_FACT,
+  BARCODE_FACT,
+]
+
+/**
+ * Блок «Коротко о покупке» на странице бренда (`SEO_PLAN.md`, 3.2): модель
+ * сбора, цены без сравнений, доставка с Казахстаном и оплата. Те же строки, что
+ * на карточке, плюс цены; без проверки по штрихкоду - она про конкретную
+ * упаковку, а не про марку. Строки «откуда товар» нет по той же причине, что и
+ * на карточке: страны бренда каталог не знает.
+ */
+export const BRAND_PURCHASE_FACTS: readonly IPurchaseFact[] = [
+  ORDER_FACT,
+  PRICES_FACT,
+  DELIVERY_FACT,
+  PAYMENT_FACT,
 ]
 
 /** Фрагмент - с заглавной буквы и точкой: так он встаёт отдельным предложением. */

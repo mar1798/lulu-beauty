@@ -13,11 +13,15 @@ import { Input } from '../../atoms/input'
 import { Select } from '../../atoms/select'
 import { Skeleton } from '../../atoms/skeleton'
 import { Text } from '../../atoms/text'
+import { Textarea } from '../../atoms/textarea'
 import { SearchField } from '../../molecules/search-field'
 import * as styles from './AdminBrandsPanel.css'
 
 /**
  * Справочник брендов: список с правкой по месту и слиянием двух брендов в один.
+ *
+ * Здесь же владелец пишет текст для страницы бренда (`/brands/<slug>`): простые
+ * абзацы, без оформления. Без текста страница бренда остаётся вне индекса.
  *
  * Устроен как панель категорий (`AdminCategoriesPanel`): строка открывается
  * для правки здесь же, без отдельной страницы. Создавать бренд отсюда нельзя —
@@ -40,12 +44,15 @@ const SLUG_MAX_LENGTH = 255
 /** `MAX_ALT_NAME_LENGTH` и `MAX_BRAND_ALT_NAMES` бэкенда. */
 const ALT_NAME_MAX_LENGTH = 60
 const ALT_NAMES_MAX_COUNT = 10
+/** `MAX_BRAND_DESCRIPTION_LENGTH` бэкенда. */
+const DESCRIPTION_MAX_LENGTH = 2000
 
 interface IDraft {
   name: string
   slug: string
   altNames: string
   aliases: string
+  description: string
 }
 
 /** Строка «Б Лаб, Би Лаб» — в список; пустые куски выбрасываются. */
@@ -60,6 +67,7 @@ const toDraft = (brand: IAdminBrand): IDraft => ({
   slug: brand.slug,
   altNames: brand.altNames.join(', '),
   aliases: brand.aliases.join(', '),
+  description: brand.description ?? '',
 })
 
 const toValues = (draft: IDraft): IAdminBrandValues => ({
@@ -67,9 +75,13 @@ const toValues = (draft: IDraft): IAdminBrandValues => ({
   slug: draft.slug.trim(),
   altNames: splitNames(draft.altNames),
   aliases: splitNames(draft.aliases),
+  // Пустое поле - стереть текст: бэкенд отличает «пусто» от «не прислали».
+  description: draft.description.trim(),
 })
 
-const validate = (draft: IDraft): Record<'name' | 'slug' | 'altNames', string | null> => {
+const validate = (
+  draft: IDraft
+): Record<'name' | 'slug' | 'altNames' | 'description', string | null> => {
   const altNames = splitNames(draft.altNames)
 
   return {
@@ -93,6 +105,10 @@ const validate = (draft: IDraft): Record<'name' | 'slug' | 'altNames', string | 
         : altNames.some(name => name.length > ALT_NAME_MAX_LENGTH)
           ? `Каждое написание - не длиннее ${ALT_NAME_MAX_LENGTH} символов`
           : null,
+    description:
+      draft.description.trim().length > DESCRIPTION_MAX_LENGTH
+        ? `Текст длиннее ${DESCRIPTION_MAX_LENGTH} символов`
+        : null,
   }
 }
 
@@ -137,7 +153,13 @@ export const AdminBrandsPanel: FC<IAdminBrandsPanelProps & IBasicStyling> = ({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [mergingId, setMergingId] = useState<string | null>(null)
   const [mergeTargetId, setMergeTargetId] = useState('')
-  const [draft, setDraft] = useState<IDraft>({ name: '', slug: '', altNames: '', aliases: '' })
+  const [draft, setDraft] = useState<IDraft>({
+    name: '',
+    slug: '',
+    altNames: '',
+    aliases: '',
+    description: '',
+  })
 
   const draftErrors = validate(draft)
   const found = brands.filter(brand => matches(brand, query))
@@ -194,7 +216,7 @@ export const AdminBrandsPanel: FC<IAdminBrandsPanelProps & IBasicStyling> = ({
           value={draft.slug}
           maxLength={SLUG_MAX_LENGTH}
           required={true}
-          hint="Адрес будущей страницы бренда. Старый адрес бренд сохранит за собой."
+          hint="Адрес страницы бренда: /brands/b-lab. Старый адрес бренд сохранит за собой - он будет вести на новый."
           error={draftErrors.slug}
           onChange={next => {
             setDraft(current => ({ ...current, slug: next }))
@@ -208,6 +230,18 @@ export const AdminBrandsPanel: FC<IAdminBrandsPanelProps & IBasicStyling> = ({
           error={draftErrors.altNames}
           onChange={next => {
             setDraft(current => ({ ...current, altNames: next }))
+          }}
+        />
+        <Textarea
+          label="Текст для страницы бренда"
+          value={draft.description}
+          rows={5}
+          maxLength={DESCRIPTION_MAX_LENGTH}
+          placeholder="Что это за бренд и чем известен - 2-4 предложения фактов"
+          hint="Виден на странице бренда. Абзацы - через пустую строку. Пока текста нет, страница бренда закрыта от поисковиков; с текстом и хотя бы двумя товарами она попадает в поиск."
+          error={draftErrors.description}
+          onChange={next => {
+            setDraft(current => ({ ...current, description: next }))
           }}
         />
         <Input
@@ -294,6 +328,11 @@ export const AdminBrandsPanel: FC<IAdminBrandsPanelProps & IBasicStyling> = ({
         {brand.aliases.length > 0 && (
           <span className={styles.meta}>Прежние написания: {brand.aliases.join(', ')}</span>
         )}
+        <span className={styles.meta}>
+          {brand.description === null
+            ? 'Текст страницы бренда: нет'
+            : 'Текст страницы бренда: есть'}
+        </span>
       </div>
 
       <div className={styles.rowActions}>

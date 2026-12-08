@@ -244,7 +244,8 @@ NULL`), the same way deleting any category leaves its products without one.
 
 A brand used to be a free string on the product, and the catalogue collected spellings of one
 brand (`RoundLab`/`Round Lab`, `Centelian24`/`Centellian24`). It is a row of the brand
-directory now (`brands`, `SEO_PLAN.md` 8.2); the brand pages of phase 3.2 will be built on it.
+directory now (`brands`, `SEO_PLAN.md` 8.2), and the brand pages (`/brands/<slug>`, phase 3.2)
+are built on it.
 Storage, endpoints and the backwards-compatible string: [backend.md](backend.md#brand-directory).
 
 - **One brand per key.** Two spellings that differ only by case, spaces or punctuation are
@@ -256,7 +257,7 @@ Storage, endpoints and the backwards-compatible string: [backend.md](backend.md#
   by the owner only with spellings that really occur (`SEO_PLAN.md`, rule 2). `aliases` are
   former names — a merged brand's name, the name before a rename — never shown, there so that
   an old price list or an old `?brand=` link still means this brand. `formerSlugs` are former
-  addresses, for the redirect a brand page will need.
+  addresses; the brand page redirects them permanently to the current one.
 - **A string is matched** by the brand's name, then its aliases, then its Russian spellings;
   no key may belong to two brands (`brand_name_taken`), so the order never changes the answer.
   The product form, the import and the catalogue's `?brand=` filter all match this way, and the
@@ -271,6 +272,14 @@ Storage, endpoints and the backwards-compatible string: [backend.md](backend.md#
   import is saved. A brand still ends up without live products when its last one moves to
   another brand by hand or is withdrawn; it shows "0 товаров" in the directory and is cleaned
   up by merging it.
+- **A brand has an optional text** (`description`) — a few sentences of facts about the brand,
+  written by the owner on `/admin/brands`, plain paragraphs, at most 2000 characters. It is
+  shown on the brand page and never written by code (`SEO_PLAN.md`, rule 2). A brand page is
+  open to search engines only when the brand has that text **and** at least two live
+  products ([seo.md](seo.md#brand-pages)); a merge keeps the target's text, or the source's
+  when the target has none.
+- **A brand has a page only while it has live products.** The `/brands` hub lists brands with
+  at least one; a brand whose products are all withdrawn answers 404 on its page.
 - A promotion targets brands by **name**, compared like the directory compares them (case,
   spaces and punctuation do not count), and a product's brand also answers to its aliases and
   Russian spellings. So a promotion that named "RoundLab" still matches the products the

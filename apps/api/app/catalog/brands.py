@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import Brand, Product
 from app.catalog.slugs import slugify
-from app.common.limits import MAX_ALT_NAME_LENGTH
+from app.common.limits import MAX_ALT_NAME_LENGTH, MAX_BRAND_DESCRIPTION_LENGTH
 
 # What a brand without a single latin letter or digit gets as a slug ("Б" alone would
 # transliterate, but a name of punctuation would not). Numbered on collision like any other.
@@ -101,6 +101,37 @@ def require_names(values: Sequence[str], limit: int, *, what: str) -> list[str]:
     return names
 
 
+def normalize_description(value: str) -> str | None:
+    """A brand's text as it is stored: plain paragraphs, None when there is nothing.
+
+    Line endings become `\n`, trailing spaces go, and runs of blank lines shrink to one —
+    the page splits paragraphs on a blank line, so three empty lines are one break, not
+    three. Nothing else is touched: the text is the owner's.
+    """
+    lines = [line.rstrip() for line in value.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        if line.strip() == "":
+            if current:
+                paragraphs.append("\n".join(current))
+                current = []
+            continue
+        current.append(line)
+    if current:
+        paragraphs.append("\n".join(current))
+    text = "\n\n".join(paragraphs).strip()
+    return text or None
+
+
+def require_description(value: str) -> str | None:
+    """`normalize_description`, refused past `MAX_BRAND_DESCRIPTION_LENGTH` characters."""
+    text = normalize_description(value)
+    if text is not None and len(text) > MAX_BRAND_DESCRIPTION_LENGTH:
+        raise ValueError(f"description: at most {MAX_BRAND_DESCRIPTION_LENGTH} characters")
+    return text
+
+
 def brand_keys(brand: Brand) -> set[str]:
     """Every key that means this brand: its name, its aliases, its Russian spellings."""
     return {
@@ -139,6 +170,15 @@ def unique_slug(name: str, taken: set[str]) -> str:
 def taken_slugs(brands: Iterable[Brand]) -> set[str]:
     """Slugs a new brand may not take: every current one and every former one."""
     return {slug for brand in brands for slug in (brand.slug, *(brand.former_slugs or []))}
+
+
+@dataclass(frozen=True)
+class PublicBrand:
+    """A brand as its public page and the brand hub see it."""
+
+    brand: Brand
+    # Live (not withdrawn) products — what the page lists.
+    product_count: int
 
 
 @dataclass(frozen=True)
@@ -318,6 +358,41 @@ class BrandService:
         )
         return BrandStats(brand=brand, product_count=total or 0)
 
+    async def public_directory(self) -> list[PublicBrand]:
+        """Brands with at least one live product, alphabetically, ignoring case.
+
+        What `/brands` lists: a brand whose products are all withdrawn (or one an import
+        left empty) has nothing to show, so its page would be a dead end.
+        """
+        count = func.count(Product.id)
+        result = await self._session.execute(
+            select(Brand, count)
+            .join(Product, Product.brand_id == Brand.id)
+            .where(Product.deleted_at.is_(None))
+            .group_by(Brand.id)
+            .order_by(func.lower(Brand.name), Brand.id)
+        )
+        return [PublicBrand(brand=brand, product_count=total) for brand, total in result.tuples()]
+
+    async def by_slug(self, slug: str) -> PublicBrand | None:
+        """The brand at this address with its live product count; None if no brand has it."""
+        brand = await self._session.scalar(select(Brand).where(Brand.slug == slug))
+        if brand is None:
+            return None
+        stats = await self.stats(brand)
+        return PublicBrand(brand=brand, product_count=stats.product_count)
+
+    async def moved_to(self, slug: str) -> Brand | None:
+        """The brand that used to live at this slug (`former_slugs`), if any.
+
+        No two brands share a former slug — `taken_slugs` refuses it on every write — so
+        this is one brand or none, and always its current address.
+        """
+        result = await self._session.execute(
+            select(Brand).where(Brand.former_slugs.contains([slug])).order_by(Brand.id).limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def update(
         self,
         brand_id: uuid.UUID,
@@ -326,8 +401,9 @@ class BrandService:
         slug: str | None = None,
         alt_names: Sequence[str] | None = None,
         aliases: Sequence[str] | None = None,
+        description: str | None = None,
     ) -> Brand:
-        """Edit a brand; None leaves a field alone.
+        """Edit a brand; None leaves a field alone, and an empty `description` clears it.
 
         A rename keeps the old name as an alias, so a price list still spelling it the old
         way lands on this brand instead of creating the old one again; it rewrites
@@ -358,6 +434,9 @@ class BrandService:
             brand.former_slugs = [*former, brand.slug]
             brand.slug = slug
 
+        if description is not None:
+            brand.description = normalize_description(description)
+
         renamed = new_name != brand.name
         brand.name = new_name
         brand.name_key = brand_key(new_name)
@@ -374,7 +453,8 @@ class BrandService:
         The source's name and aliases become the target's aliases (the import and old
         `?brand=` links keep finding it), its Russian spellings join the target's, and its
         slugs join the target's former ones. Then the source row goes. The target's own
-        name wins over every spelling of the source.
+        name wins over every spelling of the source, and its text over the source's — the
+        source's text is kept only when the target has none.
         """
         if source_id == target_id:
             raise BrandMergeSelfError
@@ -397,6 +477,8 @@ class BrandService:
             if value != target.slug
         ]
 
+        description = target.description or source.description
+
         await self._session.execute(
             update(Product)
             .where(Product.brand_id == source.id)
@@ -409,6 +491,7 @@ class BrandService:
         target.aliases = aliases
         target.alt_names = alt_names
         target.former_slugs = former_slugs
+        target.description = description
         await self._session.flush()
         return target
 

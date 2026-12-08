@@ -3,6 +3,7 @@
  */
 
 export * from './action-menu/index'
+export * from './brand-index/index'
 export * from './brand-marquee/index'
 export * from './breadcrumbs/index'
 export * from './category-filter/index'

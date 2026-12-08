@@ -4,13 +4,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.catalog.brands import require_names
+from app.catalog.brands import require_description, require_names
 from app.catalog.gtin import MAX_RAW_GTIN_LENGTH
 from app.catalog.rich_text import html_to_text
 from app.catalog.shades import ShadeLabel, normalize_shade
 from app.common.limits import (
     MAX_BRAND_ALIASES,
     MAX_BRAND_ALT_NAMES,
+    MAX_BRAND_DESCRIPTION_LENGTH,
     MAX_DESCRIPTION_HTML_LENGTH,
     MAX_DESCRIPTION_LENGTH,
     MAX_IMAGE_ALT_LENGTH,
@@ -247,6 +248,41 @@ class BrandSummaryResponse(CamelModel):
     alt_names: list[str] = Field(default_factory=list)
 
 
+class BrandMovedResponse(BaseModel):
+    """404 from public `GET /brands/{slug}` for a slug the brand used to have.
+
+    Same shape as `ProductMovedResponse`: the machine code plus the brand's current slug,
+    which the site redirects to permanently.
+    """
+
+    detail: Literal["brand_moved"] = "brand_moved"
+    slug: str
+
+
+class BrandListItemResponse(CamelModel):
+    """A brand on the `/brands` hub: only brands with at least one live product."""
+
+    name: str
+    slug: str
+    alt_names: list[str]
+    # Live products of the brand — always at least one here.
+    product_count: int
+    # Whether the owner wrote the brand's text; with two or more products, that makes the
+    # brand page indexable (`docs/seo.md`, "Brand pages").
+    has_description: bool
+
+
+class BrandPageResponse(CamelModel):
+    """A brand's page: the brand, the owner's text and how many live products it has."""
+
+    name: str
+    slug: str
+    alt_names: list[str]
+    # Plain text, paragraphs split by a blank line; None until the owner writes it.
+    description: str | None
+    product_count: int
+
+
 class ProductResponse(CamelModel):
     id: uuid.UUID
     name: str
@@ -476,6 +512,8 @@ class BrandAdminResponse(CamelModel):
     alt_names: list[str]
     # Former names the import still recognises, never shown (`Brand.aliases`).
     aliases: list[str]
+    # The owner's text for the brand page, plain; None until written.
+    description: str | None = None
     # Live products of the brand.
     product_count: int
 
@@ -491,6 +529,10 @@ class BrandUpdateRequest(CamelModel):
     slug: str | None = Field(default=None, min_length=1, max_length=255, pattern=SLUG_PATTERN)
     alt_names: list[str] | None = Field(default=None, max_length=50)
     aliases: list[str] | None = Field(default=None, max_length=200)
+    # The brand page's text. An empty string clears it — `null` is refused like everywhere
+    # here, so "leave alone" and "erase" stay two different requests. The raw ceiling only
+    # stops a pasted novel before it is parsed; the real limit is checked after tidying.
+    description: str | None = Field(default=None, max_length=MAX_BRAND_DESCRIPTION_LENGTH * 2)
 
     @field_validator("name")
     @classmethod
@@ -507,7 +549,14 @@ class BrandUpdateRequest(CamelModel):
     def _validate_aliases(cls, value: list[str]) -> list[str]:
         return require_names(value, MAX_BRAND_ALIASES, what="aliases")
 
-    @field_validator("name", "slug", "alt_names", "aliases", mode="before")
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        # Validated here, stored tidied by `BrandService.update`; "" stays "" so the
+        # service can tell an erase from an omitted field.
+        return require_description(value) or ""
+
+    @field_validator("name", "slug", "alt_names", "aliases", "description", mode="before")
     @classmethod
     def _reject_null(cls, value: object) -> object:
         return require_not_null(value)

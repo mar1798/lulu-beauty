@@ -26,7 +26,7 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 | Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                                                                                   | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                                                  | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
 | Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data                                   |
 | Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data                                   |
 | Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                                                               |
@@ -71,6 +71,21 @@ on that same cold path production **hung**: a slug that does not exist returned 
 nor a skeleton, and the connection sat open for minutes. A crawler was the one visitor it
 worked for — Next renders blocking for bots regardless, and Googlebot got its 404 in 0.3s.
 
+`brands/index` and `brands/[slug]` are the brand pages (`SEO_PLAN.md`, 3.2). The hub reads
+`GET /brand-pages` (`listBrandPages`) and renders the `BrandIndex` molecule inside
+`CatalogTemplate` (breadcrumbs in its `banner` slot). A brand page reads `GET /brands/{slug}`
+(`getBrand`) and the brand's products through `listProducts({ brand: slug })`, up to three
+pages of 100, and renders them with the catalogue's `ProductGrid` (same card actions), the
+Russian spellings as the template's `summary` line under the H1, the owner's text as plain
+paragraphs (React text, so no markup from the admin is ever executed) and
+`BRAND_PURCHASE_FACTS` from `utils/shopFacts.ts` in `PurchaseFacts`. Like `catalog/[slug]` it
+is `fallback: 'blocking'`; `brand_moved` (`movedBrandSlug`) becomes a permanent redirect, and a
+brand with no live products or an unknown slug is a 404. Paths, headings, meta copy and the
+indexing rule live in `utils/brandPages.ts`; `PageMeta`'s `isNoindex` writes
+`noindex, follow`. The footer's «Магазин» column links `/brands`, and the brand badge above a
+product's H1 links its page (`ProductDetails`'s `brandHref`). SEO rules:
+[seo.md](seo.md#brand-pages).
+
 ## Keeping the public pages fresh
 
 `revalidate: 60` alone makes an edit in the admin take up to a minute **and one extra
@@ -81,7 +96,8 @@ the old one and concluded it had not saved.
 So the admin invalidates explicitly. `pages/api/revalidate.ts` takes `{"paths": [...]}`,
 checks the caller's role through `/users/me` (the route sits on the public domain, and a
 logged-in customer is not enough), resets `staticData`, and calls `res.revalidate` on each
-path. Paths are checked against a closed list — `/`, `/catalog`, `/catalog/<slug>`, `/promotions/<slug>` — because
+path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/catalog/<slug>`,
+`/brands/<slug>`, `/promotions/<slug>` — because
 revalidating costs a fetch and a render, and the slug shape matches the backend's
 `SLUG_PATTERN`. The paths are rebuilt in parallel, and a failure on one doesn't stop the rest;
 only a real one lands in `failed`, since a page that isn't in the cache yet is simply
@@ -98,8 +114,8 @@ throws and returns nothing on purpose — the save has already succeeded, and `r
 is still there as the backstop, so a failed rebuild belongs in the console, not in a toast.
 Every admin mutation that changes what a visitor sees calls it: product create/update/delete/
 restore and its photo (plus the **previous** slug when the slug changed — old links still
-point at it), categories, brands (edit and merge — `/` and `/catalog`; product pages follow on
-the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
+point at it), categories, brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
+involved, the old slug too; product pages follow on the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
 `/catalog`: it can touch hundreds of products at once, and their pages are left to the
@@ -110,7 +126,9 @@ save/delete/picture — `/` and `/catalog`) and the xlsx import. The import name
 `/admin/brands` (`pages/admin/brands.tsx`, widget `AdminBrandsPanel`) lists the directory from
 `GET /admin/brands/directory` (`brandDirectoryKey`) and edits a brand in place — name, slug,
 Russian spellings and former spellings, the lists typed comma-separated — or merges it into
-another after a `useConfirm`. Calls in `services/endpoints/admin.ts` (`listBrandDirectory`,
+another after a `useConfirm`. The edit form also takes the brand page's text
+(`description`, a plain textarea, 2000 characters; empty erases it), and each row says
+whether the text exists. Calls in `services/endpoints/admin.ts` (`listBrandDirectory`,
 `updateBrand`, `mergeBrand`); codes `brand_not_found`, `brand_name_taken`, `brand_slug_taken`,
 `brand_merge_self`, scope `admin.brands`. A save also invalidates `isAdminBrandsKey`, the
 product form's suggestions. Brands are never created here: the product form's "Производитель"

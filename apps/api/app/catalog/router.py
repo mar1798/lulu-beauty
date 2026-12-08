@@ -29,7 +29,10 @@ from app.catalog.import_service import CatalogImportService
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
     BrandAdminResponse,
+    BrandListItemResponse,
     BrandMergeRequest,
+    BrandMovedResponse,
+    BrandPageResponse,
     BrandUpdateRequest,
     CategoryCreateRequest,
     CategoryResponse,
@@ -47,6 +50,8 @@ from app.catalog.schemas import (
 )
 from app.catalog.serializers import (
     brand_admin_response,
+    brand_list_item_response,
+    brand_page_response,
     category_response,
     image_response,
     product_response,
@@ -227,6 +232,49 @@ async def list_brands(session: AsyncSession = Depends(get_session)) -> list[str]
     return await ProductService(session).list_brands()
 
 
+@router.get("/brand-pages", response_model=list[BrandListItemResponse])
+async def list_brand_pages(
+    session: AsyncSession = Depends(get_session),
+) -> list[BrandListItemResponse]:
+    """The `/brands` hub: every brand with a live product, by name.
+
+    Not `GET /brands`: that one is the list of names the catalogue filter and the home
+    page read, and a previous release still reads it in that shape. The two answer
+    different screens and change for different reasons.
+    """
+    return [
+        brand_list_item_response(entry) for entry in await BrandService(session).public_directory()
+    ]
+
+
+@router.get(
+    "/brands/{slug}",
+    response_model=BrandPageResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": BrandMovedResponse}},
+)
+async def get_brand(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> BrandPageResponse | JSONResponse:
+    """A brand's page, or why this address has none.
+
+    The brand comes back even with no live products (`productCount` 0) — whether such a
+    page is worth showing is the site's call. A slug the brand used to have is a 404
+    `brand_moved` with the current slug beside the code, exactly like `product_moved`:
+    the site turns it into a permanent redirect. Anything else is `brand_not_found`.
+    """
+    service = BrandService(session)
+    entry = await service.by_slug(slug)
+    if entry is None:
+        moved = await service.moved_to(slug)
+        if moved is not None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=BrandMovedResponse(slug=moved.slug).model_dump(),
+            )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found")
+    return brand_page_response(entry)
+
+
 @router.get("/products", response_model=PageResponse[ProductResponse])
 async def list_products(
     category: str | None = Query(default=None),
@@ -360,6 +408,7 @@ async def update_brand(
             slug=body.slug,
             alt_names=body.alt_names,
             aliases=body.aliases,
+            description=body.description,
         )
     except BrandNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found") from error

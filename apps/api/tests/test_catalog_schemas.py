@@ -7,7 +7,7 @@ from app.catalog.schemas import (
     ProductCreateRequest,
     ProductUpdateRequest,
 )
-from app.common.limits import MAX_SEARCH_NAME_LENGTH
+from app.common.limits import MAX_BRAND_DESCRIPTION_LENGTH, MAX_SEARCH_NAME_LENGTH
 from app.common.schemas import PageResponse
 
 
@@ -191,3 +191,22 @@ def test_brand_update_validates_every_field() -> None:
         BrandUpdateRequest.model_validate({"altNames": None})
     with pytest.raises(ValidationError):
         BrandUpdateRequest.model_validate({"altNames": [f"вариант {n}" for n in range(11)]})
+
+
+def test_brand_description_is_tidied_and_capped() -> None:
+    request = BrandUpdateRequest.model_validate(
+        {"description": "  B:Lab - корейский бренд.  \r\n\r\n\r\n\r\nВторой абзац.\n"}
+    )
+    assert request.description == "B:Lab - корейский бренд.\n\nВторой абзац."
+
+    # An empty text is an erase, kept apart from an omitted field.
+    assert BrandUpdateRequest.model_validate({"description": "  \n "}).description == ""
+    assert "description" not in BrandUpdateRequest.model_validate({}).model_fields_set
+
+    with pytest.raises(ValidationError):
+        BrandUpdateRequest.model_validate({"description": None})
+    with pytest.raises(ValidationError):
+        BrandUpdateRequest.model_validate({"description": "а" * (MAX_BRAND_DESCRIPTION_LENGTH + 1)})
+    # Blank lines collapsed away do not count against the ceiling.
+    padded = "а" * MAX_BRAND_DESCRIPTION_LENGTH + "\n" * 50
+    assert BrandUpdateRequest.model_validate({"description": padded}).description is not None

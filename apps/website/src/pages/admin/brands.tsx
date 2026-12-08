@@ -6,7 +6,12 @@ import { useConfirm, useToast } from 'widgets/contexts'
 import { AdminShell } from '@/layouts/AdminShell'
 import { messageForError } from '@/services/apiErrors'
 import { listBrandDirectory, mergeBrand, updateBrand } from '@/services/endpoints/admin'
-import { SHOWCASE_PATHS, refreshPublicPages } from '@/services/endpoints/revalidate'
+import {
+  BRANDS_HUB_PATH,
+  SHOWCASE_PATHS,
+  brandPagePath,
+  refreshPublicPages,
+} from '@/services/endpoints/revalidate'
 import { brandDirectoryKey, isAdminBrandsKey } from '@/services/swrKeys'
 
 /**
@@ -14,8 +19,9 @@ import { brandDirectoryKey, isAdminBrandsKey } from '@/services/swrKeys'
  *
  * Бренды не создаются здесь: бренд заводится сам, когда его впервые называют в
  * карточке товара или в импорте. Здесь правят то, что код угадывать не должен:
- * русские написания («Б Лаб»), адрес будущей страницы бренда и опечатки —
- * слиянием двух брендов в один.
+ * русские написания («Б Лаб»), адрес страницы бренда (`/brands/<slug>`), текст
+ * для неё и опечатки — слиянием двух брендов в один. После правки
+ * пересобираются оглавление `/brands` и страницы затронутых брендов.
  *
  * Слияние спрашивает подтверждение: обратно бренды не разделить, товары
  * переходят к выбранному бренду все сразу.
@@ -37,7 +43,15 @@ const AdminBrandsPage: React.FC = () => {
 
   const error = fetchError === undefined ? null : messageForError(fetchError, 'admin.brands')
 
-  const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+  /**
+   * `pages` - страницы брендов, которых коснулась правка: нынешняя и прежняя
+   * (после смены адреса она станет переадресацией), при слиянии - обе.
+   */
+  const run = async (
+    action: () => Promise<unknown>,
+    success: string,
+    pages: string[] = []
+  ): Promise<boolean> => {
     setIsBusy(true)
     setActionError(null)
 
@@ -46,7 +60,7 @@ const AdminBrandsPage: React.FC = () => {
       notify({ tone: 'success', title: success })
       // Имя бренда стоит на главной (лента брендов) и в фильтре каталога.
       // Карточки товаров догонят по `revalidate`, как после правки категории.
-      refreshPublicPages(...SHOWCASE_PATHS)
+      refreshPublicPages(...SHOWCASE_PATHS, BRANDS_HUB_PATH, ...pages)
       // Подсказки «Производитель» в форме товара и фильтр списка товаров.
       void globalMutate(isAdminBrandsKey)
       await mutate()
@@ -75,13 +89,16 @@ const AdminBrandsPage: React.FC = () => {
       return false
     }
 
-    return run(() => mergeBrand(source.id, target.id), 'Бренды слиты')
+    return run(() => mergeBrand(source.id, target.id), 'Бренды слиты', [
+      brandPagePath(source.slug),
+      brandPagePath(target.slug),
+    ])
   }
 
   return (
     <AdminShell
       title="Бренды"
-      summary="Русские написания видны покупателю под названием товара; слияние исправляет опечатки в названии бренда"
+      summary="Русские написания видны покупателю под названием товара и на странице бренда; текст бренда открывает его страницу поисковикам; слияние исправляет опечатки"
     >
       <AdminBrandsPanel
         brands={data ?? []}
@@ -89,7 +106,10 @@ const AdminBrandsPage: React.FC = () => {
         isBusy={isBusy}
         error={error ?? actionError}
         onUpdate={(brand: IAdminBrand, values: IAdminBrandValues) =>
-          run(() => updateBrand(brand.id, values), 'Бренд сохранён')
+          run(() => updateBrand(brand.id, values), 'Бренд сохранён', [
+            brandPagePath(brand.slug),
+            ...(values.slug === brand.slug ? [] : [brandPagePath(values.slug)]),
+          ])
         }
         onMerge={handleMerge}
       />

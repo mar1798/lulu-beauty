@@ -61,7 +61,7 @@ class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     The brand used to be only a free string on the product, and the catalogue collected
     its spellings ("RoundLab" and "Round Lab", "Centelian24" and "Centellian24"). This is
-    the directory the product points at now (`Product.brand_id`), the one the future brand
+    the directory the product points at now (`Product.brand_id`), the one the brand
     pages (`SEO_PLAN.md`, 3.2) are built on. `Product.brand` stays, kept equal to `name`
     on every write, because the release before this one still reads it — see
     `docs/backend.md`, "Brand directory".
@@ -74,8 +74,11 @@ class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     - `aliases` — spellings the catalogue used to have: the name of a brand merged into
       this one, the name before a rename. Never shown; the import and the `?brand=`
       filter recognise them, so an old price list or an old link keeps meaning this brand.
-    - `former_slugs` — addresses the brand used to have, for the redirect a brand page
-      will need once there is one.
+    - `former_slugs` — addresses the brand used to have; the brand page answers them with
+      `brand_moved`, and the site redirects permanently.
+
+    `description` is the owner's text for the brand page (`SEO_PLAN.md`, 3.2): plain text,
+    never written by code. A brand page is indexable only once it has one.
 
     Arrays rather than side tables: there are tens of brands and a handful of names on
     each, always read and written whole with the row. Like `ProductImage.volumes_ml`,
@@ -101,6 +104,9 @@ class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     former_slugs: Mapped[list[str]] = mapped_column(
         ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
     )
+    # Plain text, paragraphs split by a blank line; None until the owner writes it.
+    # `MAX_BRAND_DESCRIPTION_LENGTH` is enforced by the request schema, not the column.
+    description: Mapped[str | None] = mapped_column(Text)
 
 
 class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):

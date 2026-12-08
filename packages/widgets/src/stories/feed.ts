@@ -87,6 +87,7 @@ import {
   IFileInputProps,
   IFooterProps,
   IHeadingProps,
+  IBrandIndexProps,
   IBrandMarqueeProps,
   ICategoryTilesProps,
   IDecorFieldProps,
@@ -602,6 +603,16 @@ export const feedCategoryTiles = (): ICategoryTilesProps => ({
 export const feedBrandMarquee = (): IBrandMarqueeProps => ({
   brands: ['Anua', 'Celimax', 'Manyo', 'Medicube', 'Round Lab', 'Dr. Althea'],
   buildHref: brand => `/catalog?brand=${encodeURIComponent(brand)}`,
+})
+
+export const feedBrandIndex = (): IBrandIndexProps => ({
+  brands: [
+    { name: 'Anua', slug: 'anua', altNames: ['Ануа'], productCount: 6 },
+    { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'], productCount: 3 },
+    { name: 'Celimax', slug: 'celimax', altNames: [], productCount: 1 },
+    { name: 'Dr.Althea', slug: 'dr-althea', altNames: ['Доктор Алтея'], productCount: 4 },
+  ],
+  buildHref: brand => `/brands/${brand.slug}`,
 })
 
 export const feedFaqAccordion = (): IFaqAccordionProps => ({
@@ -1556,6 +1567,8 @@ export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
       slug: 'b-lab',
       altNames: ['Б Лаб', 'Би Лаб'],
       aliases: [],
+      description:
+        'Фактический текст владельца о бренде: два-четыре предложения для страницы бренда.',
       productCount: 3,
     },
     {
@@ -1564,6 +1577,7 @@ export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
       slug: 'centelian24',
       altNames: [],
       aliases: [],
+      description: null,
       productCount: 1,
     },
     {
@@ -1572,6 +1586,7 @@ export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
       slug: 'centellian24',
       altNames: [],
       aliases: ['CENTELLIAN 24'],
+      description: null,
       productCount: 4,
     },
   ],

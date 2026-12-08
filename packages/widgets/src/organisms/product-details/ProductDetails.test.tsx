@@ -33,6 +33,18 @@ describe('ProductDetails', () => {
     expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line)
   })
 
+  it('метка бренда ведёт на страницу бренда, когда адрес передан', () => {
+    const props = feedProductDetails()
+    const product = { ...props.product, brand: 'B:Lab' }
+
+    const { unmount } = renderWidget(<ProductDetails {...props} product={product} />)
+    expect(screen.queryByRole('link', { name: 'B:Lab' })).toBeNull()
+    unmount()
+
+    renderWidget(<ProductDetails {...props} product={product} brandHref="/brands/b-lab" />)
+    expect(screen.getByRole('link', { name: 'B:Lab' }).getAttribute('href')).toBe('/brands/b-lab')
+  })
+
   it('без написаний строки под заголовком нет', () => {
     const props = feedProductDetails()
     const product = { ...props.product, brandInfo: null, altNames: [] }

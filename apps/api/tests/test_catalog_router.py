@@ -8,7 +8,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.auth.dependencies import CurrentUser, require_admin
 from app.auth.models import Role
-from app.catalog.models import Category, Product, ProductImage, ProductVariant
+from app.catalog.brands import PublicBrand
+from app.catalog.models import Brand, Category, Product, ProductImage, ProductVariant
 from app.catalog.results import CatalogSuggestions
 from app.catalog.service import FeaturedLimitError, SlugInHistoryError
 from app.catalog.shades import ShadeLabel
@@ -360,3 +361,91 @@ async def test_a_former_slug_of_another_product_is_a_conflict(client: AsyncClien
 
     assert response.status_code == 409
     assert response.json()["detail"] == "slug_in_history"
+
+
+# --- public brand pages ------------------------------------------------------------------
+
+
+def _brand_entry(product_count: int = 2, description: str | None = "Текст.") -> PublicBrand:
+    brand = Brand(
+        id=uuid.uuid4(),
+        name="B:Lab",
+        name_key="blab",
+        slug="b-lab",
+        alt_names=["Б Лаб"],
+        aliases=["BLab"],
+        former_slugs=["blab"],
+        description=description,
+    )
+    return PublicBrand(brand=brand, product_count=product_count)
+
+
+async def test_brand_hub_lists_brands_without_their_aliases(client: AsyncClient) -> None:
+    with patch("app.catalog.router.BrandService") as mock_service_cls:
+        mock_service_cls.return_value.public_directory = AsyncMock(
+            return_value=[_brand_entry(), _brand_entry(product_count=1, description=None)]
+        )
+        response = await client.get("/brand-pages")
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {
+            "name": "B:Lab",
+            "slug": "b-lab",
+            "altNames": ["Б Лаб"],
+            "productCount": 2,
+            "hasDescription": True,
+        },
+        {
+            "name": "B:Lab",
+            "slug": "b-lab",
+            "altNames": ["Б Лаб"],
+            "productCount": 1,
+            "hasDescription": False,
+        },
+    ]
+
+
+async def test_brand_page_carries_the_description(client: AsyncClient) -> None:
+    with patch("app.catalog.router.BrandService") as mock_service_cls:
+        mock_service_cls.return_value.by_slug = AsyncMock(return_value=_brand_entry())
+        response = await client.get("/brands/b-lab")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "name": "B:Lab",
+        "slug": "b-lab",
+        "altNames": ["Б Лаб"],
+        "description": "Текст.",
+        "productCount": 2,
+    }
+
+
+async def test_former_brand_slug_answers_with_the_current_one(client: AsyncClient) -> None:
+    entry = _brand_entry()
+    with patch("app.catalog.router.BrandService") as mock_service_cls:
+        mock_service_cls.return_value.by_slug = AsyncMock(return_value=None)
+        mock_service_cls.return_value.moved_to = AsyncMock(return_value=entry.brand)
+        response = await client.get("/brands/blab")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "brand_moved", "slug": "b-lab"}
+
+
+async def test_unknown_brand_slug_is_not_found(client: AsyncClient) -> None:
+    with patch("app.catalog.router.BrandService") as mock_service_cls:
+        mock_service_cls.return_value.by_slug = AsyncMock(return_value=None)
+        mock_service_cls.return_value.moved_to = AsyncMock(return_value=None)
+        response = await client.get("/brands/never-existed")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "brand_not_found"
+
+
+async def test_brand_names_list_keeps_its_shape(client: AsyncClient) -> None:
+    """`GET /brands` stays a list of names: the catalogue filter and the old release read it."""
+    with patch("app.catalog.router.ProductService") as mock_service_cls:
+        mock_service_cls.return_value.list_brands = AsyncMock(return_value=["Anua", "B:Lab"])
+        response = await client.get("/brands")
+
+    assert response.json() == ["Anua", "B:Lab"]

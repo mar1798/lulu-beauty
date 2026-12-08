@@ -97,6 +97,8 @@ Public and customer-facing:
 | `GET`                         | `/categories`, `/brands`                      | `/brands`: names of the directory's brands that have live products (see "Brand directory").                                                                        |
 | `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`. `brand`: a name, slug, alias or Russian spelling. |
 | `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                             |
+| `GET`                         | `/brand-pages`                                | The `/brands` hub: brands with a live product, by name — `name`, `slug`, `altNames`, `productCount`, `hasDescription` (see "Brand directory").                     |
+| `GET`                         | `/brands/{slug}`                              | A brand page: `name`, `slug`, `altNames`, `description`, `productCount`; 404 `brand_moved` + current `slug` for a former slug; 404 `brand_not_found`.              |
 | `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                        |
 | `GET`                         | `/cycles/active`                              |                                                                                                                                                                    |
 | `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                                |
@@ -263,8 +265,8 @@ Codes currently raised:
 ```
 active_cycle_exists       admin_only                auth_session_expired
 auth_session_not_found    cart_cycle_changed        cart_is_empty
-brand_merge_self          brand_name_taken          brand_not_found
-brand_slug_taken
+brand_merge_self          brand_moved               brand_name_taken
+brand_not_found           brand_slug_taken
 cart_item_not_found
 category_nesting_too_deep category_not_found        category_parent_not_found
 checklist_extra_not_found
@@ -417,8 +419,9 @@ a pure function in the migration (`plan_brands`), tested together with the backf
 `brands`: `id`, `name`, `name_key` (unique — `brand_key(name)`, lower-case letters and digits
 only, computed in Python, not by the database), `slug` (unique, `SLUG_PATTERN`), and three
 `text[]` lists, assigned whole: `alt_names` (public Russian spellings), `aliases` (former names,
-import/filter matching only) and `former_slugs` (for the brand page's redirect, phase 3.2), plus
-`created_at`/`updated_at`.
+import/filter matching only) and `former_slugs` (the brand page's redirect, phase 3.2), plus
+`description` (`text`, nullable — the owner's text for the brand page, plain paragraphs split by
+a blank line; added by the expanding migration `a9d4f6b2c318`) and `created_at`/`updated_at`.
 
 **`products.brand` is kept, and kept equal to `brands.name`.** The previous release reads only
 the string, so every write keeps it in step: `ProductService.create`/`update` and the import set
@@ -433,23 +436,41 @@ string, which is why it must never drift. Dropping the column is a later, contra
 Code: `app/catalog/brands.py` — `brand_key`, `match_brand` (name, then aliases, then Russian
 spellings), `BrandIndex` (the import's in-memory directory, which creates unknown brands as the
 file is read, like `CategoryIndex`) and `BrandService` (`find_or_create`, `ids_for_filter`,
-`names`, `directory`, `update`, `merge`). Slugs come from `app/catalog/slugs.py::slugify`
+`names`, `directory`, `public_directory`, `by_slug`, `moved_to`, `update`, `merge`). Slugs come from `app/catalog/slugs.py::slugify`
 (moved out of the import), numbered `-2`, `-3` on a collision with any current or former slug.
 
 Endpoints (admin):
 
 - `GET /admin/brands/directory` → `BrandAdminResponse[]`: `id`, `name`, `slug`, `altNames`,
-  `aliases`, `productCount` (live products). `GET /admin/brands` stays a list of names for the
+  `aliases`, `description`, `productCount` (live products). `GET /admin/brands` stays a list of names for the
   product form and the filter.
-- `PATCH /admin/brands/{id}` with `name`, `slug`, `altNames`, `aliases` (each optional, none
-  nullable; lists replace whole). A rename adds the old name to `aliases` by itself; a new slug
+- `PATCH /admin/brands/{id}` with `name`, `slug`, `altNames`, `aliases`, `description` (each
+  optional, none nullable; lists replace whole; `description: ""` erases the text). The text is
+  tidied (`normalize_description`: `\n` line endings, trailing spaces and extra blank lines
+  dropped) and capped at `MAX_BRAND_DESCRIPTION_LENGTH = 2000` characters after tidying. A rename adds the old name to `aliases` by itself; a new slug
   keeps the old one in `former_slugs`. `404 brand_not_found`; `409 brand_name_taken` when the
   name or any alias or Russian spelling already means another brand (no key may belong to two);
   `409 brand_slug_taken` when the slug is another brand's current or former one.
 - `POST /admin/brands/{id}/merge` with `targetId`: moves the brand's products to the target,
   adds its name and aliases to the target's aliases, its Russian spellings to the target's, its
-  slugs to the target's `former_slugs`, deletes it, and answers the target. `409
-brand_merge_self`, `404 brand_not_found`.
+  slugs to the target's `former_slugs`, deletes it, and answers the target. The target keeps its
+  own `description`; it takes the source's only when it has none. `409 brand_merge_self`,
+  `404 brand_not_found`.
+
+Endpoints (public, the brand pages of `SEO_PLAN.md` 3.2):
+
+- `GET /brand-pages` → `BrandListItemResponse[]`: `name`, `slug`, `altNames`, `productCount`,
+  `hasDescription` — only brands with at least one live (not soft-deleted) product, ordered by
+  `lower(name)`. Not `GET /brands`: that stays a list of names for the catalogue filter and the
+  home page, which the previous release reads in that shape.
+- `GET /brands/{slug}` → `BrandPageResponse`: `name`, `slug`, `altNames`, `description`,
+  `productCount` (live). A brand with no live products still answers (count 0); the site turns
+  that into a 404. A former slug answers `404 {"detail": "brand_moved", "slug": "<current>"}`
+  (`BrandMovedResponse`), shaped like `product_moved`, and the site redirects permanently. Former
+  slugs are unique across brands (`taken_slugs`), so the lookup is one brand or none. Anything
+  else is `404 brand_not_found`.
+- The brand's products come from `GET /products?brand=<slug>`: `ids_for_filter` resolves the
+  slug first.
 
 Public: `ProductResponse` carries `brandInfo: {name, slug, altNames} | null` beside the old
 `brand` string, and `altNames` (the product's own). Limits in `app/common/limits.py`:

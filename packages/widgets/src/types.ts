@@ -200,7 +200,7 @@ export interface IProductVariant {
 }
 
 /**
- * Бренд товара из справочника брендов: имя, адрес будущей страницы бренда и
+ * Бренд товара из справочника брендов: имя, адрес страницы бренда и
  * русские написания, по которым его ищут («Б Лаб», «Би Лаб»).
  */
 export interface IBrandSummary {
@@ -1387,6 +1387,23 @@ export interface IBrandMarqueeProps {
   durationSeconds?: number
 }
 
+/** Бренд в оглавлении `/brands`: имя, адрес страницы, русские написания, число товаров. */
+export interface IBrandIndexItem {
+  name: string
+  slug: string
+  /** Русские написания («Б Лаб», «Би Лаб») - видны под именем, по ним бренд и ищут. */
+  altNames: string[]
+  /** Товаров бренда в каталоге сейчас (снятые не считаются). */
+  productCount: number
+}
+
+export interface IBrandIndexProps {
+  /** Уже отсортированы - порядок задаёт страница. */
+  brands: IBrandIndexItem[]
+  /** Страница строит `/brands/<slug>`. */
+  buildHref: (brand: IBrandIndexItem) => string
+}
+
 export interface IFaqItem {
   question: string
   answer: string
@@ -1713,6 +1730,11 @@ export interface IProductDetailsProps {
   product: IProduct
   /** Название категории: у товара приходит только `categoryId`. */
   categoryName?: string | null
+  /**
+   * Адрес страницы бренда (`/brands/<slug>`). Задан - метка бренда над
+   * заголовком становится ссылкой; адрес строит сайт, виджет маршрутов не знает.
+   */
+  brandHref?: string
   /**
    * Выбранный объём. Состояние держит `apps/website` — от него зависит и
    * кнопка «в корзину», которая приезжает слотом `action`, так что хранить его
@@ -2786,7 +2808,7 @@ export interface IAdminCategoryValues {
 export interface IAdminBrand {
   id: string
   name: string
-  /** Адрес будущей страницы бренда, латиницей: `b-lab`. */
+  /** Адрес страницы бренда (`/brands/<slug>`), латиницей: `b-lab`. */
   slug: string
   /** Русские написания — видны покупателю на странице товара и в разметке. */
   altNames: string[]
@@ -2795,6 +2817,11 @@ export interface IAdminBrand {
    * показываются: по ним импорт и ссылки `?brand=` находят этот бренд.
    */
   aliases: string[]
+  /**
+   * Текст владельца для страницы бренда - простые абзацы через пустую строку.
+   * `null` - текста нет, и страница бренда закрыта от индексации.
+   */
+  description: string | null
   /** Живых товаров у бренда. */
   productCount: number
 }
@@ -2804,6 +2831,8 @@ export interface IAdminBrandValues {
   slug: string
   altNames: string[]
   aliases: string[]
+  /** Пустая строка стирает текст. */
+  description: string
 }
 
 export interface IAdminBrandsPanelProps {

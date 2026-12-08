@@ -5,12 +5,14 @@ whole products, and a second hand-written copy of this mapping is exactly how a 
 added to ProductResponse ends up populated on one endpoint and missing on the other.
 """
 
-from app.catalog.brands import BrandStats
+from app.catalog.brands import BrandStats, PublicBrand
 from app.catalog.images import primary_image
 from app.catalog.models import Brand, Category, Product, ProductImage
 from app.catalog.results import CatalogSuggestions
 from app.catalog.schemas import (
     BrandAdminResponse,
+    BrandListItemResponse,
+    BrandPageResponse,
     BrandSummaryResponse,
     CategoryResponse,
     ProductImageResponse,
@@ -61,7 +63,30 @@ def brand_admin_response(stats: BrandStats) -> BrandAdminResponse:
         slug=brand.slug,
         alt_names=list(brand.alt_names or []),
         aliases=list(brand.aliases or []),
+        description=brand.description,
         product_count=stats.product_count,
+    )
+
+
+def brand_list_item_response(entry: PublicBrand) -> BrandListItemResponse:
+    brand = entry.brand
+    return BrandListItemResponse(
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        product_count=entry.product_count,
+        has_description=bool(brand.description),
+    )
+
+
+def brand_page_response(entry: PublicBrand) -> BrandPageResponse:
+    brand = entry.brand
+    return BrandPageResponse(
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        description=brand.description,
+        product_count=entry.product_count,
     )
 
 

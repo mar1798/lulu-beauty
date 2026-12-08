@@ -8,10 +8,12 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, the brand hub and brand pages (`/brands`, `/brands/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
-Promotion pages (`/promotions/<slug>`) are public and not disallowed.
+Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
+owner's text is kept out of the index by its own `noindex, follow` meta tag, never by
+robots.txt: a disallowed page cannot show the crawler its `noindex`, nor its links to products.
 
 AI crawlers are named explicitly and allowed (SEO_PLAN.md, 9.1), so the decision is written
 down and a careless edit cannot quietly close the door. Search and answer bots
@@ -45,7 +47,8 @@ XML into `res` and closes the response; the default export is a component that r
 and is never reached.
 
 It lists the static pages (`STATIC_SITEMAP_ENTRIES` in `src/utils/sitemap.ts`: the home page,
-`/catalog`, `/delivery`, `/about`, `/contacts`, `/privacy`), one URL per **running promotion**, and one URL per product, walking `GET /products` in pages
+`/catalog`, `/brands`, `/delivery`, `/about`, `/contacts`, `/privacy`), one URL per **running
+promotion**, one URL per **indexable brand page** (see "Brand pages"), and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
 cannot spin forever. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
@@ -81,8 +84,14 @@ the `/files/*` rewrite); a root-relative one would be completed with the site UR
 `<image:title>`/`<image:caption>`: Google stopped reading them in 2022. The XML is built by
 the pure `buildSitemap` in `src/utils/sitemap.ts`, tested in `sitemap.test.ts`.
 
-Categories and brands are not in the map because they are not pages yet — they live in query
-parameters (`/catalog?category=…`). They join it when they become real routes.
+**Brand pages** (`collectBrandEntries`, filtered by `brandSitemapEntries`) come from
+`GET /brand-pages`, and only those that are indexable — the owner's text and at least two
+products — are listed; a `noindex` page in the map would contradict itself. No `<lastmod>`: the
+public response has no modification date. Like promotions, a failure of that list leaves them
+out rather than returning `503`.
+
+Categories are not in the map because they are not pages yet — they live in query parameters
+(`/catalog?category=…`). They join it when they become real routes (3.1).
 
 A product missing from the current buying round stays in the map: its page is alive and
 answers 200, and striking the URL out would tell the crawler it is gone. Only withdrawn
@@ -95,8 +104,9 @@ constant part, `PageMeta` overrides per page by `key`. The `og:image` rule is in
 [frontend.md](frontend.md#link-previews-and-icons).
 
 The **copy** lives apart from both, in `apps/website/src/utils/seo.ts`, because every page
-type shares the same formulas and the same length budget. Category and brand pages will reuse
-them when those routes exist.
+type shares the same formulas and the same length budget. Brand pages keep their copy in
+`src/utils/brandPages.ts` (pure, like `promotionSeo.ts` and `infoPages.ts`) under the same
+budget; category pages will follow when that route exists.
 
 `<link rel="canonical">` comes free with `PageMeta`: it is built from the same `path` prop as
 `og:url`, so the two can never disagree, and every public page is self-canonical. `path` is a
@@ -436,10 +446,51 @@ Nothing is filled in by code: only spellings that actually occur in Search Conso
 customers' questions belong there, and the owner enters them (plan rule 2).
 
 The brand directory also gives every brand a slug (`b-lab`, `dr-althea`, `pom7`), and keeps
-former slugs, for the brand pages of phase 3.2. Those pages do not exist yet. The catalogue's
+former slugs; the brand pages are built on them (see "Brand pages"), where the same Russian
+spellings are a visible line under the H1. The catalogue's
 `?brand=` filter keeps taking the brand's **name** (the links on the home page and in the
 search dropdown use it, and old URLs must keep working); it also accepts the slug, a former
 name or a Russian spelling, all resolved to the same brand on the API.
+
+## Brand pages
+
+`SEO_PLAN.md`, 3.2, the minimal version. `/brands` lists every brand with at least one live
+product, alphabetically, each with its Russian spellings and product count (`BrandIndex`).
+`/brands/<slug>` shows:
+
+- the H1 «{Бренд} в Бишкеке» and, right under it, the Russian spellings as visible text —
+  «B:Lab (Б Лаб, Би Лаб)» — when the brand has any;
+- the owner's text about the brand (`brands.description`), as plain paragraphs. **Code never
+  writes it** (plan rule 2): the owner fills it on `/admin/brands`;
+- every live product of the brand in the catalogue's card grid;
+- «Коротко о покупке» (`BRAND_PURCHASE_FACTS`): how ordering by buying round works, prices
+  called «выгодные» with the reason (bought together for the round) and **no comparison** with
+  other shops, delivery including Kazakhstan, payment. No origin line: the catalogue does not
+  know a brand's country, and «напрямую из Кореи» is true only of Korean brands;
+- breadcrumbs «Главная / Бренды / {Бренд}» with `BreadcrumbList`, and an `ItemList` of the
+  products (`productListLd`). The hub has breadcrumbs and `BreadcrumbList` too.
+
+**Indexing rule.** A brand page is indexable only when the brand has the owner's text **and**
+at least two live products (`isBrandIndexable`, `MIN_INDEXABLE_PRODUCTS`). Otherwise it renders
+`<meta name="robots" content="noindex, follow">` (`PageMeta`'s `isNoindex`) — open to people
+and to the crawler's link-following, out of the results until it says something a product page
+does not — and stays out of the sitemap. The hub is always indexable. A brand whose products
+are all withdrawn has no page (404) and is not on the hub.
+
+**Meta.** Title `{brand} ({first Russian spelling}) в Бишкеке - купить | Sululu`, the ladder
+dropping the shop name, then the spelling, then «купить» to fit 60 characters. Description
+`{brand} ({spellings}) в Бишкеке по выгодным ценам: {N товаров} в каталоге.` plus the order
+line and the delivery route, the first variant that fits 160 (tested to land in 140–160 for
+the Search Console brands in `brandPages.test.ts`).
+
+**Addresses.** A brand slug changed on `/admin/brands` stays in `former_slugs`; the API answers
+it with `404 brand_moved` and the current slug, and the page redirects permanently (308), the
+same mechanism as renamed products below. A merge moves the merged brand's slugs to the target,
+so its old page redirects to the target's.
+
+**Links in.** The brand badge above a product's H1 links the brand page; the footer's
+«Магазин» column links `/brands` — the least intrusive place, since the header keeps its three
+main sections and the catalogue's brand filter stays a filter.
 
 ## URLs that survive a buying round
 
@@ -458,8 +509,8 @@ Withdrawal is reversible by design here: the xlsx import revives a product it me
 (`apps/api/app/catalog/import_service.py`), and the admin has a restore button. A permanent
 redirect is cached by browsers for as long as they feel like, so a product returning in the
 next round would open as the catalogue for everyone who saw it withdrawn. The destination is
-`/catalog` rather than the product's brand or category because those pages do not exist yet;
-when they do (phase 3), the category page becomes the target.
+`/catalog` rather than the product's brand or category: the 410 carries no body, so the site
+cannot tell which brand page to pick, and category pages do not exist yet (3.1).
 
 The 410 carries no body, so the site cannot pick a cleverer destination today — and should
 not: the price and stock of a withdrawn product are nobody's business.
@@ -493,8 +544,9 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 
 ## Not done yet
 
-Tracked in `SEO_PLAN.md`: category and brand routes (and the `BreadcrumbList`/`ItemList` that
-come with them), per-product content, shipping terms in the markup (8.6 shipped the return policy;
+Tracked in `SEO_PLAN.md`: category routes (3.1, with their `BreadcrumbList`/`ItemList`), the
+"other products of this brand" and related-products blocks on the product page (3.4), the
+brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
 shipping waits for a delivery price, see "Structured data"),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to

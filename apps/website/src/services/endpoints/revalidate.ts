@@ -19,6 +19,12 @@ export const SHOWCASE_PATHS = ['/', '/catalog'] as const
 
 export const productPath = (slug: string): string => `/catalog/${slug}`
 
+/** Оглавление брендов: его меняет любая правка справочника брендов. */
+export const BRANDS_HUB_PATH = '/brands'
+
+/** Страница бренда; после смены слага пересобирается и прежний адрес - он станет переадресацией. */
+export const brandPagePath = (slug: string): string => `/brands/${slug}`
+
 /** Страница акции: её сохранение, включение и удаление пересобирают и её, и витрину с каруселью. */
 export const promotionPath = (slug: string): string => `/promotions/${slug}`
 

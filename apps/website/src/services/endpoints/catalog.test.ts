@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { ApiError, messageForError, toApiError } from '../apiErrors'
-import { movedProductSlug } from './catalog'
+import { movedBrandSlug, movedProductSlug } from './catalog'
 
 /**
  * Прежний слаг переименованного товара: API отвечает 404 `product_moved` и кладёт
@@ -41,11 +41,28 @@ describe('movedProductSlug', () => {
   })
 })
 
+describe('movedBrandSlug', () => {
+  it('достаёт нынешний слаг бренда из ответа на прежний', async () => {
+    const error = await toApiError(respond(404, { detail: 'brand_moved', slug: 'b-lab' }))
+
+    expect(movedBrandSlug(error)).toBe('b-lab')
+  })
+
+  it('не путает переезд бренда с переездом товара и с неизвестным брендом', async () => {
+    expect(
+      movedBrandSlug(await toApiError(respond(404, { detail: 'product_moved', slug: 'x' })))
+    ).toBeNull()
+    expect(movedBrandSlug(await toApiError(respond(404, { detail: 'brand_not_found' })))).toBeNull()
+    expect(movedBrandSlug(new ApiError(404, 'brand_moved'))).toBeNull()
+  })
+})
+
 describe('тексты новых кодов', () => {
   it.each([
     ['product_moved', 404, 'catalog.wanted'],
     ['slug_in_history', 409, 'admin.product.create'],
     ['slug_in_history', 409, 'admin.product.update'],
+    ['brand_moved', 404, 'catalog.wanted'],
   ] as const)('%s даёт русский текст без длинного тире', (code, status, scope) => {
     const message = messageForError(new ApiError(status, code), scope)
 

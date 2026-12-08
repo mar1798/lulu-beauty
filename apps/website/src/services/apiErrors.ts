@@ -167,6 +167,12 @@ const MESSAGES: Record<string, string> = {
     'Это название или написание уже есть у другого бренда. Если это один бренд - слейте их.',
   brand_slug_taken: 'Этот адрес (slug) занят другим брендом сейчас или был у него раньше.',
   brand_merge_self: 'Бренд нельзя слить с самим собой - выберите другой.',
+  /*
+    404 от `GET /brands/{slug}` по прежнему адресу бренда; рядом с кодом приходит
+    нынешний `slug`. Страница бренда отвечает постоянной переадресацией
+    (`pages/brands/[slug].tsx`) — текст на случай, если код всплывёт где-то ещё.
+  */
+  brand_moved: 'Страница бренда переехала на новый адрес - найдите бренд в списке брендов.',
   category_parent_not_found: 'Выбранного раздела больше нет - обновите страницу и выберите заново',
   // Вложенность одна: раздел → подкатегория (`CategoryService._check_parent`).
   category_nesting_too_deep:
@@ -1040,8 +1046,9 @@ export class ApiError extends Error {
   readonly fields: Readonly<Record<string, string>>
   /**
    * Остальные поля тела рядом с `detail`. Почти всегда пусто; заполнено там, где
-   * коду нужен довесок, — `product_moved` несёт `slug`, по которому товар живёт
-   * теперь (`movedProductSlug` в `endpoints/catalog.ts`).
+   * коду нужен довесок, — `product_moved` и `brand_moved` несут `slug`, по которому
+   * товар или бренд живёт теперь (`movedProductSlug` и `movedBrandSlug` в
+   * `endpoints/catalog.ts`).
    */
   readonly extra: Readonly<Record<string, unknown>>
   /** Разбор 422 в исходном виде — из него собирается текст под нужную область. */

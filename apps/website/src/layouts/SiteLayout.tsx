@@ -36,6 +36,9 @@ const SHOP_COLUMN: IFooterColumn = {
   title: 'Магазин',
   links: [
     { label: 'Каталог', link: { href: '/catalog' } },
+    // Оглавление брендов (`SEO_PLAN.md`, 3.2): в подвале, а не в шапке - шапка
+    // держит три главных раздела, а бренды ищут поиском и с карточки товара.
+    { label: 'Бренды', link: { href: '/brands' } },
     { label: 'Избранное', link: { href: '/wishlist' } },
     { label: 'Мои заявки', link: { href: '/orders' } },
     { label: 'Промокоды', link: { href: '/promocodes' } },

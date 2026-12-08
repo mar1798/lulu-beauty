@@ -4,6 +4,7 @@
  * ходит в API и пишет в `res`.
  */
 
+import { BRANDS_PATH, brandPath, isListedBrandIndexable } from '@/utils/brandPages'
 import { INFO_PAGES } from '@/utils/infoPages'
 
 /** Адрес в карте: путь и, если он известен, момент последней правки и главное фото. */
@@ -34,9 +35,24 @@ export interface ISitemapEntry {
 export const STATIC_SITEMAP_ENTRIES: readonly ISitemapEntry[] = [
   { path: '/' },
   { path: '/catalog' },
+  // Оглавление брендов (`SEO_PLAN.md`, 3.2) индексируется всегда; страницы самих
+  // брендов - только с текстом владельца (`brandSitemapEntries`).
+  { path: BRANDS_PATH },
   ...INFO_PAGES.map(page => ({ path: page.path })),
   { path: '/privacy' },
 ]
+
+/**
+ * Страницы брендов, которые можно индексировать: с текстом владельца и хотя бы
+ * двумя товарами. Остальные отдают `noindex, follow` - звать краулер на них из
+ * карты значило бы противоречить самой странице. `lastmod` нет: даты правки
+ * бренда публичная ручка не отдаёт.
+ */
+export function brandSitemapEntries(
+  brands: readonly { slug: string; hasDescription: boolean; productCount: number }[]
+): ISitemapEntry[] {
+  return brands.filter(isListedBrandIndexable).map(brand => ({ path: brandPath(brand.slug) }))
+}
 
 const SITEMAP_NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'
 
