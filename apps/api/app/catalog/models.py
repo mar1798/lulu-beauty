@@ -56,6 +56,53 @@ class Category(UUIDPrimaryKeyMixin, Base):
     products: Mapped[list["Product"]] = relationship(back_populates="category")
 
 
+class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A brand of the catalogue — one row per brand, however the files spell it.
+
+    The brand used to be only a free string on the product, and the catalogue collected
+    its spellings ("RoundLab" and "Round Lab", "Centelian24" and "Centellian24"). This is
+    the directory the product points at now (`Product.brand_id`), the one the future brand
+    pages (`SEO_PLAN.md`, 3.2) are built on. `Product.brand` stays, kept equal to `name`
+    on every write, because the release before this one still reads it — see
+    `docs/backend.md`, "Brand directory".
+
+    Three lists of other names, each with its own job:
+
+    - `alt_names` — the Russian spellings people actually search by ("Б Лаб", "Би Лаб").
+      Public: shown on the product page and written into `alternateName`. Filled by the
+      owner, never guessed.
+    - `aliases` — spellings the catalogue used to have: the name of a brand merged into
+      this one, the name before a rename. Never shown; the import and the `?brand=`
+      filter recognise them, so an old price list or an old link keeps meaning this brand.
+    - `former_slugs` — addresses the brand used to have, for the redirect a brand page
+      will need once there is one.
+
+    Arrays rather than side tables: there are tens of brands and a handful of names on
+    each, always read and written whole with the row. Like `ProductImage.volumes_ml`,
+    they are assigned whole and never mutated in place.
+    """
+
+    __tablename__ = "brands"
+
+    name: Mapped[str] = mapped_column(String(255))
+    # `brand_key(name)`: lower case, letters and digits only. Unique, so "RoundLab" and
+    # "Round Lab" can never be two brands again — which is the reason the table exists.
+    # Written by `BrandService`, not generated: the rule is Unicode-aware Python
+    # (`str.isalnum`), and Postgres' character classes depend on the locale.
+    name_key: Mapped[str] = mapped_column(String(255), unique=True)
+    # Lower-case latin, `SLUG_PATTERN`: the address of the brand's page to be.
+    slug: Mapped[str] = mapped_column(String(255), unique=True)
+    alt_names: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    aliases: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    former_slugs: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+
+
 class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "products"
     # Partial, on `deleted_at IS NULL`, because that filter is on every listing the shop
@@ -115,7 +162,26 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # a product whose description never went through the editor — the page then shows
     # `description` with its line breaks, which is what it always did.
     description_html: Mapped[str | None] = mapped_column(Text)
+    # The brand's name as a plain string — a copy of `brand_entry.name`, kept in step by
+    # every write (`BrandService`), because the previous release reads nothing else. Code
+    # that wants the brand itself reads `brand_entry`. NULL for a product without a brand.
     brand: Mapped[str | None] = mapped_column(String(255))
+    # The brand in the directory. Nullable: a file may leave the brand cell empty, and
+    # a product inserted by the previous release (after a rollback) carries only the
+    # string until it is saved again. Loaded with the product every time (`selectin`):
+    # every response carries it, and a lazy load in an async session is an error, not
+    # a query. `SET NULL` because a brand is only ever deleted by a merge, which moves
+    # its products first.
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("brands.id", ondelete="SET NULL"), index=True
+    )
+    # "Как ещё называют": up to `MAX_PRODUCT_ALT_NAMES` short Russian names people search
+    # the product by ("тонер 9:1"). Shown under the heading of the product page together
+    # with the brand's own `alt_names`, and written into the product's `alternateName`
+    # (`docs/seo.md`). Filled by the owner; empty for most of the catalogue.
+    alt_names: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
     # A short name for search results, written by the owner: "Тонер B:Lab 9:1 Perfect
     # Balance" for a product whose catalogue name is a supplier's sixty-character English
     # line. The site puts it at the head of the product page's `<title>` so that the price
@@ -163,6 +229,7 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     category: Mapped["Category | None"] = relationship(back_populates="products")
+    brand_entry: Mapped["Brand | None"] = relationship(lazy="selectin")
     images: Mapped[list["ProductImage"]] = relationship(
         back_populates="product", order_by="ProductImage.sort_order"
     )

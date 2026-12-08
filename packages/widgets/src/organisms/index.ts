@@ -3,6 +3,7 @@
  */
 
 export * from './admin-banners-board/index'
+export * from './admin-brands-panel/index'
 export * from './admin-categories-panel/index'
 export * from './admin-checklist/index'
 export * from './admin-checklist-extra-dialog/index'

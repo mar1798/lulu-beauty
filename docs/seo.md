@@ -205,11 +205,43 @@ Details that are decisions, not accidents:
   Google's 112px floor), which feeds the organisation's card — not the small icon beside a
   result. That one Google fetches from `favicon.ico` when it crawls the home page, and no
   markup can hand it over; a stale index simply keeps the grey globe until the next crawl.
+- **`alternateName` only where the page shows it.** The `Product` node carries the product's
+  "как ещё называют" (`altNames`), its `Brand` node the brand's Russian spellings from the
+  directory; both appear only when non-empty, and both are exactly what the visible line under
+  the heading says (see "Russian spellings" below). Nothing goes into `keywords` or hidden text.
 - **The primary photo is sorted first** in `image[]`, so the crawler's preferred image is the
   one the catalogue and `og:image` already show.
 
 Verify with Google's Rich Results Test after any change here; the nodes are readable straight
 out of `curl <url> | grep ld+json`.
+
+## Russian spellings
+
+People search Latin brands in Cyrillic — "б лаб тонер", "пом 7", "доктор алтея" — and the
+pages used to carry only the Latin name (`SEO_AUDIT.md`, A.4; `SEO_PLAN.md`, 8.2). Two lists
+feed one answer:
+
+- the brand's `altNames` in the brand directory ("Б Лаб", "Би Лаб" for B:Lab), edited on
+  `/admin/brands` ([domain.md](domain.md#brands-live-in-a-directory));
+- the product's own `altNames`, "как ещё называют" ("тонер 9:1"), up to three, in the product
+  form and the import.
+
+The product page shows them as **one visible line right under the H1**, brand first, joined
+with " / " and de-duplicated ignoring case (`productAltNamesLine` in
+`packages/widgets/src/utils/altNames.ts`, rendered by `ProductDetails`). No spellings, no line.
+The same two lists become `alternateName` on `Product` and on its `Brand` in the JSON-LD. They
+are deliberately **not** in `<meta name="keywords">` (ignored by Google) and never hidden
+(penalised); they are not in the `<title>` or the description either, which `searchName`
+already shapes (8.1).
+
+Nothing is filled in by code: only spellings that actually occur in Search Console or in
+customers' questions belong there, and the owner enters them (plan rule 2).
+
+The brand directory also gives every brand a slug (`b-lab`, `dr-althea`, `pom7`), and keeps
+former slugs, for the brand pages of phase 3.2. Those pages do not exist yet. The catalogue's
+`?brand=` filter keeps taking the brand's **name** (the links on the home page and in the
+search dropdown use it, and old URLs must keep working); it also accepts the slug, a former
+name or a Russian spelling, all resolved to the same brand on the API.
 
 ## URLs that survive a buying round
 

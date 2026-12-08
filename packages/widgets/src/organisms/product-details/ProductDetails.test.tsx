@@ -17,6 +17,33 @@ describe('ProductDetails', () => {
     expect(container.firstElementChild).not.toBeNull()
   })
 
+  it('под заголовком видна строка русских написаний бренда и товара', () => {
+    const props = feedProductDetails()
+    const product = {
+      ...props.product,
+      brandInfo: { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'] },
+      altNames: ['тонер 9:1'],
+    }
+
+    renderWidget(<ProductDetails {...props} product={product} />)
+
+    const line = screen.getByText('Б Лаб / Би Лаб / тонер 9:1')
+    expect(line).toBeVisible()
+    // Сразу после заголовка, а не где-то внизу карточки.
+    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line)
+  })
+
+  it('без написаний строки под заголовком нет', () => {
+    const props = feedProductDetails()
+    const product = { ...props.product, brandInfo: null, altNames: [] }
+
+    renderWidget(<ProductDetails {...props} product={product} />)
+
+    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling?.textContent).not.toMatch(
+      / \/ /
+    )
+  })
+
   it('каркас помечен как загружающийся', () => {
     const { container } = renderWidget(<ProductDetailsSkeleton />)
 

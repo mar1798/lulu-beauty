@@ -1,6 +1,7 @@
 import faker from './faker'
 import {
   IAccountTemplateProps,
+  IAdminBrandsPanelProps,
   IAdminCategoriesPanelProps,
   IAdminCycleCalendarProps,
   IAdminImportPanelProps,
@@ -678,6 +679,8 @@ export const feedProduct = (overrides: Partial<IProduct> = {}): IProduct => {
     descriptionHtml: null,
     brand: faker.company.name(),
     searchName: null,
+    brandInfo: null,
+    altNames: [],
     priceCents,
     volumeMl,
     categoryId: faker.string.uuid(),
@@ -1478,6 +1481,38 @@ export const feedAdminCategoriesPanel = (): IAdminCategoriesPanelProps => ({
   onCreate: noop,
   onUpdate: noop,
   onDelete: noop,
+})
+
+/** Справочник брендов: опечатка рядом с правильным написанием — то, ради чего есть слияние. */
+export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
+  brands: [
+    {
+      id: 'brand-b-lab',
+      name: 'B:Lab',
+      slug: 'b-lab',
+      altNames: ['Б Лаб', 'Би Лаб'],
+      aliases: [],
+      productCount: 3,
+    },
+    {
+      id: 'brand-centelian',
+      name: 'Centelian24',
+      slug: 'centelian24',
+      altNames: [],
+      aliases: [],
+      productCount: 1,
+    },
+    {
+      id: 'brand-centellian',
+      name: 'Centellian24',
+      slug: 'centellian24',
+      altNames: [],
+      aliases: ['CENTELLIAN 24'],
+      productCount: 4,
+    },
+  ],
+  onUpdate: noop,
+  onMerge: noop,
 })
 
 export const feedAdminImportPanel = (): IAdminImportPanelProps => ({

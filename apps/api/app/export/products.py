@@ -50,6 +50,8 @@ HEADER = [
     "name",
     # Beside the name it shortens, so the owner fills it in looking at what it shortens.
     "searchName",
+    # "Как ещё называют", comma-separated — next to the two other names of the product.
+    "altNames",
     "slug",
     "brand",
     "category",
@@ -97,6 +99,8 @@ class ProductExportRow:
     # Last, with a default, so that a row built without it reads as "no short name" —
     # the column then goes out empty, which the import reads back as exactly that.
     search_name: str | None = None
+    # The same: absent is "no other names", an empty cell the import reads as exactly that.
+    alt_names: tuple[str, ...] = ()
 
 
 def export_filename() -> str:
@@ -115,6 +119,7 @@ def _cell_values(row: ProductExportRow) -> list[CellValue]:
     return [
         row.name,
         row.search_name or "",
+        ", ".join(row.alt_names),
         row.slug,
         row.brand or "",
         row.category_slug or "",
@@ -255,8 +260,11 @@ class CatalogExportService:
             ProductExportRow(
                 name=product.name,
                 search_name=product.search_name,
+                alt_names=tuple(product.alt_names or ()),
                 slug=product.slug,
-                brand=product.brand,
+                # The directory's name; the string copy only for a product the previous
+                # release saved without a brand id.
+                brand=product.brand_entry.name if product.brand_entry else product.brand,
                 # The slug, not the name: the import reads either, but only the slug is
                 # the identity — two categories may read the same to a person.
                 category_slug=product.category.slug if product.category else None,

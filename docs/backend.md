@@ -86,37 +86,37 @@ Two files that are easy to forget:
 
 Public and customer-facing:
 
-| Method                        | Path                                          | Notes                                                                                                                                                          |
-| ----------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`                         | `/health`                                     | Real DB check; `503` if unreachable. Rate-limit exempt.                                                                                                        |
-| `POST`                        | `/auth/telegram/session`                      | Opens a sign-in session, returns the bot link + poll secret.                                                                                                   |
-| `POST`                        | `/auth/telegram/claim`                        | Claims a session the bot confirmed.                                                                                                                            |
-| `POST`                        | `/auth/telegram/widget`                       | Trades a Telegram Login Widget signature for tokens.                                                                                                           |
-| `POST`                        | `/auth/telegram/mini-app`                     | Same, for Mini App `initData`.                                                                                                                                 |
-| `POST`                        | `/auth/refresh`, `/auth/logout`               |                                                                                                                                                                |
-| `GET`                         | `/categories`, `/brands`                      |                                                                                                                                                                |
-| `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`.                                               |
-| `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                         |
-| `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                    |
-| `GET`                         | `/cycles/active`                              |                                                                                                                                                                |
-| `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                            |
-| `GET`                         | `/users/me/deletion`                          | Whether the caller may erase, and what blocks it.                                                                                                              |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/cart`, `/cart/items[/{variant_id}]`         | 409 `no_active_cycle` without an open cycle. A line is a **volume**: `POST` takes `variantId`, and `PATCH`/`DELETE` address one.                               |
-| `GET`/`POST`/`DELETE`         | `/wishlist`, `/wishlist/items[/{product_id}]` | Cycle-independent.                                                                                                                                             |
-| `POST`                        | `/cart/preview`, `/wishlist/preview`          | **Public.** A guest's browser cart/wishlist priced from the catalogue; stores nothing.                                                                         |
-| `POST`                        | `/cart/merge`, `/wishlist/merge`              | After sign-in. Cart: larger quantity wins, 409 `no_active_cycle` / `cart_cycle_changed`. Wishlist: adds the missing.                                           |
-| `POST`                        | `/wanted-products`                            | A wish for something the catalog lacks. Signed-in (live account); strict rate-limit budget.                                                                    |
-| `POST`                        | `/cart/promo-code/check`                      | Signed-in. Validates a code against the cart (`{code}`), writes nothing. Refusals: see "Promotions and promo codes".                                           |
-| `POST`                        | `/orders/checkout`                            | Body `note`, optional `promoCode` (checked and reserved with the order; a refusal creates nothing).                                                            |
-| `GET`                         | `/promotions`, `/promotions/{slug}`           | **Public.** Running promotions only (sitemap, the page); anything else, archived or not started included, is a 404. The carousel reads `GET /banners` instead. |
-| `GET`                         | `/banners`                                    | **Public.** The carousel's slides in order: running promotions with a mobile banner and live news. See "Catalog banners".                                      |
-| `GET`                         | `/me/promo-codes`                             | Every code the caller was ever given, newest first, `REVOKED` included, plus the personal owner codes assigned to them.                                        |
-| `POST`                        | `/orders/{id}/edit-preview`                   | The customer's edit run and rolled back: which promotions it would take off or bring. Body `revision`, `itemId` or `variantId`, `quantity` (0 removes a line). |
-| `GET`                         | `/orders`, `/orders/{id}`                     |                                                                                                                                                                |
-| `PATCH`                       | `/orders/{id}`                                | Note only.                                                                                                                                                     |
-| `POST`/`PATCH`/`DELETE`       | `/orders/{id}/items[/{item_id}]`              | Add / change quantity / remove. `POST` takes `variantId`.                                                                                                      |
-| `POST`/`DELETE`               | `/orders/{id}/promo-code`                     | Put a code on a placed order (`{revision, code}`) / take it off (`revision` in the query). Returns the order.                                                  |
-| `POST`                        | `/orders/{id}/cancel`, `/orders/{id}/restore` |                                                                                                                                                                |
+| Method                        | Path                                          | Notes                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`                         | `/health`                                     | Real DB check; `503` if unreachable. Rate-limit exempt.                                                                                                            |
+| `POST`                        | `/auth/telegram/session`                      | Opens a sign-in session, returns the bot link + poll secret.                                                                                                       |
+| `POST`                        | `/auth/telegram/claim`                        | Claims a session the bot confirmed.                                                                                                                                |
+| `POST`                        | `/auth/telegram/widget`                       | Trades a Telegram Login Widget signature for tokens.                                                                                                               |
+| `POST`                        | `/auth/telegram/mini-app`                     | Same, for Mini App `initData`.                                                                                                                                     |
+| `POST`                        | `/auth/refresh`, `/auth/logout`               |                                                                                                                                                                    |
+| `GET`                         | `/categories`, `/brands`                      | `/brands`: names of the directory's brands that have live products (see "Brand directory").                                                                        |
+| `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`. `brand`: a name, slug, alias or Russian spelling. |
+| `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                             |
+| `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                        |
+| `GET`                         | `/cycles/active`                              |                                                                                                                                                                    |
+| `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                                |
+| `GET`                         | `/users/me/deletion`                          | Whether the caller may erase, and what blocks it.                                                                                                                  |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/cart`, `/cart/items[/{variant_id}]`         | 409 `no_active_cycle` without an open cycle. A line is a **volume**: `POST` takes `variantId`, and `PATCH`/`DELETE` address one.                                   |
+| `GET`/`POST`/`DELETE`         | `/wishlist`, `/wishlist/items[/{product_id}]` | Cycle-independent.                                                                                                                                                 |
+| `POST`                        | `/cart/preview`, `/wishlist/preview`          | **Public.** A guest's browser cart/wishlist priced from the catalogue; stores nothing.                                                                             |
+| `POST`                        | `/cart/merge`, `/wishlist/merge`              | After sign-in. Cart: larger quantity wins, 409 `no_active_cycle` / `cart_cycle_changed`. Wishlist: adds the missing.                                               |
+| `POST`                        | `/wanted-products`                            | A wish for something the catalog lacks. Signed-in (live account); strict rate-limit budget.                                                                        |
+| `POST`                        | `/cart/promo-code/check`                      | Signed-in. Validates a code against the cart (`{code}`), writes nothing. Refusals: see "Promotions and promo codes".                                               |
+| `POST`                        | `/orders/checkout`                            | Body `note`, optional `promoCode` (checked and reserved with the order; a refusal creates nothing).                                                                |
+| `GET`                         | `/promotions`, `/promotions/{slug}`           | **Public.** Running promotions only (sitemap, the page); anything else, archived or not started included, is a 404. The carousel reads `GET /banners` instead.     |
+| `GET`                         | `/banners`                                    | **Public.** The carousel's slides in order: running promotions with a mobile banner and live news. See "Catalog banners".                                          |
+| `GET`                         | `/me/promo-codes`                             | Every code the caller was ever given, newest first, `REVOKED` included, plus the personal owner codes assigned to them.                                            |
+| `POST`                        | `/orders/{id}/edit-preview`                   | The customer's edit run and rolled back: which promotions it would take off or bring. Body `revision`, `itemId` or `variantId`, `quantity` (0 removes a line).     |
+| `GET`                         | `/orders`, `/orders/{id}`                     |                                                                                                                                                                    |
+| `PATCH`                       | `/orders/{id}`                                | Note only.                                                                                                                                                         |
+| `POST`/`PATCH`/`DELETE`       | `/orders/{id}/items[/{item_id}]`              | Add / change quantity / remove. `POST` takes `variantId`.                                                                                                          |
+| `POST`/`DELETE`               | `/orders/{id}/promo-code`                     | Put a code on a placed order (`{revision, code}`) / take it off (`revision` in the query). Returns the order.                                                      |
+| `POST`                        | `/orders/{id}/cancel`, `/orders/{id}/restore` |                                                                                                                                                                    |
 
 The three item edits and both promo code calls take the order's `revision` as the page read it (`DELETE` in the query
 string): one stale by a discount given since is `409 order_changed`, so a discount never
@@ -125,13 +125,13 @@ comes off unwarned.
 Owner-only (`ADMIN` or `SUPER_ADMIN`, checked on the API — the frontend gate is UX only).
 `PATCH /admin/users/{id}/role` is the one exception: **SUPER_ADMIN only**.
 
-| Method   | Path                                                                                                                                                                                                                                                                         |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/users`, `/admin/brands`, `/admin/products`, `/admin/products/{id}`, `/admin/orders`, `/admin/orders/cycles`, `/admin/cycles`, `/admin/cycles/{id}/deletion`, `/admin/checklist`, `/admin/export/orders`, `/admin/export/products`                                    |
-| `PATCH`  | `/admin/users/{id}/role`, `/admin/categories/{id}`, `/admin/products/{id}`, `/admin/cycles/{id}`, `/admin/orders/{id}/status`                                                                                                                                                |
-| `PUT`    | `/admin/products/{id}/images` (the gallery's order and photo tags, whole), `/admin/orders/{id}/items` (an order's composition, whole), `/admin/orders/{id}/discount` (a line's or the order's discount; `null` removes it), `/admin/checklist/marks` (one tick, idempotent)  |
-| `POST`   | `/admin/categories`, `/admin/products`, `/admin/products/{id}/restore`, `/admin/products/{id}/images`, `/admin/catalog/import`, `/admin/cycles`, `/admin/cycles/{id}/close`, `/admin/export/links`, `/admin/orders`, `/admin/orders/{id}/message`, `/admin/checklist/extras` |
-| `DELETE` | `/admin/categories/{id}`, `/admin/products/{id}` (soft), `/admin/products/{id}/images/{image_id}`, `/admin/cycles/{id}`, `/admin/orders/{id}`, `/admin/checklist/extras/{id}`, `/admin/checklist/marks?cycleId=`                                                             |
+| Method   | Path                                                                                                                                                                                                                                                                                                     |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`, `/admin/brands`, `/admin/brands/directory`, `/admin/products`, `/admin/products/{id}`, `/admin/orders`, `/admin/orders/cycles`, `/admin/cycles`, `/admin/cycles/{id}/deletion`, `/admin/checklist`, `/admin/export/orders`, `/admin/export/products`                                     |
+| `PATCH`  | `/admin/users/{id}/role`, `/admin/brands/{id}`, `/admin/categories/{id}`, `/admin/products/{id}`, `/admin/cycles/{id}`, `/admin/orders/{id}/status`                                                                                                                                                      |
+| `PUT`    | `/admin/products/{id}/images` (the gallery's order and photo tags, whole), `/admin/orders/{id}/items` (an order's composition, whole), `/admin/orders/{id}/discount` (a line's or the order's discount; `null` removes it), `/admin/checklist/marks` (one tick, idempotent)                              |
+| `POST`   | `/admin/brands/{id}/merge`, `/admin/categories`, `/admin/products`, `/admin/products/{id}/restore`, `/admin/products/{id}/images`, `/admin/catalog/import`, `/admin/cycles`, `/admin/cycles/{id}/close`, `/admin/export/links`, `/admin/orders`, `/admin/orders/{id}/message`, `/admin/checklist/extras` |
+| `DELETE` | `/admin/categories/{id}`, `/admin/products/{id}` (soft), `/admin/products/{id}/images/{image_id}`, `/admin/cycles/{id}`, `/admin/orders/{id}`, `/admin/checklist/extras/{id}`, `/admin/checklist/marks?cycleId=`                                                                                         |
 
 **Promotions** (`require_admin`, like the rows above):
 `GET`/`POST /admin/promotions` (`GET` takes `includeDeleted`), `GET`/`PUT`/`DELETE
@@ -263,6 +263,8 @@ Codes currently raised:
 ```
 active_cycle_exists       admin_only                auth_session_expired
 auth_session_not_found    cart_cycle_changed        cart_is_empty
+brand_merge_self          brand_name_taken          brand_not_found
+brand_slug_taken
 cart_item_not_found
 category_nesting_too_deep category_not_found        category_parent_not_found
 checklist_extra_not_found
@@ -367,6 +369,70 @@ it. Both requests run it through `require_search_name` in `catalog/schemas.py`: 
 inner whitespace collapsed, blank → `None`, longer than `MAX_SEARCH_NAME_LENGTH` (60) → 422.
 The import shares `normalize_search_name` and reports the length as a row error; the catalogue
 export writes it as the `searchName` column right after `name`, so it survives the round trip.
+
+## Brand directory
+
+The rules are in [domain.md](domain.md#brands-live-in-a-directory); this is where they live.
+Migration `e3b5c8a1d407` (expanding) adds the `brands` table, `products.brand_id` (nullable FK,
+`ON DELETE SET NULL`, indexed) and `products.alt_names` (`text[]`, `NOT NULL DEFAULT '{}'`), and
+backfills: one brand per distinct `products.brand`, grouping strings that differ only by case,
+spaces or punctuation, named after the spelling most of the group's products use, and every
+product of the group pointed at it with its string rewritten to that name. The grouping rule is
+a pure function in the migration (`plan_brands`), tested together with the backfill in
+`tests/integration/test_brand_directory_db.py`, which loads the migration file by path.
+
+`brands`: `id`, `name`, `name_key` (unique — `brand_key(name)`, lower-case letters and digits
+only, computed in Python, not by the database), `slug` (unique, `SLUG_PATTERN`), and three
+`text[]` lists, assigned whole: `alt_names` (public Russian spellings), `aliases` (former names,
+import/filter matching only) and `former_slugs` (for the brand page's redirect, phase 3.2), plus
+`created_at`/`updated_at`.
+
+**`products.brand` is kept, and kept equal to `brands.name`.** The previous release reads only
+the string, so every write keeps it in step: `ProductService.create`/`update` and the import set
+both the relationship (`Product.brand_entry`, `lazy="selectin"` — every product response carries
+it) and the string; `BrandService.update` (a rename) and `merge` rewrite the string of every
+product of the brand with one `UPDATE`. A product the previous release inserts after a rollback
+has the string and no `brand_id`; it is still listed by name, found by the `?brand=` filter
+(which ORs the directory's ids with the old case-insensitive string comparison) and given a
+brand the next time it is saved. The suggestion dropdown and the order export still read the
+string, which is why it must never drift. Dropping the column is a later, contracting release.
+
+Code: `app/catalog/brands.py` — `brand_key`, `match_brand` (name, then aliases, then Russian
+spellings), `BrandIndex` (the import's in-memory directory, which creates unknown brands as the
+file is read, like `CategoryIndex`) and `BrandService` (`find_or_create`, `ids_for_filter`,
+`names`, `directory`, `update`, `merge`). Slugs come from `app/catalog/slugs.py::slugify`
+(moved out of the import), numbered `-2`, `-3` on a collision with any current or former slug.
+
+Endpoints (admin):
+
+- `GET /admin/brands/directory` → `BrandAdminResponse[]`: `id`, `name`, `slug`, `altNames`,
+  `aliases`, `productCount` (live products). `GET /admin/brands` stays a list of names for the
+  product form and the filter.
+- `PATCH /admin/brands/{id}` with `name`, `slug`, `altNames`, `aliases` (each optional, none
+  nullable; lists replace whole). A rename adds the old name to `aliases` by itself; a new slug
+  keeps the old one in `former_slugs`. `404 brand_not_found`; `409 brand_name_taken` when the
+  name or any alias or Russian spelling already means another brand (no key may belong to two);
+  `409 brand_slug_taken` when the slug is another brand's current or former one.
+- `POST /admin/brands/{id}/merge` with `targetId`: moves the brand's products to the target,
+  adds its name and aliases to the target's aliases, its Russian spellings to the target's, its
+  slugs to the target's `former_slugs`, deletes it, and answers the target. `409
+brand_merge_self`, `404 brand_not_found`.
+
+Public: `ProductResponse` carries `brandInfo: {name, slug, altNames} | null` beside the old
+`brand` string, and `altNames` (the product's own). Limits in `app/common/limits.py`:
+`MAX_ALT_NAME_LENGTH = 60`, `MAX_PRODUCT_ALT_NAMES = 3`, `MAX_BRAND_ALT_NAMES = 10`,
+`MAX_BRAND_ALIASES = 50`. Product alt names go through `require_product_alt_names` (trimmed,
+inner spaces collapsed, blanks dropped, one per `brand_key`); `null` in a PATCH is a 422, `[]`
+clears.
+
+Promotions target brands **by name string** (`Target.brands`), compared with
+`normalize_brand`, which is `brand_key`. `load_line_tags` joins the product's `Brand` and hands
+the engine `brand_keys` — the keys of its name, aliases and Russian spellings — so a promotion
+keeps matching across the migration's spelling rewrite, a rename and a merge.
+
+The import's `BrandIndex` never adds a brand to the session itself: a new brand gets there by
+cascade with the product given it, and `discard_unused` drops (expunges, or deletes if already
+flushed) the ones no product ended up with before the import flushes.
 
 ## Promotions and promo codes
 

@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import Role, User
+from app.catalog.brands import BrandService
 from app.catalog.models import Category, Product, ProductImage, ProductVariant
 from app.catalog.service import ProductService
 from app.cycles.models import CycleStatus, OrderCycle
@@ -47,12 +48,22 @@ async def make_product(
     variants: list[tuple[int | None, int, bool]] | None = None,
     is_featured: bool = False,
     search_name: str | None = None,
+    alt_names: list[str] | None = None,
+    legacy_brand: bool = False,
 ) -> Product:
     """A product and the volumes it is sold in.
 
     `variants` is a list of `(volume_ml, price_cents, in_stock)` for a product sold in
     several; left out, the product gets the single variant its own arguments describe.
+
+    `brand` goes through the directory the way the service does it — the product points at
+    the brand, and its string is the brand's name. `legacy_brand=True` writes the string
+    alone, which is what a product saved by the previous release looks like.
     """
+    brand_entry = None
+    if brand is not None and brand.strip() and not legacy_brand:
+        brand_entry = await BrandService(session).find_or_create(brand)
+        brand = brand_entry.name
     # Every product has at least one variant — that is an invariant of the catalogue, not
     # a detail of the admin form, so the factory keeps it whether or not a test cares.
     # `variants` given explicitly is a product sold in several volumes; the product's own
@@ -61,6 +72,8 @@ async def make_product(
         name=name,
         slug=slug or f"test-product-{uuid.uuid4().hex[:12]}",
         brand=brand,
+        brand_entry=brand_entry,
+        alt_names=alt_names or [],
         search_name=search_name,
         description=description,
         volume_ml=volume_ml,

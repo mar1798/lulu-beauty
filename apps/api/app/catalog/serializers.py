@@ -5,10 +5,13 @@ whole products, and a second hand-written copy of this mapping is exactly how a 
 added to ProductResponse ends up populated on one endpoint and missing on the other.
 """
 
+from app.catalog.brands import BrandStats
 from app.catalog.images import primary_image
-from app.catalog.models import Category, Product, ProductImage
+from app.catalog.models import Brand, Category, Product, ProductImage
 from app.catalog.results import CatalogSuggestions
 from app.catalog.schemas import (
+    BrandAdminResponse,
+    BrandSummaryResponse,
     CategoryResponse,
     ProductImageResponse,
     ProductResponse,
@@ -42,6 +45,26 @@ def image_response(image: ProductImage) -> ProductImageResponse:
     )
 
 
+def brand_summary(brand: Brand | None) -> BrandSummaryResponse | None:
+    if brand is None:
+        return None
+    return BrandSummaryResponse(
+        name=brand.name, slug=brand.slug, alt_names=list(brand.alt_names or [])
+    )
+
+
+def brand_admin_response(stats: BrandStats) -> BrandAdminResponse:
+    brand = stats.brand
+    return BrandAdminResponse(
+        id=brand.id,
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        aliases=list(brand.aliases or []),
+        product_count=stats.product_count,
+    )
+
+
 def product_response(product: Product, *, include_hidden: bool = False) -> ProductResponse:
     """The product as an endpoint returns it.
 
@@ -65,6 +88,8 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
         description=product.description,
         description_html=product.description_html,
         brand=product.brand,
+        brand_info=brand_summary(product.brand_entry),
+        alt_names=list(product.alt_names or []),
         search_name=product.search_name,
         price_cents=product.price_cents,
         volume_ml=product.volume_ml,

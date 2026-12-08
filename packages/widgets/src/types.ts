@@ -194,6 +194,17 @@ export interface IProductVariant {
   inStock: boolean
 }
 
+/**
+ * Бренд товара из справочника брендов: имя, адрес будущей страницы бренда и
+ * русские написания, по которым его ищут («Б Лаб», «Би Лаб»).
+ */
+export interface IBrandSummary {
+  name: string
+  slug: string
+  /** Русские написания бренда. Показываются под заголовком товара и уходят в `alternateName`. */
+  altNames: string[]
+}
+
 export interface IProduct {
   id: string
   name: string
@@ -210,7 +221,20 @@ export interface IProduct {
    * HTML уже очищен бэкендом, а `RichText` ещё раз пропускает только свои теги.
    */
   descriptionHtml: string | null
+  /** Имя бренда строкой — то же, что `brandInfo.name`; оставлено для старых мест. */
   brand: string | null
+  /**
+   * Бренд из справочника. `null` — у товара нет бренда (или его сохранил
+   * прошлый релиз, не знавший справочника). Необязателен, чтобы ответы и
+   * фикстуры, собранные до справочника, читались как «без справочника».
+   */
+  brandInfo?: IBrandSummary | null
+  /**
+   * «Как ещё называют» — до трёх коротких русских названий товара («тонер
+   * 9:1»). Видны строкой под заголовком вместе с написаниями бренда и уходят
+   * в `alternateName` разметки. Пусто у большинства товаров.
+   */
+  altNames?: string[]
   /**
    * Короткое название для поиска («Тонер B:Lab 9:1 Perfect Balance») — голова
    * `<title>` страницы товара, чтобы после него поместилась цена. `null` —
@@ -2610,6 +2634,8 @@ export interface IAdminProductValues {
   brand: string
   /** Короткое название для поиска; пустая строка — его нет (`IProduct.searchName`). */
   searchName: string
+  /** «Как ещё называют» — до трёх вариантов (`IProduct.altNames`). */
+  altNames: string[]
   /**
    * Объёмы, в которых продаётся товар, — всегда хотя бы один. Товар без
    * объёма это одна строка с `volumeMl: null`, а не пустой список: цену
@@ -2650,9 +2676,10 @@ export interface IProductImageUpload {
 export interface IAdminProductFormProps {
   categories: ICategory[]
   /**
-   * Бренды, уже заведённые в каталоге, — подсказки для поля «Производитель».
-   * Своей таблицы у брендов нет, они набираются руками, поэтому единственное,
-   * что удерживает их от расползания по опечаткам и регистру, — этот список.
+   * Бренды справочника — подсказки для поля «Производитель». Набранное имя
+   * бэкенд сам сопоставит с брендом (без учёта регистра, пробелов и знаков,
+   * а также по прежним и русским написаниям), а незнакомое заведёт новым —
+   * список лишь показывает, какие бренды уже есть.
    */
   brands?: string[]
   /** Редактирование; `undefined` — создание нового товара. */
@@ -2686,6 +2713,41 @@ export interface IAdminCategoryValues {
   slug: string
   /** Раздел подкатегории; `null` — верхний уровень. */
   parentId: string | null
+}
+
+/** Бренд в админском справочнике брендов. */
+export interface IAdminBrand {
+  id: string
+  name: string
+  /** Адрес будущей страницы бренда, латиницей: `b-lab`. */
+  slug: string
+  /** Русские написания — видны покупателю на странице товара и в разметке. */
+  altNames: string[]
+  /**
+   * Прежние написания (имя слитого бренда, имя до переименования). Нигде не
+   * показываются: по ним импорт и ссылки `?brand=` находят этот бренд.
+   */
+  aliases: string[]
+  /** Живых товаров у бренда. */
+  productCount: number
+}
+
+export interface IAdminBrandValues {
+  name: string
+  slug: string
+  altNames: string[]
+  aliases: string[]
+}
+
+export interface IAdminBrandsPanelProps {
+  brands: IAdminBrand[]
+  /** Ответ `false` — не сохранилось: строка остаётся в режиме правки с набранным. */
+  onUpdate: (brand: IAdminBrand, values: IAdminBrandValues) => void | Promise<boolean>
+  /** Слить `source` в `target`: товары, написания и адрес переходят к `target`. */
+  onMerge: (source: IAdminBrand, target: IAdminBrand) => void | Promise<boolean>
+  isLoading?: boolean
+  isBusy?: boolean
+  error?: string | null
 }
 
 export interface IAdminCategoriesPanelProps {

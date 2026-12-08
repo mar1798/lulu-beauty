@@ -32,6 +32,7 @@ def _line(
     product_id: uuid.UUID | None = None,
     categories: frozenset[uuid.UUID] = frozenset(),
     brand: str | None = None,
+    brand_keys: frozenset[str] = frozenset(),
 ) -> Line:
     return Line(
         product_id=product_id or uuid.uuid4(),
@@ -40,6 +41,7 @@ def _line(
         brand=brand,
         price_cents=price,
         quantity=quantity,
+        brand_keys=brand_keys,
     )
 
 
@@ -75,6 +77,32 @@ def test_subtotal_with_target_counts_only_matching_lines() -> None:
     lines = [_line(price=150_000, brand="anua "), _line(price=100_000, brand="COSRX")]
     assert not qualifies(lines, offer)
     assert qualifies([*lines, _line(price=50_000, brand="ANUA")], offer)
+
+
+def test_a_brand_matches_whatever_its_spacing_and_punctuation() -> None:
+    # The brand directory's migration rewrote "RoundLab" products to "Round Lab" (the
+    # group's majority spelling); a promotion that named the other one keeps them.
+    target = Target(brands=["RoundLab"])
+    assert line_matches(_line(brand="Round Lab"), target)
+    assert line_matches(_line(brand="ROUND-LAB"), target)
+    assert line_matches(_line(brand="Dr Althea"), Target(brands=["Dr.Althea"]))
+    # One letter apart is another brand until the owner merges them.
+    assert not line_matches(_line(brand="Centellian24"), Target(brands=["Centelian24"]))
+
+
+def test_a_brand_matches_by_its_former_names() -> None:
+    # After a merge or a rename the product holds the new name; the old one is an alias.
+    merged = _line(brand="Centellian24", brand_keys=frozenset({"centellian24", "centelian24"}))
+    assert line_matches(merged, Target(brands=["Centelian24"]))
+    every = _offer(
+        ContainsCondition(
+            type=ConditionType.CONTAINS,
+            target=Target(brands=["Centelian24", "COSRX"]),
+            mode=ContainsMode.ALL,
+        )
+    )
+    assert not qualifies([merged], every)
+    assert qualifies([merged, _line(brand="cosrx")], every)
 
 
 def test_quantity_counts_units_not_lines() -> None:

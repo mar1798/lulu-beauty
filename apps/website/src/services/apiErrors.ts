@@ -88,6 +88,7 @@ export type ErrorScope =
   | 'admin.promoCode.delete'
   | 'admin.promoCode.participants'
   | 'admin.categories'
+  | 'admin.brands'
   | 'admin.cycles'
   | 'admin.import'
   | 'admin.orders'
@@ -156,6 +157,16 @@ const MESSAGES: Record<string, string> = {
     'Этот адрес (slug) раньше был у другого товара и теперь ведёт на него. Выберите другой slug.',
   product_image_not_found: 'Фотография не найдена - её уже удалили. Обновите страницу.',
   category_not_found: 'Категория не найдена - возможно, её удалили. Обновите страницу.',
+  // Справочник брендов (`BrandService`): бренд мог исчезнуть, если его слили в другой.
+  brand_not_found: 'Бренд не найден - возможно, его уже слили с другим. Обновите страницу.',
+  /*
+    409: название или написание уже означает другой бренд. Двух владельцев у
+    написания быть не может — импорт не понял бы, к какому бренду отнести товар.
+  */
+  brand_name_taken:
+    'Это название или написание уже есть у другого бренда. Если это один бренд - слейте их.',
+  brand_slug_taken: 'Этот адрес (slug) занят другим брендом сейчас или был у него раньше.',
+  brand_merge_self: 'Бренд нельзя слить с самим собой - выберите другой.',
   category_parent_not_found: 'Выбранного раздела больше нет - обновите страницу и выберите заново',
   // Вложенность одна: раздел → подкатегория (`CategoryService._check_parent`).
   category_nesting_too_deep:
@@ -723,6 +734,7 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'admin.promoCode.delete': 'Не удалось удалить промокод',
   'admin.promoCode.participants': 'Не удалось загрузить использования промокода',
   'admin.categories': 'Не удалось изменить категории',
+  'admin.brands': 'Не удалось изменить справочник брендов',
   'admin.cycles': 'Не удалось изменить сбор',
   'admin.import': 'Не удалось импортировать файл',
   'admin.orders': 'Не удалось загрузить заявки',

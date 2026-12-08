@@ -58,14 +58,17 @@ export const AdminImportPanel: FC<IAdminImportPanelProps & IBasicStyling> = ({
           <code className={styles.code}>slug</code>, <code className={styles.code}>price</code>.
           Необязательные: <code className={styles.code}>brand</code>,{' '}
           <code className={styles.code}>searchName</code> (короткое название для поиска, до 60
-          знаков; пустая ячейка его стирает), <code className={styles.code}>description</code>,{' '}
+          знаков; пустая ячейка его стирает), <code className={styles.code}>altNames</code> (как ещё
+          называют товар - до трёх вариантов через запятую),{' '}
+          <code className={styles.code}>description</code>,{' '}
           <code className={styles.code}>category</code> (слаг или название),{' '}
           <code className={styles.code}>volume</code> (объём в мл),{' '}
           <code className={styles.code}>shade</code> (тон, например 05 Rose),{' '}
           <code className={styles.code}>shadeLabel</code> (как называть тона на странице товара:
           Тон, Цвет, Оттенок или Аромат; пустая ячейка ничего не меняет),{' '}
           <code className={styles.code}>inStock</code>. Товар с уже существующим slug обновляется,
-          новый - создаётся; незнакомая категория заводится сама.
+          новый - создаётся; незнакомые категория и бренд заводятся сами, а бренд узнаётся и по
+          прежнему или русскому написанию из справочника.
         </Text>
 
         {/*

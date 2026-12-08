@@ -103,6 +103,7 @@ const AdminProductPage: React.FC = () => {
         descriptionHtml: values.descriptionHtml === '' ? null : values.descriptionHtml,
         brand: values.brand,
         searchName: values.searchName === '' ? null : values.searchName,
+        altNames: values.altNames,
         variants: values.variants,
         priceCents: values.priceCents,
         volumeMl: values.volumeMl,

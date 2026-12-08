@@ -115,7 +115,7 @@ async def test_list_brands_returns_distinct_sorted_values(db_session: AsyncSessi
 
 
 async def test_list_filters_by_brand_ignoring_case(db_session: AsyncSession) -> None:
-    """Rows that predate canonical_brand() may still differ in case — both must match."""
+    """Two casings of one brand are one brand — the filter finds both products."""
     await make_product(db_session, name="Rose Serum", brand="Round Lab")
     await make_product(db_session, name="Toner", brand="round lab")
     await make_product(db_session, name="Lipstick", brand="Bloom")

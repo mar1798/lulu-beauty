@@ -13,7 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.catalog.models import Category, Product, ProductSlugHistory, ProductVariant
+from app.catalog.brands import BrandIndex, normalize_names
+from app.catalog.models import Brand, Category, Product, ProductSlugHistory, ProductVariant
 from app.catalog.schemas import (
     SLUG_PATTERN,
     ImportRowErrorResponse,
@@ -22,8 +23,11 @@ from app.catalog.schemas import (
 )
 from app.catalog.service import UNIQUE_VIOLATION, ProductService
 from app.catalog.shades import SHADE_LABEL_NAMES, normalize_shade, parse_shade_label, shade_key
+from app.catalog.slugs import slugify
 from app.common.limits import (
+    MAX_ALT_NAME_LENGTH,
     MAX_PRICE_CENTS,
+    MAX_PRODUCT_ALT_NAMES,
     MAX_PRODUCT_VARIANTS,
     MAX_SEARCH_NAME_LENGTH,
     MAX_SHADE_LENGTH,
@@ -51,6 +55,10 @@ HEADER_ALIASES = {
     # caption the admin form gives the field.
     "searchname": "search_name",
     "название_для_поиска": "search_name",
+    # "Как ещё называют" — the export's camelCase `altNames`, or the form's caption.
+    "altnames": "alt_names",
+    "как_ещё_называют": "alt_names",
+    "как_еще_называют": "alt_names",
 }
 # The columns are String(255) in the database; past that the row failed at flush, which is
 # a 500 for the whole upload rather than one reported line.
@@ -76,17 +84,6 @@ _VARIANT_FIELDS = ("price_cents", "volume_ml", "in_stock", "shade")
 TRUTHY_VALUES = {"true", "1", "yes", "y", "да"}
 FALSY_VALUES = {"false", "0", "no", "n", "нет"}
 
-# Practical transliteration, not GOST: a slug has to be readable, not reversible.
-# Mirrors packages/widgets/src/utils/slug.ts, which builds slugs for the same columns
-# from the admin forms.
-_TRANSLITERATION = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh",
-    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
-    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h", "ц": "ts",
-    "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
-    "я": "ya",
-}  # fmt: skip
-
 
 class ImportFileError(Exception):
     pass
@@ -99,12 +96,6 @@ class ImportRowError(Exception):
 def normalize_header(raw: str | None) -> str:
     normalized = (raw or "").strip().lower().replace(" ", "_").replace("-", "_")
     return HEADER_ALIASES.get(normalized, normalized)
-
-
-def slugify(value: str) -> str:
-    """A `SLUG_PATTERN`-shaped slug from arbitrary text (may be empty if nothing survives)."""
-    transliterated = "".join(_TRANSLITERATION.get(char, char) for char in value.lower())
-    return re.sub(r"[^a-z0-9]+", "-", transliterated).strip("-")[:255].strip("-")
 
 
 def category_name_from_slug(slug: str) -> str:
@@ -174,6 +165,22 @@ def parse_volume_ml(raw: str | None) -> int | None:
     if millilitres > MAX_VOLUME_ML:
         raise ImportRowError(f"слишком большой объём: {raw!r}")
     return millilitres
+
+
+def parse_alt_names(raw: str | None) -> list[str]:
+    """`"тонер 9:1, тонер би лаб"` → the product's "как ещё называют", tidied.
+
+    Comma- or semicolon-separated, the way the export writes it and the form shows it. An
+    empty cell is an empty list — it clears the field, like an empty `searchName`.
+    """
+    names = normalize_names(re.split(r"[,;]", raw or ""))
+    if len(names) > MAX_PRODUCT_ALT_NAMES:
+        raise ImportRowError(f"«как ещё называют»: не больше {MAX_PRODUCT_ALT_NAMES} вариантов")
+    if any(len(name) > MAX_ALT_NAME_LENGTH for name in names):
+        raise ImportRowError(
+            f"«как ещё называют»: каждый вариант не длиннее {MAX_ALT_NAME_LENGTH} символов"
+        )
+    return names
 
 
 def parse_in_stock(raw: str | None) -> bool:
@@ -360,7 +367,7 @@ class CatalogImportService:
             ), []
 
         categories = CategoryIndex(self._session, await self._load_categories())
-        brands_by_key = await self._load_brands()
+        brands = BrandIndex(self._session, await self._load_brands())
         # Which columns the file actually carries. An absent column must leave the existing
         # value alone: a supplier price list is name/slug/price and nothing else, and
         # writing the defaults for everything it omits wiped the brand, description and
@@ -374,7 +381,7 @@ class CatalogImportService:
         # of the file, and this process serves the shop, the bot and the scheduler from
         # one thread — a big price list held all three for as long as validation took.
         validated, errors = await anyio.to_thread.run_sync(
-            self._validate_rows, rows, columns, categories, brands_by_key
+            self._validate_rows, rows, columns, categories, brands
         )
 
         # Every product the file could touch, in one query rather than one per row. The
@@ -502,6 +509,11 @@ class CatalogImportService:
         for product in touched.values():
             ProductService.refresh_display_fields(product)
 
+        # A brand this file invented for a row that was refused after all (a former slug,
+        # a repeated variant, a conflicting price) is no brand of any product: it would
+        # stay in the directory as "0 товаров", which only a merge can clear.
+        await brands.discard_unused(existing.values())
+
         try:
             await self._session.flush()
         except IntegrityError as error:
@@ -564,7 +576,7 @@ class CatalogImportService:
         rows: list[tuple[int, dict[str, str]]],
         columns: set[str],
         categories: CategoryIndex,
-        brands_by_key: dict[str, str],
+        brands: BrandIndex,
     ) -> tuple[list[tuple[int, dict[str, object]]], list[ImportRowErrorResponse]]:
         """Every row's fields with the line it came from, and the report for the rest.
 
@@ -583,9 +595,7 @@ class CatalogImportService:
 
         for row_number, row in rows:
             try:
-                validated.append(
-                    (row_number, self._validate_row(row, columns, categories, brands_by_key))
-                )
+                validated.append((row_number, self._validate_row(row, columns, categories, brands)))
             except ImportRowError as error:
                 if len(errors) < MAX_REPORTED_ERRORS:
                     errors.append(ImportRowErrorResponse(row=row_number, message=str(error)))
@@ -603,7 +613,7 @@ class CatalogImportService:
         row: dict[str, str],
         columns: set[str],
         categories: CategoryIndex,
-        brands_by_key: dict[str, str],
+        brands: BrandIndex,
     ) -> dict[str, object]:
         """The fields one line writes — only the ones its file actually has a column for.
 
@@ -675,28 +685,34 @@ class CatalogImportService:
                 )
             fields["search_name"] = search_name
 
-        if "brand" in columns:
-            # Optional, unlike in the product form: a file is what the shop is stocked
-            # from, and one nameless brand is not a reason to reject the row it sits on.
-            # Such a product is invisible to the catalog's brand filter until the brand
-            # is filled in.
-            brand: str | None = row.get("brand", "").strip() or None
-            if brand is not None:
-                if len(brand) > MAX_TEXT_LENGTH:
-                    raise ImportRowError(f"бренд длиннее {MAX_TEXT_LENGTH} символов")
-                # One spelling per brand, whatever case the file happens to use: the brand
-                # column has no table behind it, so "round lab" would otherwise become a
-                # second brand alongside "Round Lab" and split the catalog filter in two.
-                # New brands register themselves, so case variants inside a single upload
-                # collapse onto the first row that named it.
-                brand = brands_by_key.setdefault(brand.lower(), brand)
-            fields["brand"] = brand
+        if "alt_names" in columns:
+            # The same rule as `searchName`: an empty cell clears it, no column leaves it.
+            fields["alt_names"] = parse_alt_names(row.get("alt_names"))
 
         if "category" in columns:
             # Last, so a row rejected further up never leaves a category behind with no
             # products in it. The relationship rather than `category_id`: a category this
             # file has just invented has no id until flush.
             fields["category"] = categories.resolve(row.get("category", ""))
+
+        if "brand" in columns:
+            # Optional, unlike in the product form: a file is what the shop is stocked
+            # from, and one nameless brand is not a reason to reject the row it sits on.
+            # Such a product is invisible to the catalog's brand filter until the brand
+            # is filled in.
+            raw_brand = " ".join(row.get("brand", "").split()) or None
+            if raw_brand is not None and len(raw_brand) > MAX_TEXT_LENGTH:
+                raise ImportRowError(f"бренд длиннее {MAX_TEXT_LENGTH} символов")
+            # The directory's brand, matched by name, former name or Russian spelling —
+            # "round lab", "ROUNDLAB" and "Роунд Лаб" (once the owner has given it that
+            # spelling) all land on "Round Lab". An unknown one is created, and the rows
+            # after it in the same file find it. After the category, the last check that
+            # can refuse the row here; a row refused later, in `run`, can still have
+            # created one, and `BrandIndex.discard_unused` drops it before the flush.
+            entry = brands.resolve(raw_brand) if raw_brand is not None else None
+            # The string follows the brand's name: the previous release reads only it.
+            fields["brand"] = entry.name if entry is not None else None
+            fields["brand_entry"] = entry
 
         return fields
 
@@ -921,14 +937,7 @@ class CatalogImportService:
         result = await self._session.execute(select(Category))
         return list(result.scalars().all())
 
-    async def _load_brands(self) -> dict[str, str]:
-        """Brands the catalogue already knows, keyed by lowercase spelling.
-
-        Soft-deleted products count: a brand left only on discontinued rows is
-        still the spelling the catalogue uses, and re-importing it under another
-        case would revive it as a second brand.
-        """
-        result = await self._session.execute(
-            select(Product.brand).where(Product.brand.is_not(None), Product.brand != "").distinct()
-        )
-        return {brand.lower(): brand for brand in result.scalars().all() if brand is not None}
+    async def _load_brands(self) -> list[Brand]:
+        """The whole brand directory — tens of rows, matched in memory per row."""
+        result = await self._session.execute(select(Brand))
+        return list(result.scalars().all())

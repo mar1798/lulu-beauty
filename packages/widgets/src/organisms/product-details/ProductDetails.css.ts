@@ -32,6 +32,14 @@ export const tags = style({
   flexWrap: 'wrap',
 })
 
+/**
+ * Русские написания под заголовком. Прижаты к нему (половина обычного шага
+ * колонки): это подпись к названию, а не отдельный блок карточки.
+ */
+export const altNames = style({
+  marginTop: rem(-8),
+})
+
 export const priceRow = style({
   ...flexRow(12),
   alignItems: 'center',

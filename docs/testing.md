@@ -53,7 +53,10 @@ gives the product at least one variant — that is an invariant of the catalogue
 of the admin form — and takes `variants=[(volume_ml, price_cents, in_stock), …]` for a product
 sold in several. A product in shades is easiest built through `ProductService.create` with
 `VariantSpec(…, shade=…)`, as `tests/integration/test_shades_db.py` does — that also runs the
-shade rules the factory would skip. `make_product_image` takes `volumes_ml`/`shades` tags.
+shade rules the factory would skip. `make_product_image` takes `volumes_ml`/`shades` tags. `make_product(brand=…)` resolves the brand
+through the brand directory as the service does (the product gets `brand_id`, and its string is
+the brand's name); `legacy_brand=True` writes the string alone — what a product saved by the
+release before the directory looks like.
 `variant_id(product)` is how a test names the volume a cart or an order is about; asked for a product sold in several without naming one, it fails rather than guessing.
 
 Single test:

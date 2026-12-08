@@ -36,7 +36,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.models import User
 from app.catalog.images import variant_image_url
 from app.catalog.labels import product_label
-from app.catalog.models import Category, Product, ProductVariant
+from app.catalog.models import Brand, Category, Product, ProductVariant
 from app.catalog.service import UNIQUE_VIOLATION
 from app.orders.discounts import (
     PromoDiscount,
@@ -79,6 +79,7 @@ from app.promotions.rules import (
     load_code_rewards,
     load_conditions,
     load_rewards,
+    normalize_brand,
 )
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,8 @@ class LineTags:
     # The product's category and the section above it, as `Line.category_ids` wants.
     category_ids: frozenset[uuid.UUID]
     brand: str | None
+    # The directory's other spellings of the product's brand, as `Line.brand_keys` wants.
+    brand_keys: frozenset[str] = frozenset()
 
 
 _NO_TAGS = LineTags(category_ids=frozenset(), brand=None)
@@ -102,22 +105,40 @@ async def load_line_tags(
     """Brand and category (with its section) of these products — one query.
 
     Soft-deleted products are included, like every label read for an order: the row
-    survives so the order stays renderable, and it still has its brand.
+    survives so the order stays renderable, and it still has its brand. The brand comes
+    with every spelling the directory knows it by (`brand_keys`), so a promotion that named
+    it before a rename or a merge still finds it.
     """
     ids = set(product_ids)
     if not ids:
         return {}
     rows = await session.execute(
-        select(Product.id, Product.brand, Product.category_id, Category.parent_id)
+        select(
+            Product.id,
+            Product.brand,
+            Product.category_id,
+            Category.parent_id,
+            Brand.name,
+            Brand.aliases,
+            Brand.alt_names,
+        )
         .outerjoin(Category, Category.id == Product.category_id)
+        .outerjoin(Brand, Brand.id == Product.brand_id)
         .where(Product.id.in_(ids))
     )
     return {
         product_id: LineTags(
             category_ids=frozenset(c for c in (category_id, parent_id) if c is not None),
             brand=brand,
+            brand_keys=frozenset(
+                normalize_brand(name)
+                for name in (brand_name, *(aliases or []), *(alt_names or []))
+                if name
+            ),
         )
-        for product_id, brand, category_id, parent_id in rows.tuples()
+        for product_id, brand, category_id, parent_id, brand_name, aliases, alt_names in (
+            rows.tuples()
+        )
     }
 
 
@@ -131,6 +152,7 @@ def lines_of_order(order: Order, tags: dict[uuid.UUID, LineTags]) -> list[Line]:
                 variant_id=item.variant_id,
                 category_ids=tag.category_ids,
                 brand=tag.brand,
+                brand_keys=tag.brand_keys,
                 price_cents=item.product_price_cents,
                 quantity=item.quantity,
                 key=item.id,
@@ -897,6 +919,7 @@ async def preview_cart(
             variant_id=line.variant_id,
             category_ids=tags.get(line.product_id, _NO_TAGS).category_ids,
             brand=tags.get(line.product_id, _NO_TAGS).brand,
+            brand_keys=tags.get(line.product_id, _NO_TAGS).brand_keys,
             price_cents=line.price_cents,
             quantity=line.quantity,
             key=line.variant_id,

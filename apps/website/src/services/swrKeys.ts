@@ -60,6 +60,9 @@ export const adminBrandsKey = (includeDeleted: boolean) =>
 export const isAdminBrandsKey = (key: unknown): boolean =>
   Array.isArray(key) && key[0] === ADMIN_BRANDS_TAG
 
+/** Справочник брендов для админки — с написаниями и числом товаров. */
+export const brandDirectoryKey = ['admin-brand-directory'] as const
+
 export const cyclesKey = ['cycles'] as const
 
 export const activeCycleKey = ['active-cycle'] as const

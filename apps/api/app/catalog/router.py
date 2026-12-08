@@ -17,9 +17,19 @@ from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, require_admin
+from app.catalog.brands import (
+    BrandMergeSelfError,
+    BrandNameTakenError,
+    BrandNotFoundError,
+    BrandService,
+    BrandSlugTakenError,
+)
 from app.catalog.import_service import CatalogImportService
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
+    BrandAdminResponse,
+    BrandMergeRequest,
+    BrandUpdateRequest,
     CategoryCreateRequest,
     CategoryResponse,
     CategoryUpdateRequest,
@@ -35,6 +45,7 @@ from app.catalog.schemas import (
     require_shade,
 )
 from app.catalog.serializers import (
+    brand_admin_response,
     category_response,
     image_response,
     product_response,
@@ -304,6 +315,68 @@ async def list_brands_admin(
     return await ProductService(session).list_brands(include_deleted)
 
 
+@router.get("/admin/brands/directory", response_model=list[BrandAdminResponse])
+async def list_brand_directory(
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> list[BrandAdminResponse]:
+    """The brand directory with what the admin panel edits: spellings and product counts.
+
+    Apart from `/admin/brands`, which stays a list of names for the product form and the
+    filter — the two answer different screens and change for different reasons.
+    """
+    return [brand_admin_response(stats) for stats in await BrandService(session).directory()]
+
+
+@router.patch("/admin/brands/{brand_id}", response_model=BrandAdminResponse)
+async def update_brand(
+    brand_id: uuid.UUID,
+    body: BrandUpdateRequest,
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> BrandAdminResponse:
+    service = BrandService(session)
+    try:
+        brand = await service.update(
+            brand_id,
+            name=body.name,
+            slug=body.slug,
+            alt_names=body.alt_names,
+            aliases=body.aliases,
+        )
+    except BrandNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found") from error
+    except BrandNameTakenError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_name_taken") from error
+    except BrandSlugTakenError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_slug_taken") from error
+
+    response = brand_admin_response(await service.stats(brand))
+    await session.commit()
+    return response
+
+
+@router.post("/admin/brands/{brand_id}/merge", response_model=BrandAdminResponse)
+async def merge_brand(
+    brand_id: uuid.UUID,
+    body: BrandMergeRequest,
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> BrandAdminResponse:
+    """Fold the brand in the path into `targetId`, and answer with the brand that stays."""
+    service = BrandService(session)
+    try:
+        brand = await service.merge(brand_id, body.target_id)
+    except BrandNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found") from error
+    except BrandMergeSelfError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_merge_self") from error
+
+    response = brand_admin_response(await service.stats(brand))
+    await session.commit()
+    return response
+
+
 @router.get("/admin/products", response_model=PageResponse[ProductResponse])
 async def list_products_admin(
     category: str | None = Query(default=None),
@@ -376,6 +449,7 @@ async def create_product(
             body.is_featured,
             body.shade_label,
             body.search_name,
+            body.alt_names,
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error

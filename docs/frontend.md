@@ -24,15 +24,15 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 ## Pages
 
-| Group         | Pages                                                                                                                                                                                                                                                                         | Rendering                          |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `promotions/[slug]`, `privacy`                                                                                                                                                                                                    | SSG + ISR (`privacy` is plain SSG) |
-| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                            | Static shell, client-rendered data |
-| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                    | Static shell, client-rendered data |
-| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                    | Static                             |
-| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client        |
-| Errors        | `404`, `500`                                                                                                                                                                                                                                                                  | Static                             |
-| Crawlers      | `sitemap.xml`                                                                                                                                                                                                                                                                 | `getServerSideProps`, per request  |
+| Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `promotions/[slug]`, `privacy`                                                                                                                                                                                                                    | SSG + ISR (`privacy` is plain SSG) |
+| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data |
+| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data |
+| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                             |
+| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client        |
+| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                  | Static                             |
+| Crawlers      | `sitemap.xml`                                                                                                                                                                                                                                                                                 | `getServerSideProps`, per request  |
 
 Every page a person can open is static, which is why `next build` reports `/admin/*` as
 `○ (Static)`. The one `getServerSideProps` in the app is `sitemap.xml`, which nobody visits:
@@ -82,11 +82,23 @@ throws and returns nothing on purpose — the save has already succeeded, and `r
 is still there as the backstop, so a failed rebuild belongs in the console, not in a toast.
 Every admin mutation that changes what a visitor sees calls it: product create/update/delete/
 restore and its photo (plus the **previous** slug when the slug changed — old links still
-point at it), categories, cycles, promotions (save, switch, delete — `/`, `/catalog` for the
+point at it), categories, brands (edit and merge — `/` and `/catalog`; product pages follow on
+the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
 `/catalog`: it can touch hundreds of products at once, and their pages are left to the
 60-second backstop.
+
+## Brand directory
+
+`/admin/brands` (`pages/admin/brands.tsx`, widget `AdminBrandsPanel`) lists the directory from
+`GET /admin/brands/directory` (`brandDirectoryKey`) and edits a brand in place — name, slug,
+Russian spellings and former spellings, the lists typed comma-separated — or merges it into
+another after a `useConfirm`. Calls in `services/endpoints/admin.ts` (`listBrandDirectory`,
+`updateBrand`, `mergeBrand`); codes `brand_not_found`, `brand_name_taken`, `brand_slug_taken`,
+`brand_merge_self`, scope `admin.brands`. A save also invalidates `isAdminBrandsKey`, the
+product form's suggestions. Brands are never created here: the product form's "Производитель"
+combobox and the import create them. Rules: [domain.md](domain.md#brands-live-in-a-directory).
 
 ## Catalog banners
 

@@ -4,13 +4,17 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.catalog.brands import require_names
 from app.catalog.rich_text import html_to_text
 from app.catalog.shades import ShadeLabel, normalize_shade
 from app.common.limits import (
+    MAX_BRAND_ALIASES,
+    MAX_BRAND_ALT_NAMES,
     MAX_DESCRIPTION_HTML_LENGTH,
     MAX_DESCRIPTION_LENGTH,
     MAX_IMAGE_ALT_LENGTH,
     MAX_PRICE_CENTS,
+    MAX_PRODUCT_ALT_NAMES,
     MAX_PRODUCT_IMAGES,
     MAX_PRODUCT_VARIANTS,
     MAX_SEARCH_NAME_LENGTH,
@@ -71,6 +75,15 @@ def require_search_name(value: str | None) -> str | None:
     if search_name is not None and len(search_name) > MAX_SEARCH_NAME_LENGTH:
         raise ValueError(f"search name is longer than {MAX_SEARCH_NAME_LENGTH} characters")
     return search_name
+
+
+def require_product_alt_names(values: list[str]) -> list[str]:
+    """A product's "как ещё называют": tidied, one per spelling, at most three, short each.
+
+    Blank entries are dropped rather than refused — the form sends a split line, and a
+    trailing comma is not a mistake worth a 422.
+    """
+    return require_names(values, MAX_PRODUCT_ALT_NAMES, what="altNames")
 
 
 def require_shade(value: str | None) -> str | None:
@@ -217,6 +230,15 @@ class ProductMovedResponse(BaseModel):
     slug: str
 
 
+class BrandSummaryResponse(CamelModel):
+    """A product's brand as the storefront shows it: the name, its address, its Russian
+    spellings (`Brand.alt_names`). The import-only aliases stay in the admin panel."""
+
+    name: str
+    slug: str
+    alt_names: list[str] = Field(default_factory=list)
+
+
 class ProductResponse(CamelModel):
     id: uuid.UUID
     name: str
@@ -226,7 +248,14 @@ class ProductResponse(CamelModel):
     # The formatted description the product page renders; None when it was never written
     # in the editor, and the page falls back to `description`.
     description_html: str | None
+    # The brand's name as a string — kept for clients that predate the directory. New
+    # code reads `brand_info`.
     brand: str | None
+    # The brand from the directory (`Product.brand_entry`); None for a product without a
+    # brand, or one the previous release saved without a brand id.
+    brand_info: BrandSummaryResponse | None = None
+    # "Как ещё называют" (`Product.alt_names`), shown under the heading with the brand's.
+    alt_names: list[str] = Field(default_factory=list)
     # The owner's short name for the page's `<title>` (`Product.search_name`); None means
     # the site builds the title from brand and name.
     search_name: str | None = None
@@ -267,9 +296,13 @@ class ProductCreateRequest(CamelModel):
     # What the admin editor sends. When present it wins over `description`, which the
     # server then derives from it — see `catalog/rich_text.py`.
     description_html: str | None = Field(default=None, max_length=MAX_DESCRIPTION_HTML_LENGTH)
+    # A name the directory resolves (`BrandService.find_or_create`): a known spelling is
+    # that brand, an unknown one becomes a new brand.
     brand: str = Field(min_length=1, max_length=255)
     # Optional; blank is the same as omitted. See `Product.search_name`.
     search_name: str | None = None
+    # "Как ещё называют" — see `Product.alt_names`.
+    alt_names: list[str] = Field(default_factory=list, max_length=20)
     # Upper bound is the 32-bit column behind it: without it a fat-fingered price is a
     # 500 out of the driver instead of a field error the form can point at.
     price_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
@@ -297,6 +330,11 @@ class ProductCreateRequest(CamelModel):
     def _validate_search_name(cls, value: str | None) -> str | None:
         return require_search_name(value)
 
+    @field_validator("alt_names")
+    @classmethod
+    def _validate_alt_names(cls, value: list[str]) -> list[str]:
+        return require_product_alt_names(value)
+
     @field_validator("description_html")
     @classmethod
     def _validate_description_html(cls, value: str | None) -> str | None:
@@ -315,6 +353,8 @@ class ProductUpdateRequest(CamelModel):
     brand: str | None = Field(default=None, max_length=255)
     # `null` or blank clears it, and the title goes back to brand and name.
     search_name: str | None = None
+    # A full replacement of the list; `[]` clears it, `null` is refused.
+    alt_names: list[str] | None = Field(default=None, max_length=20)
     price_cents: int | None = Field(default=None, ge=0, le=MAX_PRICE_CENTS)
     # Unlike `brand`, None here *is* a permitted value: a volume can be wiped off a
     # product that never had one to begin with.
@@ -342,15 +382,27 @@ class ProductUpdateRequest(CamelModel):
     def _validate_search_name(cls, value: str | None) -> str | None:
         return require_search_name(value)
 
+    @field_validator("alt_names")
+    @classmethod
+    def _validate_alt_names(cls, value: list[str]) -> list[str]:
+        return require_product_alt_names(value)
+
     @field_validator("description_html")
     @classmethod
     def _validate_description_html(cls, value: str | None) -> str | None:
         return require_description_length(value)
 
-    # The columns behind these six are NOT NULL — unlike description, search_name,
+    # The columns behind these seven are NOT NULL — unlike description, search_name,
     # volume_ml and category_id just above, which a PATCH may legitimately clear.
     @field_validator(
-        "name", "slug", "price_cents", "in_stock", "is_featured", "shade_label", mode="before"
+        "name",
+        "slug",
+        "price_cents",
+        "in_stock",
+        "is_featured",
+        "shade_label",
+        "alt_names",
+        mode="before",
     )
     @classmethod
     def _reject_null(cls, value: object) -> object:
@@ -404,3 +456,56 @@ class SearchSuggestResponse(CamelModel):
     categories: list[SuggestCategoryResponse]
     brands: list[str]
     products: list[SuggestProductResponse]
+
+
+class BrandAdminResponse(CamelModel):
+    """A row of the admin brand directory."""
+
+    id: uuid.UUID
+    name: str
+    slug: str
+    # The Russian spellings, public (`Brand.alt_names`).
+    alt_names: list[str]
+    # Former names the import still recognises, never shown (`Brand.aliases`).
+    aliases: list[str]
+    # Live products of the brand.
+    product_count: int
+
+
+class BrandUpdateRequest(CamelModel):
+    """Edit a brand; an omitted field is left alone, and none of them may be `null`.
+
+    The lists are full replacements. A rename keeps the old name among the aliases on its
+    own, whatever `aliases` says (`BrandService.update`).
+    """
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    slug: str | None = Field(default=None, min_length=1, max_length=255, pattern=SLUG_PATTERN)
+    alt_names: list[str] | None = Field(default=None, max_length=50)
+    aliases: list[str] | None = Field(default=None, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_name(cls, value: str | None) -> str:
+        return require_brand(value)
+
+    @field_validator("alt_names")
+    @classmethod
+    def _validate_alt_names(cls, value: list[str]) -> list[str]:
+        return require_names(value, MAX_BRAND_ALT_NAMES, what="altNames")
+
+    @field_validator("aliases")
+    @classmethod
+    def _validate_aliases(cls, value: list[str]) -> list[str]:
+        return require_names(value, MAX_BRAND_ALIASES, what="aliases")
+
+    @field_validator("name", "slug", "alt_names", "aliases", mode="before")
+    @classmethod
+    def _reject_null(cls, value: object) -> object:
+        return require_not_null(value)
+
+
+class BrandMergeRequest(CamelModel):
+    """Fold the brand in the path into this one."""
+
+    target_id: uuid.UUID

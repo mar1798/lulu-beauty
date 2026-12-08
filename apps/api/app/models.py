@@ -6,6 +6,7 @@ from app.auth.models import RefreshToken, TelegramAuthSession, User  # noqa: F40
 from app.banners.models import NewsBanner, PromotionBannerSetting  # noqa: F401
 from app.cart.models import Cart, CartItem  # noqa: F401
 from app.catalog.models import (  # noqa: F401
+    Brand,
     Category,
     Product,
     ProductImage,

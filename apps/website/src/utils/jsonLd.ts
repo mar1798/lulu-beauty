@@ -103,6 +103,11 @@ export function storeLd(): IJsonLdNode {
  *
  * `categoryPath` — категория с разделом впереди через « > »: так schema.org
  * записывает вложенную категорию.
+ *
+ * `alternateName` у `Product` — «как ещё называют» товара, у `Brand` — русские
+ * написания бренда (SEO_PLAN.md, 8.2). Обе пачки видны строкой под заголовком
+ * (`ProductDetails`), поэтому разметка не обещает ничего, чего нет на
+ * странице; в `keywords` и в скрытый текст они не попадают.
  */
 export function productLd(product: IProduct, categoryPath: string | null): IJsonLdNode {
   const path = `/catalog/${product.slug}`
@@ -114,6 +119,9 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
     Главная фотография первой: из списка поисковик берёт первую пригодную, и
     это должна быть та же карточка, что уходит в `og:image` и в каталог.
   */
+  const brandName = product.brandInfo?.name ?? product.brand
+  const brandAltNames = product.brandInfo?.altNames ?? []
+  const productAltNames = product.altNames ?? []
   const images = [...product.images]
     .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
     .map(image => image.url)
@@ -124,8 +132,17 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
     name: productFullName(product),
     url,
     description: product.description ?? productDescription(product),
+    // «Как ещё называют» — та же строка, что видна под заголовком страницы.
+    ...(productAltNames.length > 0 && { alternateName: productAltNames }),
     ...(images.length > 0 && { image: images }),
-    ...(product.brand !== null && { brand: { '@type': 'Brand', name: product.brand } }),
+    ...(brandName !== null && {
+      brand: {
+        '@type': 'Brand',
+        name: brandName,
+        // Русские написания бренда из справочника — тоже видны под заголовком.
+        ...(brandAltNames.length > 0 && { alternateName: brandAltNames }),
+      },
+    }),
     ...(volume !== null && { size: volume }),
     ...(categoryPath !== null && { category: categoryPath }),
     offers: isPriceRange

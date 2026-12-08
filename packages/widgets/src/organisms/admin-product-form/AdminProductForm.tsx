@@ -90,6 +90,21 @@ const SLUG_MAX_LENGTH = 255
 const SEARCH_NAME_MAX_LENGTH = 60
 
 /**
+ * `MAX_PRODUCT_ALT_NAMES` и `MAX_ALT_NAME_LENGTH` бэкенда: «как ещё называют»
+ * — это несколько коротких написаний, которыми реально ищут, а не список всех
+ * мыслимых транслитераций.
+ */
+const ALT_NAMES_MAX_COUNT = 3
+const ALT_NAME_MAX_LENGTH = 60
+
+/** «тонер 9:1, тонер би лаб» — в список, без пустых кусков и лишних пробелов. */
+const splitAltNames = (value: string): string[] =>
+  value
+    .split(/[,;]/)
+    .map(part => part.trim().replace(/\s+/g, ' '))
+    .filter(part => part !== '')
+
+/**
  * `MAX_DESCRIPTION_LENGTH` бэкенда — в видимых символах, без разметки: как
  * считают и счётчик редактора, и сервер.
  */
@@ -268,6 +283,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
   )
   const [brand, setBrand] = useState(product?.brand ?? '')
   const [searchName, setSearchName] = useState(product?.searchName ?? '')
+  const [altNames, setAltNames] = useState((product?.altNames ?? []).join(', '))
   const [variants, setVariants] = useState<IVariantRow[]>(() => toVariantRows(product))
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? '')
   const [isFeatured, setIsFeatured] = useState(product?.isFeatured ?? false)
@@ -470,6 +486,12 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
       searchName.trim().length > SEARCH_NAME_MAX_LENGTH
         ? `Название для поиска длиннее ${SEARCH_NAME_MAX_LENGTH} символов`
         : null,
+    altNames:
+      splitAltNames(altNames).length > ALT_NAMES_MAX_COUNT
+        ? `Не больше ${ALT_NAMES_MAX_COUNT} вариантов`
+        : splitAltNames(altNames).some(value => value.length > ALT_NAME_MAX_LENGTH)
+          ? `Каждый вариант - не длиннее ${ALT_NAME_MAX_LENGTH} символов`
+          : null,
     description:
       richTextLength(descriptionHtml) > DESCRIPTION_MAX_LENGTH
         ? `Описание длиннее ${DESCRIPTION_MAX_LENGTH} символов`
@@ -559,6 +581,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
       brand: canonicalBrand(brand),
       // Внутренние пробелы схлопывает бэкенд, здесь только края — как у остальных полей.
       searchName: searchName.trim(),
+      altNames: splitAltNames(altNames),
       variants: submittedVariants,
       /*
         Те же три правила, по которым бэкенд пересчитывает витринные поля
@@ -633,6 +656,20 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
           onChange={setSearchName}
         />
 
+        {/*
+          Видно покупателю: строкой под названием товара, вместе с русскими
+          написаниями бренда из справочника. Поэтому в подсказке — «только
+          реальные», а не «все варианты».
+        */}
+        <Input
+          label="Как ещё называют"
+          value={altNames}
+          placeholder="тонер 9:1"
+          hint="Необязательно. До трёх коротких русских названий через запятую - только те, которыми товар действительно ищут. Видны покупателю под названием товара; написания бренда («Б Лаб») задаются в справочнике брендов."
+          error={isSubmitted ? errors.altNames : null}
+          onChange={setAltNames}
+        />
+
         <div className={styles.row}>
           <Combobox
             label="Производитель"
@@ -641,9 +678,9 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
             maxLength={BRAND_MAX_LENGTH}
             required={true}
             placeholder="Начните вводить название"
-            hint="Показывается тэгом в каталоге и на странице товара, например Round Lab"
+            hint="Бренд из справочника, например Round Lab: «round lab» или его русское написание найдут тот же бренд"
             error={isSubmitted ? errors.brand : null}
-            emptyLabel="Такого производителя ещё нет - он заведётся сам"
+            emptyLabel="Такого бренда ещё нет - он заведётся в справочнике сам"
             onChange={setBrand}
           />
 

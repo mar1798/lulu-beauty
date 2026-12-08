@@ -235,6 +235,34 @@ describe('AdminProductForm и несколько объёмов', () => {
     )
   })
 
+  it('отправляет «как ещё называют» списком', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Как ещё называют' }),
+      ' тонер 9:1 ,, тонер  би лаб '
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ altNames: ['тонер 9:1', 'тонер би лаб'] })
+    )
+  })
+
+  it('не отправляет больше трёх вариантов «как ещё называют»', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Как ещё называют' }), 'а, б, в, г')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByText('Не больше 3 вариантов')).toBeTruthy()
+  })
+
   it('не даёт набрать название для поиска длиннее заголовка', async () => {
     renderWidget(<AdminProductForm {...feedAdminProductForm()} />)
 

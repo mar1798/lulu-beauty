@@ -9,6 +9,7 @@ import { RichText } from '../../atoms/rich-text'
 import { Text } from '../../atoms/text'
 import { ProductGallery } from '../../molecules/product-gallery'
 import { VariantSelector } from '../../molecules/variant-selector'
+import { productAltNamesLine } from '../../utils/altNames'
 import { CART_ACTION_TRANSITION } from '../../utils/motion'
 import { formatVariant, imagesForVariant, shadeKey } from '../../utils/variants'
 import * as styles from './ProductDetails.css'
@@ -261,6 +262,7 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
     тон», то есть то, от чего зависит набор фото: фото бывают привязаны и к
     объёму, поэтому смена объёма тоже открывает галерею с начала.
   */
+  const altNamesLine = productAltNamesLine(product)
   const images = imagesForVariant(product.images, selected)
   const galleryKey = `${selected?.volumeMl ?? ''}|${shadeKey(selected?.shade) ?? ''}`
 
@@ -290,6 +292,17 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
         <Heading level={1} size="lg">
           {product.name}
         </Heading>
+
+        {/*
+          Русские написания бренда и товара («Б Лаб / тонер 9:1») — видимой
+          строкой, а не в мета-тегах: так их ищут, и поисковик верит только
+          тому, что стоит на странице. Нет написаний — нет и строки.
+        */}
+        {altNamesLine !== null && (
+          <Text className={styles.altNames} tone="secondary" size="sm">
+            {altNamesLine}
+          </Text>
+        )}
 
         <div className={styles.priceRow}>
           <Price priceCents={priceCents} size="lg" />
