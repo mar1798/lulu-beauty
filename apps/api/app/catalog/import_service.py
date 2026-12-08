@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.catalog.brands import BrandIndex, normalize_names
+from app.catalog.gtin import InvalidGtinError, gtin_key, normalize_gtin
 from app.catalog.models import Brand, Category, Product, ProductSlugHistory, ProductVariant
 from app.catalog.schemas import (
     SLUG_PATTERN,
@@ -59,6 +60,15 @@ HEADER_ALIASES = {
     "altnames": "alt_names",
     "как_ещё_называют": "alt_names",
     "как_еще_называют": "alt_names",
+    # The variant's barcode — the export writes `gtin`; a price list says it in Russian,
+    # or by the name printed under the bars.
+    "штрихкод": "gtin",
+    "штрих_код": "gtin",
+    "штрихкод_(ean)": "gtin",
+    "ean": "gtin",
+    "ean13": "gtin",
+    "ean_13": "gtin",
+    "barcode": "gtin",
 }
 # The columns are String(255) in the database; past that the row failed at flush, which is
 # a 500 for the whole upload rather than one reported line.
@@ -80,7 +90,7 @@ _SLUG_CHUNK = 5000
 # The columns of a row that describe the *variant* rather than the product. A file carries
 # one row per variant, repeating the slug, so these are the only ones two rows of one
 # product are expected to disagree about.
-_VARIANT_FIELDS = ("price_cents", "volume_ml", "in_stock", "shade")
+_VARIANT_FIELDS = ("price_cents", "volume_ml", "in_stock", "shade", "gtin")
 TRUTHY_VALUES = {"true", "1", "yes", "y", "да"}
 FALSY_VALUES = {"false", "0", "no", "n", "нет"}
 
@@ -433,6 +443,13 @@ class CatalogImportService:
         # as a whole is filed. Not row 0: that one means "the whole file was refused", and
         # the page says exactly that over a file whose rows have in fact been applied.
         last_rows: dict[str, int] = {}
+        # Who holds each barcode, so that one is never on two live variants (see
+        # `GtinTakenError`). Kept current as the rows apply: a variant created by this
+        # file joins it, and one whose barcode a row changed simply stops matching.
+        # Loaded even for a file without a `gtin` column: a row can revive a withdrawn
+        # variant, which comes back with the barcode it had, and someone may have taken
+        # that barcode while it was withdrawn (see the check after `_upsert`).
+        gtin_holders = await self._load_gtin_holders()
 
         for row_number, fields in validated:
             slug = str(fields["slug"])
@@ -467,12 +484,59 @@ class CatalogImportService:
                     )
                     continue
 
+            raw_gtin = fields.get("gtin")
+            if isinstance(raw_gtin, str):
+                holder = self._gtin_holder(
+                    gtin_holders,
+                    raw_gtin,
+                    slug,
+                    volume_ml,
+                    shade,
+                    has_volume_column=has_volume_column,
+                    has_shade_column=has_shade_column,
+                )
+                if holder is not None:
+                    self._report(
+                        errors,
+                        row_number,
+                        f"штрихкод {raw_gtin} уже указан у товара {holder} (возможно, снятого "
+                        "с продажи) - один штрихкод у одного варианта",
+                    )
+                    continue
+
             was_known = slug in existing
             try:
-                product = self._upsert(existing, fields, has_volume_column, has_shade_column)
+                product, variant = self._upsert(
+                    existing, fields, has_volume_column, has_shade_column
+                )
             except ImportRowError as error:
                 self._report(errors, row_number, str(error))
                 continue
+            if variant is not None and variant.gtin is not None:
+                # A row that gives a barcode was checked above, so a clash here is a
+                # withdrawn variant this row revived with its old barcode, which another
+                # variant took in the meantime (a withdrawn variant frees it). Left as is,
+                # one barcode would sit on two live variants: nothing but the services
+                # keeps it unique (see `ProductVariant.gtin`). The revived variant gives
+                # the barcode up instead, and the report says so.
+                taken = gtin_holders.get(gtin_key(variant.gtin))
+                if (
+                    taken is not None
+                    and taken[0] is not variant
+                    and taken[0].deleted_at is None
+                    and taken[0].gtin is not None
+                    and gtin_key(taken[0].gtin) == gtin_key(variant.gtin)
+                ):
+                    self._report(
+                        errors,
+                        row_number,
+                        f"вариант вернулся в продажу без штрихкода {variant.gtin}: пока он "
+                        f"был снят, этот штрихкод указали у товара {taken[1]} - один "
+                        "штрихкод у одного варианта",
+                    )
+                    variant.gtin = None
+                else:
+                    gtin_holders[gtin_key(variant.gtin)] = (variant, slug)
             last_rows[slug] = row_number
             # Remembered only once the row is applied: a refused row neither names a
             # variant nor prices a volume, and holding it against the next row would
@@ -667,6 +731,17 @@ class CatalogImportService:
                 fields["shade_label"] = label
         if "in_stock" in columns:
             fields["in_stock"] = parse_in_stock(row.get("in_stock"))
+        if "gtin" in columns:
+            # Per variant, like stock. An empty cell clears it — the export writes the
+            # column, so a blank is something the owner erased — and a file without the
+            # column leaves every barcode alone.
+            try:
+                fields["gtin"] = normalize_gtin(row.get("gtin"))
+            except InvalidGtinError as error:
+                raise ImportRowError(
+                    f"штрихкод не распознан: {row.get('gtin', '')!r} - нужен EAN из 8, 12, 13 "
+                    "или 14 цифр, как под штрихами на упаковке"
+                ) from error
         if "description" in columns:
             fields["description"] = row.get("description", "").strip() or None
             # The file's text replaces the one written in the admin editor, formatting
@@ -728,8 +803,11 @@ class CatalogImportService:
         fields: dict[str, object],
         has_volume_column: bool,
         has_shade_column: bool,
-    ) -> Product:
+    ) -> tuple[Product, ProductVariant | None]:
         """Applies one row: the product it names, and the volume that row is about.
+
+        Returns the variant the row landed on too, or None when it priced several shades
+        at once — the caller keeps its barcode index by it.
 
         A row is a *volume*, and a file repeats the slug once per volume — that is how a
         supplier's price list is already written, and how the export writes it back.
@@ -771,8 +849,8 @@ class CatalogImportService:
             # Re-importing revives a previously discontinued product.
             product.deleted_at = None
 
-        self._upsert_variant(product, variant_fields, has_volume_column, has_shade_column)
-        return product
+        variant = self._upsert_variant(product, variant_fields, has_volume_column, has_shade_column)
+        return product, variant
 
     @staticmethod
     def _upsert_variant(
@@ -780,8 +858,8 @@ class CatalogImportService:
         variant_fields: dict[str, object],
         has_volume_column: bool,
         has_shade_column: bool,
-    ) -> None:
-        """The variant this row is about, created or updated in place.
+    ) -> ProductVariant | None:
+        """The variant this row is about, created or updated in place — and returned.
 
         Matched by (volume, shade), and updated rather than replaced, because a variant's
         id is what carts and pending orders hold: a price list that replaced the rows
@@ -832,9 +910,16 @@ class CatalogImportService:
                     "у товара несколько тонов - наличие указывается для каждого тона, "
                     "добавьте в файл колонку «тон»"
                 )
+            # A barcode is a shade's own, like stock. An empty cell here names no variant,
+            # so it clears nothing rather than every shade's barcode at once.
+            if variant_fields.get("gtin") is not None:
+                raise ImportRowError(
+                    "у товара несколько тонов - штрихкод указывается для каждого тона, "
+                    "добавьте в файл колонку «тон»"
+                )
             for row in candidates:
                 row.price_cents = price_cents
-            return
+            return None
 
         variant = candidates[0] if candidates else None
         if variant is None:
@@ -893,6 +978,9 @@ class CatalogImportService:
         variant.price_cents = price_cents
         if "in_stock" in variant_fields:
             variant.in_stock = bool(variant_fields["in_stock"])
+        if "gtin" in variant_fields:
+            raw_gtin = variant_fields["gtin"]
+            variant.gtin = raw_gtin if isinstance(raw_gtin, str) else None
         if has_volume_column:
             variant.volume_ml = volume_ml
         if has_shade_column:
@@ -900,6 +988,41 @@ class CatalogImportService:
         for row in product.live_variants:
             if row.volume_ml == variant.volume_ml:
                 row.price_cents = price_cents
+        return variant
+
+    @staticmethod
+    def _gtin_holder(
+        holders: dict[str, tuple[ProductVariant, str]],
+        gtin: str,
+        slug: str,
+        volume_ml: int | None,
+        shade: str | None,
+        *,
+        has_volume_column: bool,
+        has_shade_column: bool,
+    ) -> str | None:
+        """The slug of another variant that holds this barcode now, or None if it is free.
+
+        "Another" is judged the way `_upsert_variant` matches a row to its variant: the
+        same product, and the same volume and shade where the file names them. A holder
+        whose barcode an earlier row of this file changed holds it no longer.
+        """
+        found = holders.get(gtin_key(gtin))
+        if found is None:
+            return None
+        variant, holder_slug = found
+        if (
+            variant.deleted_at is not None
+            or variant.gtin is None
+            or gtin_key(variant.gtin) != gtin_key(gtin)
+        ):
+            return None
+        same = (
+            holder_slug == slug
+            and (not has_volume_column or variant.volume_ml == volume_ml)
+            and (not has_shade_column or shade_key(variant.shade) == shade_key(shade))
+        )
+        return None if same else holder_slug
 
     async def _load_products_by_slug(self, slugs: list[str]) -> dict[str, Product]:
         """The products these rows will update, keyed by slug — chunked, not one big IN.
@@ -919,6 +1042,24 @@ class CatalogImportService:
             )
             products.update({product.slug: product for product in result.scalars().all()})
         return products
+
+    async def _load_gtin_holders(self) -> dict[str, tuple[ProductVariant, str]]:
+        """Every live variant with a barcode, keyed by `gtin_key`, with its product's slug.
+
+        The whole catalogue rather than the file's products: a barcode is unique across
+        it. Tens or hundreds of rows. The variants are the session's own objects, so a
+        product this file also touches sees its rows' edits through them.
+        """
+        result = await self._session.execute(
+            select(ProductVariant, Product.slug)
+            .join(Product, Product.id == ProductVariant.product_id)
+            .where(ProductVariant.gtin.is_not(None), ProductVariant.deleted_at.is_(None))
+        )
+        return {
+            gtin_key(variant.gtin): (variant, slug)
+            for variant, slug in result.tuples().all()
+            if variant.gtin is not None
+        }
 
     async def _load_moved_slugs(self, slugs: list[str]) -> dict[str, str]:
         """Former slugs among these, each mapped to its product's current slug."""

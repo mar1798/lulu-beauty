@@ -425,7 +425,9 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   `TelegramMiniAppSession`, …).
   Anything purely visual belongs in `widgets` instead.
   `AddToCartButton` takes the whole product plus an optional `variantId`: on the product
-  page the page owns the choice of variant, and in the catalogue grid — where there is no
+  page the page owns the choice of variant (and keeps it in the URL as `?variant=<id>`, which
+  also preselects it on arrival — the per-variant URLs of the structured data, see
+  [seo.md](seo.md#structured-data-json-ld)), and in the catalogue grid — where there is no
   room to choose — a product sold in several variants turns the button into a link to its
   page rather than silently adding the cheapest one. That link is still gated on the cycle:
   with no open cycle it greys out with the same tooltip as every other "+", or it would be

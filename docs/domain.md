@@ -206,7 +206,8 @@ send: for a deadline nudge a duplicate is a nuisance and a miss is a lost order.
 
 `Category` → `Product` → `ProductImage`, and `Product` → `ProductVariant`; `Brand` → `Product`.
 A product carries `name`, `slug` (unique), a brand, `description`, a category and a gallery of
-images; a **variant** carries `volume_ml`, `shade`, `price_cents` and `in_stock`.
+images; a **variant** carries `volume_ml`, `shade`, `price_cents`, `in_stock` and an
+optional barcode (`gtin`).
 
 ### Categories nest one level deep
 
@@ -352,7 +353,10 @@ the same way, and a product sold in one variant has a single group. Each group h
 "Добавить" tile (several files at once, or dropped onto the group), and a photo added there
 gets the group's tag — nothing to pick. Everything rarer happens in the photo's dialog, opened
 by clicking the thumbnail: "Все тона" / "Только выбранные тона" (checkboxes) / "Скрыть", an
-opt-in volume limit for a shaded product, the alt text, "Главное фото" and delete. The arrows
+opt-in volume limit for a shaded product, the alt text, "Главное фото" and delete. (The alt
+text is optional: left empty, the storefront fills it with `productImageAlt` — brand and name,
+plus the shade or volume when the photo's tags meet in exactly one variant; see
+[seo.md](seo.md#photos-and-alt-text).) The arrows
 under a thumbnail swap it with its neighbour **within the group**: order between groups never
 matters, because photos of different groups differ in specificity and the storefront ranks by
 that first. Below the groups, "Как увидит покупатель" runs `imagesForVariant` for a chosen
@@ -423,9 +427,21 @@ several variants rather than several products. A variant is identified by the pa
   describes a product sold in two; a lipstick in ten shades of one size keeps its), and `in_stock` is "any of them is". They stay columns on the product
   because every bulk read uses them and none of those reads wants a join: the price sort and
   filter, the search, the stock filter, the xlsx export, the sitemap, the JSON-LD and the card.
+- **Every variant may carry its own barcode** (`gtin`, "Штрихкод (EAN)" in the variants
+  table): 30 ml and 50 ml, or two shades, are two items with two barcodes, so it is never a
+  product field. Optional and empty for the catalogue until the owner fills it in from the
+  packages; digits only, 8/12/13/14 of them with a valid check digit (`422 gtin_invalid`). One
+  barcode belongs to one live variant across the whole catalogue, a withdrawn product's
+  included (`409 variant_gtin_duplicate` within a product, `409 gtin_taken` across products).
+  Shown nowhere on the page; it goes into the structured data for Google Lens and merchant
+  listings ([seo.md](seo.md#structured-data-json-ld)). Storage and the uniqueness rule:
+  [backend.md](backend.md#variant-barcode).
 - **"от" means the variants cost different amounts**, not that there are several of them: a
   lipstick in ten shades has one price. The card, the search dropdown (`priceVaries`), the
-  admin table, the `<title>` and the JSON-LD all ask `hasPriceRange`, never `variants.length`.
+  admin table and the `<title>` all ask `hasPriceRange`, never `variants.length`. The JSON-LD
+  is the deliberate exception: it goes by the variant count (a `ProductGroup` for any product
+  with more than one variant, since each has its own barcode), see
+  [seo.md](seo.md#structured-data-json-ld).
 - **Variants are soft-deleted too** (`deleted_at`), for the same reason products are: a
   withdrawn variant is still quoted by orders that were already confirmed, and by carts that
   get it back if the owner puts it back. Taking one off and putting it back revives the same
@@ -522,6 +538,15 @@ several variants rather than several products. A variant is identified by the pa
 - **The `altNames` column** sets "как ещё называют": comma- or semicolon-separated, up to
   three, each at most 60 characters (more is a row error). An empty cell clears it, a file
   without the column leaves it alone.
+- **The `gtin` column** (aliases `штрихкод`, `штрих-код`, `ean`, `barcode`) sets the
+  barcode of the row's variant. Like stock, it belongs to one variant: in a file without a
+  `shade` column, a barcode for a product in several shades is a row error, and an empty cell
+  there clears nothing. Otherwise **an empty cell clears it** and a file without the column
+  leaves every barcode alone. A malformed barcode is a row error, and so is one that another
+  live variant holds — unless an earlier row of the same file gave it up, so a barcode can
+  move between variants in one file if the row that clears it comes first. A row that brings
+  back a withdrawn variant brings back its old barcode too, unless another live variant took
+  it meanwhile: then the variant returns without it and the row's report says so.
 - **The `brand` cell** is matched against the brand directory — by name ignoring case,
   spaces and punctuation, by a former name, or by a Russian spelling — and the product is
   pointed at that brand. An unknown brand is created, and later rows of the same file find it.

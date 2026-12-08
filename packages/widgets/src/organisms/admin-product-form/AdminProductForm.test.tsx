@@ -163,7 +163,7 @@ describe('AdminProductForm и несколько объёмов', () => {
       expect.objectContaining({
         variants: [
           expect.objectContaining({ volumeMl: 30, shade: null, priceCents: 180_000 }),
-          { id: null, volumeMl: 50, shade: null, priceCents: 100_000, inStock: true },
+          { id: null, volumeMl: 50, shade: null, priceCents: 100_000, inStock: true, gtin: null },
         ],
         // Те же три правила, что и у бэкенда: минимум, объём только пока он
         // один, наличие — «хоть один есть».
@@ -477,5 +477,64 @@ describe('AdminProductForm и фото', () => {
 
     const values = onSubmit.mock.calls[0][0] as IAdminProductValues
     expect(values.images).toEqual([expect.objectContaining({ shades: [], volumesMl: [] })])
+  })
+})
+
+describe('AdminProductForm и штрихкод', () => {
+  it('отдаёт штрихкод цифрами, без пробелов', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    const gtin = screen.getByRole('textbox', { name: 'Штрихкод (EAN)' })
+    await userEvent.clear(gtin)
+    await userEvent.type(gtin, '4006 3813 33931')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        variants: [expect.objectContaining({ gtin: '4006381333931' })],
+      })
+    )
+  })
+
+  it('не сохраняет штрихкод с неверной контрольной цифрой', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    const gtin = screen.getByRole('textbox', { name: 'Штрихкод (EAN)' })
+    await userEvent.clear(gtin)
+    await userEvent.type(gtin, '4006381333932')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Последняя цифра не сходится')
+  })
+
+  it('не даёт один штрихкод двум строкам', async () => {
+    const onSubmit = vi.fn()
+
+    renderWidget(<AdminProductForm {...feedAdminProductForm()} onSubmit={onSubmit} />)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Добавить вариант' }))
+
+    const volumes = screen.getAllByRole('textbox', { name: 'Объём, мл' })
+    const prices = screen.getAllByRole('textbox', { name: 'Цена, сом' })
+    const gtins = screen.getAllByRole('textbox', { name: 'Штрихкод (EAN)' })
+    await userEvent.clear(volumes[0])
+    await userEvent.type(volumes[0], '30')
+    await userEvent.clear(volumes[1])
+    await userEvent.type(volumes[1], '50')
+    await userEvent.clear(prices[1])
+    await userEvent.type(prices[1], '1000')
+    await userEvent.type(gtins[0], '4006381333931')
+    await userEvent.type(gtins[1], '4006381333931')
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(
+      screen.getByText('Такой штрихкод уже есть выше - у каждого варианта свой')
+    ).toBeInTheDocument()
   })
 })

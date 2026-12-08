@@ -24,6 +24,7 @@ from app.catalog.brands import (
     BrandService,
     BrandSlugTakenError,
 )
+from app.catalog.gtin import InvalidGtinError, normalize_gtin
 from app.catalog.import_service import CatalogImportService
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
@@ -59,6 +60,8 @@ from app.catalog.service import (
     DuplicateVariantVolumeError,
     EmptyVariantsError,
     FeaturedLimitError,
+    GtinDuplicateError,
+    GtinTakenError,
     ImageArrangementError,
     ImageTagUnknownError,
     ProductHasVariantsError,
@@ -108,6 +111,8 @@ _VARIANT_ERRORS = (
     ProductHasVariantsError,
     ShadeMissingError,
     ShadePricesDifferError,
+    GtinDuplicateError,
+    GtinTakenError,
 )
 _VARIANT_ERROR_CODES = {
     EmptyVariantsError: "product_variants_empty",
@@ -116,23 +121,35 @@ _VARIANT_ERROR_CODES = {
     ProductHasVariantsError: "product_has_variants",
     ShadeMissingError: "variant_shade_missing",
     ShadePricesDifferError: "variant_shade_prices_differ",
+    GtinDuplicateError: "variant_gtin_duplicate",
+    GtinTakenError: "gtin_taken",
 }
 
 
 def _variant_specs(variants: list[ProductVariantRequest] | None) -> list[VariantSpec] | None:
-    """The request's variant rows as the service's own shape — None when it sent none."""
+    """The request's variant rows as the service's own shape — None when it sent none.
+
+    The barcode is checked here rather than by the schema, so that a wrong one reaches
+    the form as `gtin_invalid` (422) and not as pydantic's English. A row that does not
+    mention it keeps the variant's own (`gtin_given`).
+    """
     if variants is None:
         return None
-    return [
-        VariantSpec(
-            volume_ml=variant.volume_ml,
-            price_cents=variant.price_cents,
-            in_stock=variant.in_stock,
-            shade=variant.shade,
-            id=variant.id,
-        )
-        for variant in variants
-    ]
+    try:
+        return [
+            VariantSpec(
+                volume_ml=variant.volume_ml,
+                price_cents=variant.price_cents,
+                in_stock=variant.in_stock,
+                shade=variant.shade,
+                id=variant.id,
+                gtin=normalize_gtin(variant.gtin),
+                gtin_given="gtin" in variant.model_fields_set,
+            )
+            for variant in variants
+        ]
+    except InvalidGtinError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "gtin_invalid") from error
 
 
 def _variant_http_error(error: Exception) -> HTTPException:

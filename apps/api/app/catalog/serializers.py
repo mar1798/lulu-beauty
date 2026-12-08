@@ -106,6 +106,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
                 shade=variant.shade,
                 price_cents=variant.price_cents,
                 in_stock=variant.in_stock,
+                gtin=variant.gtin,
             )
             for variant in product.live_variants
         ],

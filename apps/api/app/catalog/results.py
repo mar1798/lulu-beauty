@@ -44,6 +44,11 @@ class VariantSpec:
     in_stock: bool
     shade: str | None = None
     id: uuid.UUID | None = None
+    # The barcode, already normalised (`catalog/gtin.py`), applied only when `gtin_given`:
+    # a line that says nothing about it keeps what the variant has, while `None` with
+    # `gtin_given` clears it. A new variant starts with whatever the line says.
+    gtin: str | None = None
+    gtin_given: bool = False
 
 
 @dataclass(frozen=True)

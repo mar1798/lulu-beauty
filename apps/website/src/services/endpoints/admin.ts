@@ -162,6 +162,11 @@ export interface IProductVariantInput {
   shade?: string | null
   priceCents: number
   inStock: boolean
+  /**
+   * Штрихкод, только цифры. Не передан — у варианта остаётся прежний; `null`
+   * стирает. Неверный бэкенд отвергает с `gtin_invalid`.
+   */
+  gtin?: string | null
 }
 
 export interface IProductInput {

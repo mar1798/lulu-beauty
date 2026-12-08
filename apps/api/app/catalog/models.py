@@ -330,6 +330,13 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             postgresql_nulls_not_distinct=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        # The lookup behind "is this barcode already on another variant": by the padded
+        # GTIN-14 form, as `gtin_key` compares them. Not unique, on purpose — see `gtin`.
+        Index(
+            "ix_product_variants_live_gtin_key",
+            text("lpad(gtin, 14, '0')"),
+            postgresql_where=text("deleted_at IS NULL AND gtin IS NOT NULL"),
+        ),
     )
 
     product_id: Mapped[uuid.UUID] = mapped_column(
@@ -344,6 +351,14 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     price_cents: Mapped[int] = mapped_column(Integer)
     in_stock: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # The barcode off the package (EAN-13 mostly), digits only — see `catalog/gtin.py`.
+    # NULL until the owner fills it in, and the markup leaves it out then. One barcode
+    # belongs to one live variant across the catalogue, withdrawn products included
+    # (`ProductService._require_unique_gtins`, the import's own check): two rows with
+    # one barcode are one item listed twice. The rule lives in the service rather than
+    # in a unique index, because the variants table is reconciled in place and an index
+    # checked row by row would refuse an ordinary swap of two barcodes halfway through.
+    gtin: Mapped[str | None] = mapped_column(String(14))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     product: Mapped["Product"] = relationship(back_populates="variants")

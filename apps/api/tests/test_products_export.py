@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import openpyxl
 
+from app.catalog.gtin import normalize_gtin
 from app.catalog.import_service import (
     parse_alt_names,
     parse_in_stock,
@@ -67,7 +68,7 @@ def test_writes_a_line_per_product() -> None:
     sheet = _sheet([_row(name="Крем", price_cents=15000, volume_ml=50)])
 
     assert _values(sheet, 2) == [
-        "Крем", None, None, "rose-serum", "Lulu", "care", 150, 50, None, None, "да"
+        "Крем", None, None, "rose-serum", "Lulu", "care", 150, 50, None, None, "да", None
     ]  # fmt: skip
 
 
@@ -108,18 +109,27 @@ def test_leaves_the_label_empty_on_a_product_without_shades() -> None:
 
 def test_missing_brand_volume_and_category_come_out_empty() -> None:
     sheet = _sheet([_row(brand=None, category_slug=None, volume_ml=None, in_stock=False)])
-    _, search_name, alt_names, _, brand, category, _, volume, shade, label, in_stock = _values(
-        sheet, 2
+    _, search_name, alt_names, _, brand, category, _, volume, shade, label, in_stock, gtin = (
+        _values(sheet, 2)
     )
 
-    assert (search_name, alt_names, brand, category, volume, shade, label) == (None,) * 7
+    assert (search_name, alt_names, brand, category, volume, shade, label, gtin) == (None,) * 8
     assert in_stock == "нет"
+
+
+def test_writes_the_barcode_as_text_so_excel_keeps_every_digit() -> None:
+    """A number cell would show an EAN-13 as 4,00638E+12 and lose a leading zero."""
+    sheet = _sheet([_row(gtin="0012345678905")])
+    cell = sheet.cell(row=2, column=HEADER.index("gtin") + 1)
+
+    assert cell.data_type == "s"
+    assert cell.value == "0012345678905"
 
 
 def test_export_round_trips_through_the_import() -> None:
     rows = [
         _row(name="Крем", slug="krem", price_cents=15000, volume_ml=50, in_stock=True,
-             search_name="Крем Lulu", alt_names=("крем лулу", "лулу")),
+             search_name="Крем Lulu", alt_names=("крем лулу", "лулу"), gtin="4006381333931"),
         _row(name="Тоник", slug="tonik", brand=None, category_slug=None, volume_ml=None,
              price_cents=999, in_stock=False),
         _row(name="Помада", slug="pomada", volume_ml=None, shade="05 Rose", price_cents=700,
@@ -140,13 +150,15 @@ def test_export_round_trips_through_the_import() -> None:
             parse_in_stock(cells["in_stock"]),
             normalize_search_name(cells["search_name"]),
             parse_alt_names(cells["alt_names"]),
+            normalize_gtin(cells["gtin"]),
         )
         for _, cells in parsed
     ] == [
-        ("Крем", "krem", 15000, 50, None, None, True, "Крем Lulu", ["крем лулу", "лулу"]),
-        ("Тоник", "tonik", 999, None, None, None, False, None, []),
-        ("Помада", "pomada", 700, None, "05 Rose", ShadeLabel.SHADE, True, None, []),
-    ]
+        ("Крем", "krem", 15000, 50, None, None, True, "Крем Lulu", ["крем лулу", "лулу"],
+         "4006381333931"),
+        ("Тоник", "tonik", 999, None, None, None, False, None, [], None),
+        ("Помада", "pomada", 700, None, "05 Rose", ShadeLabel.SHADE, True, None, [], None),
+    ]  # fmt: skip
 
 
 def test_a_product_name_that_looks_like_a_formula_stays_text() -> None:

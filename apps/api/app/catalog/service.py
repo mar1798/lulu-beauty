@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
 from app.catalog.brands import BrandService
+from app.catalog.gtin import gtin_key
 from app.catalog.images import image_shade_keys
 from app.catalog.models import (
     Category,
@@ -172,6 +173,21 @@ class DuplicateVariantVolumeError(Exception):
 
 class TooManyVariantsError(Exception):
     """Past `MAX_PRODUCT_VARIANTS` variants on one product."""
+
+
+class GtinDuplicateError(Exception):
+    """One barcode on two variants of the same product — in practice a copied cell."""
+
+
+class GtinTakenError(Exception):
+    """The barcode already belongs to a live variant of another product.
+
+    A barcode identifies one trade item, so two catalogue rows carrying it are one item
+    listed twice — and two pages telling a search engine they are the same product.
+    Withdrawn products count: their variants keep the barcode, so restoring one never
+    has to choose between two owners of it. Refused rather than moved, because which
+    of the two products is the right one is the owner's call.
+    """
 
 
 class ShadeMissingError(Exception):
@@ -901,7 +917,36 @@ class ProductService:
         for spec in specs:
             if prices.setdefault(spec.volume_ml, spec.price_cents) != spec.price_cents:
                 raise ShadePricesDifferError
+        # One barcode per variant — see `GtinDuplicateError`. Only the barcodes the list
+        # states; one a line leaves unsaid is checked on the final rows, in `_apply_specs`.
+        gtins = [gtin_key(spec.gtin) for spec in specs if spec.gtin_given and spec.gtin]
+        if len(set(gtins)) != len(gtins):
+            raise GtinDuplicateError
         return specs
+
+    async def _require_unique_gtins(self, product: Product) -> None:
+        """Every barcode of the product's live variants is theirs alone, catalogue-wide.
+
+        Checked on the rows as the reconcile leaves them, not on the request: a line that
+        says nothing about its barcode keeps the one its variant has, and a revived
+        variant brings its own back. Without autoflush, because the product's own edits
+        are still pending and a flush here would carry them out of the slug guard.
+        """
+        keys = [gtin_key(variant.gtin) for variant in product.live_variants if variant.gtin]
+        if len(set(keys)) != len(keys):
+            raise GtinDuplicateError
+        if not keys:
+            return
+        query = select(ProductVariant.id).where(
+            func.lpad(ProductVariant.gtin, 14, "0").in_(keys),
+            ProductVariant.deleted_at.is_(None),
+        )
+        if product.id is not None:
+            query = query.where(ProductVariant.product_id != product.id)
+        with self._session.no_autoflush:
+            taken = (await self._session.execute(query.limit(1))).first()
+        if taken is not None:
+            raise GtinTakenError
 
     async def _apply_specs(self, product: Product, specs: Sequence[VariantSpec]) -> None:
         """Reconcile a product's variants against the list the owner submitted.
@@ -984,7 +1029,10 @@ class ProductService:
             variant.price_cents = spec.price_cents
             variant.in_stock = spec.in_stock
             variant.sort_order = sort_order
+            if spec.gtin_given:
+                variant.gtin = spec.gtin
 
+        await self._require_unique_gtins(product)
         self._retag_images(product, before)
         self.refresh_display_fields(product)
 

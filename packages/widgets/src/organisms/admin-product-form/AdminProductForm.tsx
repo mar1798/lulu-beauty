@@ -30,6 +30,7 @@ import { plainTextToHtml, richTextLength } from '../../utils/richText'
 import { SHADE_LABEL_FORMS, SHADE_LABELS, shadeLabelForms } from '../../utils/shadeLabel'
 import { slugify } from '../../utils/slug'
 import { formatVariant, shadeKey } from '../../utils/variants'
+import { gtinKey, parseGtin } from '../../utils/gtin'
 import * as styles from './AdminProductForm.css'
 
 /**
@@ -121,6 +122,15 @@ const MAX_VARIANTS = 100
 
 /** `MAX_SHADE_LENGTH` бэкенда. */
 const SHADE_MAX_LENGTH = 64
+
+/**
+ * Длина поля штрихкода: 14 цифр и разделители, которыми прайс бьёт их на
+ * группы, — тот же потолок, что у бэкенда (`MAX_RAW_GTIN_LENGTH`).
+ */
+const GTIN_MAX_LENGTH = 32
+
+/** Допустимые длины штрихкода словами — EAN-8, UPC-A, EAN-13, GTIN-14. */
+const GTIN_DIGITS_HINT = '8, 12, 13 или 14'
 
 /** Варианты, к которым можно привязать фото, — без повторов и без недописанных строк. */
 type IGalleryVariant = Pick<IProductVariant, 'volumeMl' | 'shade'>
@@ -215,6 +225,8 @@ interface IVariantRow {
   shade: string
   price: string
   inStock: boolean
+  /** Штрихкод как набран; цифры из него достаёт `parseGtin`. */
+  gtin: string
 }
 
 let nextRowId = 0
@@ -228,6 +240,7 @@ const makeRow = (patch: Partial<Omit<IVariantRow, 'id'>> = {}): IVariantRow => {
     shade: '',
     price: '',
     inStock: true,
+    gtin: '',
     ...patch,
   }
 }
@@ -250,6 +263,7 @@ const toVariantRows = (product?: IProduct): IVariantRow[] => {
       shade: variant.shade ?? '',
       price: priceToInput(variant.priceCents),
       inStock: variant.inStock,
+      gtin: variant.gtin ?? '',
     })
   )
 }
@@ -341,6 +355,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
     shade: row.shade.split(/\s+/).filter(Boolean).join(' ') || null,
     priceCents: parsePrice(row.price),
     inStock: row.inStock,
+    gtin: parseGtin(row.gtin),
   }))
   /* Тон есть хоть у одной строки — значит, он нужен всем. */
   const hasShades = parsedVariants.some(row => row.shade !== null)
@@ -468,6 +483,34 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
       : 'Такой объём уже есть выше'
   }
 
+  /**
+   * Штрихкод: формат, контрольная цифра и повтор выше по таблице. Один
+   * штрихкод у двух строк — почти всегда скопированная ячейка; бэкенд такое
+   * отвергает (`variant_gtin_duplicate`), а здесь видно, какая строка лишняя.
+   */
+  const validateGtin = (index: number): string | null => {
+    const { gtin, problem } = parsedVariants[index].gtin
+
+    if (problem === 'format') {
+      return `Штрихкод - ${GTIN_DIGITS_HINT} цифр под штрихами на упаковке`
+    }
+
+    if (problem === 'checkDigit') {
+      return 'Последняя цифра не сходится с остальными - проверьте, нет ли опечатки'
+    }
+
+    if (gtin === null) {
+      return null
+    }
+
+    const isDuplicate = parsedVariants.some(
+      (other, otherIndex) =>
+        otherIndex < index && other.gtin.gtin !== null && gtinKey(other.gtin.gtin) === gtinKey(gtin)
+    )
+
+    return isDuplicate ? 'Такой штрихкод уже есть выше - у каждого варианта свой' : null
+  }
+
   const errors = {
     name:
       name.trim() === ''
@@ -506,6 +549,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
     price: validatePrice(index),
     volume: validateVolume(index),
     shade: validateShade(index),
+    gtin: validateGtin(index),
   }))
 
   const shadeLabelOptions: ISelectOption[] = SHADE_LABELS.map(label => ({
@@ -548,7 +592,9 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
     }
 
     if (
-      variantErrors.some(row => row.price !== null || row.volume !== null || row.shade !== null)
+      variantErrors.some(
+        row => row.price !== null || row.volume !== null || row.shade !== null || row.gtin !== null
+      )
     ) {
       setInvalidSubmits(current => current + 1)
       return
@@ -566,6 +612,7 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
         shade: row.shade,
         priceCents: row.priceCents,
         inStock: row.inStock,
+        gtin: row.gtin.gtin,
       })
     }
 
@@ -768,6 +815,28 @@ export const AdminProductForm: FC<IAdminProductFormProps & IBasicStyling> = ({
                 error={isSubmitted ? variantErrors[index].price : null}
                 onChange={next => {
                   updateRow(index, { price: priceOnly(next) })
+                }}
+              />
+
+              {/*
+                Штрихкод — своей полкой во всю ширину: тринадцать цифр в узкой
+                колонке рядом с ценой не читаются. Нужен поиску по фото и
+                торговым карточкам Google, на странице товара его не видно.
+              */}
+              <Input
+                className={styles.variantGtin}
+                label="Штрихкод (EAN)"
+                value={row.gtin}
+                inputMode="numeric"
+                maxLength={GTIN_MAX_LENGTH}
+                hint={
+                  index === 0
+                    ? 'Необязательно. Цифры под штрихами на упаковке этого объёма или тона'
+                    : undefined
+                }
+                error={isSubmitted ? variantErrors[index].gtin : null}
+                onChange={next => {
+                  updateRow(index, { gtin: next })
                 }}
               />
 

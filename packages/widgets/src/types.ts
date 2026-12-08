@@ -192,6 +192,11 @@ export interface IProductVariant {
   shade?: string | null
   priceCents: number
   inStock: boolean
+  /**
+   * Штрихкод с упаковки (EAN-13 и родня), только цифры; `null` — не заполнен.
+   * У каждого объёма и тона свой. Виден только в админке и в микроразметке.
+   */
+  gtin?: string | null
 }
 
 /**
@@ -2612,6 +2617,8 @@ export interface IAdminProductVariantValues {
   shade: string | null
   priceCents: number
   inStock: boolean
+  /** Штрихкод, только цифры; `null` — пусто (стирает сохранённый). */
+  gtin: string | null
 }
 
 /**

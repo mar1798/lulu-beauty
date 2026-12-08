@@ -60,6 +60,9 @@ HEADER = [
     "shade",
     "shadeLabel",
     "inStock",
+    # The variant's barcode. Written as text, never as a number: Excel would print an
+    # EAN-13 as 4,00638E+12 and drop the leading zero of one that starts with 0.
+    "gtin",
 ]
 
 # Column indexes, by the header above. Named because both width and alignment are keyed
@@ -101,6 +104,8 @@ class ProductExportRow:
     search_name: str | None = None
     # The same: absent is "no other names", an empty cell the import reads as exactly that.
     alt_names: tuple[str, ...] = ()
+    # The variant's barcode (`catalog/gtin.py`); absent is an empty cell, "no barcode".
+    gtin: str | None = None
 
 
 def export_filename() -> str:
@@ -128,6 +133,7 @@ def _cell_values(row: ProductExportRow) -> list[CellValue]:
         row.shade or "",
         SHADE_LABEL_NAMES[row.shade_label] if row.shade is not None else "",
         IN_STOCK_YES if row.in_stock else IN_STOCK_NO,
+        row.gtin or "",
     ]
 
 
@@ -273,6 +279,7 @@ class CatalogExportService:
                 shade=variant.shade,
                 shade_label=product.shade_label,
                 in_stock=variant.in_stock,
+                gtin=variant.gtin,
             )
             for product in products
             # A row per volume, with the slug repeated — which is the shape the import

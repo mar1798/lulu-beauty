@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator
 
 from app.catalog.brands import require_names
+from app.catalog.gtin import MAX_RAW_GTIN_LENGTH
 from app.catalog.rich_text import html_to_text
 from app.catalog.shades import ShadeLabel, normalize_shade
 from app.common.limits import (
@@ -122,6 +123,8 @@ class ProductVariantResponse(CamelModel):
     shade: str | None = None
     price_cents: int
     in_stock: bool
+    # The barcode (`catalog/gtin.py`); None until the owner fills it in.
+    gtin: str | None = None
 
 
 class ProductVariantRequest(CamelModel):
@@ -137,6 +140,11 @@ class ProductVariantRequest(CamelModel):
     shade: str | None = None
     price_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
     in_stock: bool = True
+    # The barcode as typed; checked and normalised by the router (`normalize_gtin`), which
+    # answers a bad one with its own code rather than pydantic's English. Omitted keeps
+    # what the variant has — a client that predates the field must not wipe it — and
+    # `null` or blank clears it.
+    gtin: str | None = Field(default=None, max_length=MAX_RAW_GTIN_LENGTH)
 
     @field_validator("shade")
     @classmethod

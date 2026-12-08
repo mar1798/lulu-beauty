@@ -1,8 +1,10 @@
 import React, { useState } from 'react'
+import { useRouter } from 'next/router'
 import type { GetStaticPaths, GetStaticProps } from 'next'
 import type { IProduct } from 'widgets/types'
 import { Text } from 'widgets/atoms'
 import { Breadcrumbs } from 'widgets/molecules'
+import { productImageAlt } from 'widgets/utils'
 import { ProductDetails } from 'widgets/organisms'
 import { ProductTemplate } from 'widgets/templates'
 import { useCart } from '@/contexts/CartContext'
@@ -205,12 +207,13 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
  * Картинка превью — главная фотография товара, как её выбирает и карточка
  * каталога: помеченная `isPrimary`, иначе первая по порядку. Адрес берётся из
  * API как есть: там он уже абсолютный (`PUBLIC_FILES_BASE_URL`), а `og:image`
- * другого и не принимает.
+ * другого и не принимает. Подпись — та же, что у фото на странице
+ * (`productImageAlt`): марка и название, а не описание.
  */
 function previewImage(product: IProduct): { url: string; alt: string } | undefined {
   const image = product.images.find(candidate => candidate.isPrimary) ?? product.images[0]
 
-  return image === undefined ? undefined : { url: image.url, alt: image.alt ?? product.name }
+  return image === undefined ? undefined : { url: image.url, alt: productImageAlt(product, image) }
 }
 
 /*
@@ -237,12 +240,38 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
     товар недоступным, хотя он продаётся.
   */
   const [chosenVariantId, setChosenVariantId] = useState<string | null>(null)
+  /*
+    Вариант из адреса (`?variant=<id>`). Микроразметка даёт каждому варианту
+    свой адрес (`variantUrl` в `utils/jsonLd.ts`), и страница обязана по нему
+    открываться сразу на этом объёме и тоне — с его ценой, наличием и фото:
+    без этого Google не принимает варианты одной страницы. Страница
+    статическая, параметр виден только после гидратации (`router.query`
+    пустой на сервере), поэтому первый кадр - вариант по умолчанию, а не
+    расхождение разметки. Явный выбор человека важнее адреса.
+  */
+  const router = useRouter()
+  const queryVariantId = typeof router.query.variant === 'string' ? router.query.variant : null
   const selected =
     product.variants.find(variant => variant.id === chosenVariantId) ??
+    product.variants.find(variant => variant.id === queryVariantId) ??
     product.variants.find(variant => variant.inStock) ??
     product.variants[0] ??
     null
   const selectedVariantId = selected?.id ?? null
+
+  /*
+    Выбор варианта попадает и в адрес — `replace`, без новой записи в истории
+    и без перезапроса данных (`shallow`): ссылка, которой поделились, открывает
+    тот же тон. Канонический адрес страницы от этого не меняется.
+  */
+  const selectVariant = (variantId: string): void => {
+    setChosenVariantId(variantId)
+    void router.replace(
+      { pathname: router.pathname, query: { ...router.query, variant: variantId } },
+      undefined,
+      { shallow: true, scroll: false }
+    )
+  }
 
   /*
     Наличие выбранного объёма. `product.inStock` — запасной ответ для товара
@@ -300,7 +329,7 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
           product={product}
           categoryName={categoryName}
           selectedVariantId={selectedVariantId}
-          onSelectVariant={setChosenVariantId}
+          onSelectVariant={selectVariant}
           /*
             Объём в корзине — не товар: у товара с несколькими объёмами один
             может лежать в заявке, а показанный сейчас — нет, и строка

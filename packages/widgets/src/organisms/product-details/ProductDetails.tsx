@@ -12,6 +12,7 @@ import { VariantSelector } from '../../molecules/variant-selector'
 import { productAltNamesLine } from '../../utils/altNames'
 import { CART_ACTION_TRANSITION } from '../../utils/motion'
 import { formatVariant, imagesForVariant, shadeKey } from '../../utils/variants'
+import { productImageAlt } from '../../utils/imageAlt'
 import * as styles from './ProductDetails.css'
 
 /**
@@ -263,7 +264,15 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
     объёму, поэтому смена объёма тоже открывает галерею с начала.
   */
   const altNamesLine = productAltNamesLine(product)
-  const images = imagesForVariant(product.images, selected)
+  /*
+    Подпись каждого фото — марка и название, с тоном или объёмом, если фото
+    привязано к одному варианту (`productImageAlt`, SEO_PLAN.md 8.4): поиск по
+    фото знает о товаре ровно то, что написано рядом со снимком.
+  */
+  const images = imagesForVariant(product.images, selected).map(image => ({
+    ...image,
+    alt: productImageAlt(product, image),
+  }))
   const galleryKey = `${selected?.volumeMl ?? ''}|${shadeKey(selected?.shade) ?? ''}`
 
   return (

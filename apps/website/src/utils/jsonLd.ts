@@ -1,5 +1,12 @@
 import type { IFaqItem, IProduct } from 'widgets/types'
-import { formatVolume, hasPriceRange } from 'widgets/utils'
+import {
+  formatVariant,
+  formatVolume,
+  gtinProperty,
+  imagesForVariant,
+  variantShades,
+  variantVolumes,
+} from 'widgets/utils'
 import { INSTAGRAM_URL } from '@/utils/contacts'
 import {
   absoluteUrl,
@@ -85,8 +92,51 @@ export function storeLd(): IJsonLdNode {
   }
 }
 
+/** Наличие для `Offer`: вне сбора — `PreOrder`, см. `productLd`. */
+function availability(inStock: boolean): string {
+  return inStock ? 'https://schema.org/InStock' : 'https://schema.org/PreOrder'
+}
+
+/** Предложение по одной цене: магазин из `storeLd` продаёт по этому адресу. */
+function offerLd(url: string, priceCents: number, inStock: boolean): IJsonLdNode {
+  return {
+    '@type': 'Offer',
+    url,
+    priceCurrency: CURRENCY,
+    price: priceUnits(priceCents),
+    availability: availability(inStock),
+    areaServed: COUNTRY,
+    seller: { '@id': STORE_ID },
+  }
+}
+
+/** Штрихкод под своим свойством (`gtin13` для EAN-13); пустой не пишется вовсе. */
+function gtinLd(gtin: string | null | undefined): IJsonLdNode {
+  return gtin === null || gtin === undefined || gtin === '' ? {} : { [gtinProperty(gtin)]: gtin }
+}
+
 /**
- * Товар с предложением.
+ * Адрес страницы товара с выбранным вариантом. Страница по нему открывается
+ * сразу на этом объёме и тоне — с его ценой, наличием и фото (`?variant=` в
+ * `pages/catalog/[slug].tsx`); без этого Google не принимает варианты одной
+ * страницы. Канонический адрес у страницы один — без параметра.
+ */
+export function variantUrl(slug: string, variantId: string): string {
+  return `${absoluteUrl(`/catalog/${slug}`)}?variant=${encodeURIComponent(variantId)}`
+}
+
+/**
+ * Товар.
+ *
+ * Товар в одном варианте — `Product` с одним `Offer`, штрихкод на самом
+ * `Product`. Товар в нескольких объёмах или тонах — `ProductGroup` с
+ * `hasVariant`: каждый вариант — свой `Product` со своей ценой, наличием,
+ * штрихкодом, объёмом (`size`) и тоном (`color`), а `variesBy` называет, чем
+ * они различаются. Так Google описывает варианты в документации к торговым
+ * карточкам; прежний `AggregateOffer` с вилкой цен штрихкод нести не мог —
+ * у вилки нет одного товара, которому он принадлежит. Цена каждого варианта
+ * видна на странице: её показывает переключатель, а адрес варианта
+ * (`variantUrl`) открывает страницу сразу на нём.
  *
  * `availability` у товара вне наличия — `PreOrder`, а не `OutOfStock`: у
  * магазина это не «кончилось», а «не в текущем сборе», и страница прямо
@@ -94,42 +144,35 @@ export function storeLd(): IJsonLdNode {
  * его ещё не написал — то же самое, что стоит в `<meta name="description">`:
  * марка, название и цена. Ничего не выдумывается.
  *
- * У товара, который продаётся в нескольких объёмах по разной цене, одного
- * предложения нет: цен столько же, сколько объёмов. Тогда пишется
- * `AggregateOffer` с вилкой от дешёвого к дорогому — это ровно то, что
- * schema.org для такого и заводил, и единственный честный способ не объявить
- * цену 30 мл ценой товара. Тона одного объёма стоят одинаково, и помада в
- * десяти тонах — обычное `Offer` с одной ценой.
+ * Тон уходит в `color`, кроме ароматов (`shadeLabel: 'SCENT'`): аромат — не
+ * цвет, а своего свойства у schema.org для него нет. Такой вариант отличается
+ * названием («…, Rose»), и в `variesBy` аромат не попадает.
  *
  * `categoryPath` — категория с разделом впереди через « > »: так schema.org
  * записывает вложенную категорию.
  *
- * `alternateName` у `Product` — «как ещё называют» товара, у `Brand` — русские
+ * `alternateName` у товара — «как ещё называют», у `Brand` — русские
  * написания бренда (SEO_PLAN.md, 8.2). Обе пачки видны строкой под заголовком
  * (`ProductDetails`), поэтому разметка не обещает ничего, чего нет на
  * странице; в `keywords` и в скрытый текст они не попадают.
  */
 export function productLd(product: IProduct, categoryPath: string | null): IJsonLdNode {
-  const path = `/catalog/${product.slug}`
-  const url = absoluteUrl(path)
-  const isPriceRange = hasPriceRange(product.variants)
-  const volume = formatVolume(product.volumeMl)
-  const prices = product.variants.map(variant => variant.priceCents)
+  const url = absoluteUrl(`/catalog/${product.slug}`)
+  const name = productFullName(product)
+  const brandName = product.brandInfo?.name ?? product.brand
+  const brandAltNames = product.brandInfo?.altNames ?? []
+  const productAltNames = product.altNames ?? []
   /*
     Главная фотография первой: из списка поисковик берёт первую пригодную, и
     это должна быть та же карточка, что уходит в `og:image` и в каталог.
   */
-  const brandName = product.brandInfo?.name ?? product.brand
-  const brandAltNames = product.brandInfo?.altNames ?? []
-  const productAltNames = product.altNames ?? []
   const images = [...product.images]
     .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
     .map(image => image.url)
+  const isColor = product.shadeLabel !== 'SCENT'
 
-  return {
-    '@context': SCHEMA_CONTEXT,
-    '@type': 'Product',
-    name: productFullName(product),
+  const common: IJsonLdNode = {
+    name,
     url,
     description: product.description ?? productDescription(product),
     // «Как ещё называют» — та же строка, что видна под заголовком страницы.
@@ -143,33 +186,56 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
         ...(brandAltNames.length > 0 && { alternateName: brandAltNames }),
       },
     }),
-    ...(volume !== null && { size: volume }),
     ...(categoryPath !== null && { category: categoryPath }),
-    offers: isPriceRange
-      ? {
-          '@type': 'AggregateOffer',
-          url,
-          priceCurrency: CURRENCY,
-          lowPrice: priceUnits(Math.min(...prices)),
-          highPrice: priceUnits(Math.max(...prices)),
-          offerCount: product.variants.length,
-          availability: product.inStock
-            ? 'https://schema.org/InStock'
-            : 'https://schema.org/PreOrder',
-          areaServed: COUNTRY,
-          seller: { '@id': STORE_ID },
-        }
-      : {
-          '@type': 'Offer',
-          url,
-          priceCurrency: CURRENCY,
-          price: priceUnits(product.priceCents),
-          availability: product.inStock
-            ? 'https://schema.org/InStock'
-            : 'https://schema.org/PreOrder',
-          areaServed: COUNTRY,
-          seller: { '@id': STORE_ID },
-        },
+  }
+
+  if (product.variants.length <= 1) {
+    const [only] = product.variants
+    const volume = formatVolume(product.volumeMl)
+    const shade = only?.shade ?? null
+
+    return {
+      '@context': SCHEMA_CONTEXT,
+      '@type': 'Product',
+      ...common,
+      ...gtinLd(only?.gtin),
+      ...(volume !== null && { size: volume }),
+      ...(shade !== null && isColor && { color: shade }),
+      offers: offerLd(url, product.priceCents, product.inStock),
+    }
+  }
+
+  const variesBySize = variantVolumes(product.variants).length > 1
+  const variesByColor = isColor && variantShades(product.variants).length > 1
+  const variesBy = [
+    ...(variesBySize ? ['https://schema.org/size'] : []),
+    ...(variesByColor ? ['https://schema.org/color'] : []),
+  ]
+
+  return {
+    '@context': SCHEMA_CONTEXT,
+    '@type': 'ProductGroup',
+    ...common,
+    productGroupID: product.id,
+    ...(variesBy.length > 0 && { variesBy }),
+    hasVariant: product.variants.map(variant => {
+      const label = formatVariant(variant.volumeMl, variant.shade)
+      const volume = formatVolume(variant.volumeMl)
+      const shade = variant.shade ?? null
+      // Первое фото варианта — тем же правилом, что галерея на странице.
+      const [image] = imagesForVariant(product.images, variant)
+
+      return {
+        '@type': 'Product',
+        name: label === null ? name : `${name}, ${label}`,
+        sku: variant.id,
+        ...gtinLd(variant.gtin),
+        ...(image !== undefined && { image: image.url }),
+        ...(volume !== null && { size: volume }),
+        ...(shade !== null && isColor && { color: shade }),
+        offers: offerLd(variantUrl(product.slug, variant.id), variant.priceCents, variant.inStock),
+      }
+    }),
   }
 }
 

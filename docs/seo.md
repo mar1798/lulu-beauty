@@ -70,6 +70,16 @@ a failure of that list does **not** return `503` — promotions are a temporary 
 crawler that misses them once simply re-reads the map in an hour; a short map costs nothing,
 because nothing was ever "removed from" it as far as a crawler can tell.
 
+**Images.** The `urlset` declares Google's image namespace
+(`xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"`), and every product with a
+photo carries one `<image:image><image:loc>` — its **primary** photo, the one the card,
+`og:image` and the first JSON-LD image already use (`SEO_PLAN.md`, 8.4: most visits arrive
+through photo search). Only that one: the rest of the gallery is other angles of the same jar.
+The URL is the API's absolute one (`PUBLIC_FILES_BASE_URL`, on the site's own host behind
+the `/files/*` rewrite); a root-relative one would be completed with the site URL. No
+`<image:title>`/`<image:caption>`: Google stopped reading them in 2022. The XML is built by
+the pure `buildSitemap` in `src/utils/sitemap.ts`, tested in `sitemap.test.ts`.
+
 Categories and brands are not in the map because they are not pages yet — they live in query
 parameters (`/catalog?category=…`). They join it when they become real routes.
 
@@ -97,8 +107,8 @@ would otherwise call `metadataBase`.
 A product title is `{name}, {volume} - {price}, купить в Бишкеке | Sululu` (`SEO_PLAN.md`,
 8.1). `{name}` is the product's **search name** (`searchName`, the owner's short name such as
 "Тонер B:Lab 9:1 Perfect Balance") when it has one, otherwise brand and name as before;
-`{price}` is `2 240 сом`, or `от 1 500 сом` when the variants cost different amounts (the same
-rule as the `AggregateOffer` below). The volume is added only to the brand-and-name form: the
+`{price}` is `2 240 сом`, or `от 1 500 сом` when the variants cost different amounts
+(`hasPriceRange`). The volume is added only to the brand-and-name form: the
 owner writes the short name, and puts a volume in it if it matters.
 
 The title is assembled from a ladder of variants, longest first, and the first one fitting 60
@@ -171,7 +181,7 @@ What each page carries:
 | every page (`_app`)  | `OnlineStore`: `logo`/`image`, and `sameAs` to the Instagram and the bot  |
 | `/`                  | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section |
 | `/catalog`           | `ItemList` of the products currently on screen                            |
-| `/catalog/[slug]`    | `Product` + `Offer` (or `AggregateOffer`), `BreadcrumbList`               |
+| `/catalog/[slug]`    | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`   |
 | `/promotions/[slug]` | `BreadcrumbList`                                                          |
 
 The rule the whole file is written around: **markup states only what the same page shows a
@@ -190,13 +200,37 @@ Details that are decisions, not accidents:
   next one.
 - **The price is in som, not cents.** The database and API keep integer `*_cents`; `Offer`
   wants the unit amount, and `priceUnits` converts, dropping `.00`.
-- **A product whose variants cost different amounts gets `AggregateOffer`**, with
-  `lowPrice`/`highPrice` and `offerCount`, instead of one `Offer`. There are as many prices as
-  volumes, and quoting the cheapest as _the_ price would state something the page itself does
-  not: the visible price is "от N ₽" and changes with the volume selector. The `<title>` and
-  the meta description say "от" for the same reason, and carry the volumes ("30 / 50 мл") in
-  place of the single one such a product no longer has. Shades alone do not count: they share
-  their volume's price (`hasPriceRange`), so a lipstick in ten shades is one `Offer`.
+- **A product sold in several variants is a `ProductGroup`** (`SEO_PLAN.md`, 8.4), the shape
+  Google documents for variants in its merchant-listing structured data: `productGroupID`
+  (the product id), `variesBy` (`https://schema.org/size` when there are several volumes,
+  `https://schema.org/color` when there are several shades) and `hasVariant`, one `Product`
+  per variant with its own name ("…, 50 мл, 05 Rose"), `sku` (the variant id), barcode,
+  `size`, `color`, first photo (`imagesForVariant`, the gallery's own rule) and `Offer` —
+  price, availability, seller. This replaced the `AggregateOffer` with a price range the page
+  used to carry: a range has no single item for a barcode to belong to, and Google's
+  variant docs do not use it. It applies to every product with more than one variant, a
+  lipstick in ten shades at one price included. A product in a single variant stays a
+  `Product` with one `Offer`, its barcode on the `Product`.
+- **Every variant has its own URL**, `/catalog/<slug>?variant=<id>` (`variantUrl`), which the
+  `Offer` carries. Google requires that for variants on one page: the URL must open the page
+  on that variant, with its price, stock and photos. `pages/catalog/[slug].tsx` reads
+  `?variant=` from `router.query` (after hydration — the page is static, so the first frame is
+  the default variant) and writes the visitor's choice back with a shallow `router.replace`,
+  so a shared link keeps the shade. The canonical URL stays the bare path, as Google asks for
+  the group. Every variant's price is visible on the page through the selector.
+- **A shade is `color`, except a scent.** A product whose shades are called "Аромат"
+  (`shadeLabel: 'SCENT'`) gets neither `color` nor `variesBy` color — a scent is not a colour,
+  and schema.org has no property for it; its variants differ by name. The `<title>` and the
+  meta description still say "от" when the variants cost different amounts, and carry the
+  volumes ("30 / 50 мл") in place of the single one such a product no longer has.
+- **The barcode (`gtin`) is written only when filled**, under the property its length names:
+  `gtin13` for an EAN-13, `gtin8`, `gtin12`, `gtin14` (`gtinProperty` in
+  `packages/widgets/src/utils/gtin.ts`; the generic `gtin` would only appear for a length the
+  API never stores). It sits on the variant's `Product` (or on the single `Product`), never on
+  an `Offer`. It is not shown on the page — it identifies the item rather than describing
+  it, the same way `sku` does — and it is the strongest key Google has for matching our
+  page to the photo in Lens and to the same item elsewhere (`SEO_AUDIT.md`, A.7). Filling it
+  is the owner's job, starting with the top products of `SEO_AUDIT.md`, A.4.
 - **The store node has an `@id`** (`<siteUrl>/#store`), and each `Offer` refers to it instead
   of repeating the organisation — one seller entity across the whole site.
 - **The `Product` description** is the owner's text when it exists, otherwise the same string
@@ -214,6 +248,30 @@ Details that are decisions, not accidents:
 
 Verify with Google's Rich Results Test after any change here; the nodes are readable straight
 out of `curl <url> | grep ld+json`.
+
+## Photos and alt text
+
+The main way people reach the shop is a photo search (`SEO_AUDIT.md`, A.3), and Google knows
+about a photo only what sits next to it. So:
+
+- **`alt` names the product** (`productImageAlt` in `packages/widgets/src/utils/imageAlt.ts`):
+  "{brand} {name}", the brand left out when the name already starts with it, plus the shade
+  and/or volume when the photo's tags (`docs/domain.md`) meet in **exactly one** variant —
+  "Lulu Velvet Lipstick, 05 Rose", "Lulu Serum, 50 мл". An untagged photo, or one of two
+  shades, gets brand and name alone. Never the description. Used by the product gallery, the
+  catalogue card and `og:image:alt`, so all three say the same.
+- **The owner's own alt wins.** The gallery dialog has an alt field per photo; when it is
+  filled, it is used as is ("Текстура на руке" says more than any formula). The code never
+  put the description into `alt` — the fallback used to be the bare product name — so if a
+  live page shows description text there, it is an alt the owner typed, and clearing it
+  hands the photo to the formula.
+- **Size.** Uploads are re-encoded once to WebP and scaled down to **2000 px** on the long
+  side (`catalog/image_compression.py`), never up. The URL in the JSON-LD, `og:image` and the
+  sitemap is that stored file itself (`PUBLIC_FILES_BASE_URL/<key>`), not a `next/image`
+  resize, so a photo uploaded at 1200 px or more is served at 1200 px or more. A smaller
+  upload stays smaller: nothing in the code can enlarge it, and the fix is re-uploading a
+  bigger photo.
+- **`/files/*` is not disallowed** in `robots.txt`: photos are crawlable, which Lens needs.
 
 ## Russian spellings
 

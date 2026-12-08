@@ -10,6 +10,7 @@ import { Text } from '../../atoms/text'
 import { clampTag, productTags } from '../../utils/tags'
 import { formatShadeCount, hasPriceRange, variantVolumes } from '../../utils/variants'
 import { formatVolumes } from '../../utils/volume'
+import { productImageAlt } from '../../utils/imageAlt'
 import * as styles from './ProductCard.css'
 
 /**
@@ -75,7 +76,7 @@ export const ProductCard: FC<IProductCardProps & IBasicStyling> = ({
         ) : (
           <AppImage
             className={styles.image}
-            image={{ src: image.url, alt: image.alt ?? product.name }}
+            image={{ src: image.url, alt: productImageAlt(product, image) }}
             sizes={sizes}
             fill={true}
             priority={isPriority}

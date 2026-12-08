@@ -1,6 +1,7 @@
 import type { GetServerSideProps } from 'next'
 import { listProducts } from '@/services/endpoints/catalog'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
+import { buildSitemap, type ISitemapEntry } from '@/utils/sitemap'
 import { publicConfig } from '@/сonfig'
 
 /**
@@ -28,6 +29,10 @@ import { publicConfig } from '@/сonfig'
  * У главной и каталога его нет: их содержимое собирается из всего каталога
  * сразу, и честной даты правки у них попросту не существует. `<changefreq>` и
  * `<priority>` не пишутся вовсе — поисковик игнорирует их с 2023 года.
+ *
+ * У товара с фотографией — `<image:image>` с главным фото (`SEO_PLAN.md`, 8.4):
+ * основной путь к магазину — поиск по фото, и карта сообщает поисковику, какая
+ * картинка принадлежит какой странице. Сборка XML — `utils/sitemap.ts`.
  */
 
 /** Потолок публичной ручки (`page_size` ≤ 100) — больше за запрос не отдадут. */
@@ -44,12 +49,6 @@ const SERVICE_UNAVAILABLE = 503
 
 /** Час — столько же, сколько живёт ISR-кеш витрины; карту незачем собирать чаще. */
 const CACHE_CONTROL = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400'
-
-/** Адрес в карте: путь и, если он известен, момент последней правки. */
-interface ISitemapEntry {
-  path: string
-  lastModified?: string
-}
 
 /**
  * Статические публичные адреса. Приватное (корзина, заявки, вход) закрыто в `robots.txt`.
@@ -89,6 +88,8 @@ async function collectProductEntries(): Promise<ISitemapEntry[]> {
       ...chunk.items.map(product => ({
         path: `/catalog/${product.slug}`,
         lastModified: lastModified(product.updatedAt),
+        // Главное фото — то же, что у карточки каталога и в `og:image`.
+        image: (product.images.find(image => image.isPrimary) ?? product.images[0])?.url,
       }))
     )
 
@@ -121,42 +122,6 @@ async function collectPromotionEntries(): Promise<ISitemapEntry[]> {
   }
 }
 
-const XML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-}
-
-/** Слаги совпадают с `^[a-z0-9-]+$`, но адрес сайта приходит из переменной окружения. */
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, character => XML_ESCAPES[character] ?? character)
-}
-
-function buildSitemap(entries: readonly ISitemapEntry[]): string {
-  const siteUrl = publicConfig('siteUrl')
-  const urls = entries
-    .map(entry => {
-      const loc = `<loc>${escapeXml(`${siteUrl}${entry.path}`)}</loc>`
-      const lastmod =
-        entry.lastModified === undefined
-          ? ''
-          : `<lastmod>${escapeXml(entry.lastModified)}</lastmod>`
-
-      return `  <url>${loc}${lastmod}</url>`
-    })
-    .join('\n')
-
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls,
-    '</urlset>',
-    '',
-  ].join('\n')
-}
-
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   let productEntries: ISitemapEntry[]
 
@@ -176,7 +141,11 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   res.setHeader('Content-Type', 'application/xml; charset=utf-8')
   res.setHeader('Cache-Control', CACHE_CONTROL)
   res.end(
-    buildSitemap([...STATIC_ENTRIES, ...(await collectPromotionEntries()), ...productEntries])
+    buildSitemap(publicConfig('siteUrl'), [
+      ...STATIC_ENTRIES,
+      ...(await collectPromotionEntries()),
+      ...productEntries,
+    ])
   )
 
   return { props: {} }

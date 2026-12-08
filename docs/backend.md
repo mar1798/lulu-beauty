@@ -321,12 +321,15 @@ slug has been withdrawn, the answer is `product_gone`, as behind its current slu
 `slug_in_history` (409) is the admin form's refusal to create a product on — or rename
 another product to — a slug that is in that history. See "Product slug history" below.
 
-The six variant codes are all 409s the owner's product form can point at a row with: an
+The variant codes are all 409s the owner's product form can point at a row with: an
 empty list of variants, the same (volume, shade) twice, past `MAX_PRODUCT_VARIANTS`, a flat
 price/volume/stock sent to a product sold in several, a shade on some rows but not all
-(`variant_shade_missing`), and two prices for the shades of one volume
-(`variant_shade_prices_differ`). The alternative to the second one is a 500 out of the
-partial unique index at flush.
+(`variant_shade_missing`), two prices for the shades of one volume
+(`variant_shade_prices_differ`), one barcode on two rows (`variant_gtin_duplicate`) and a
+barcode another product's live variant already has (`gtin_taken`). The alternative to the
+second one is a 500 out of the partial unique index at flush. A barcode that is not one
+(wrong length, letters, a check digit that does not add up) is `422 gtin_invalid`, raised by
+the router rather than by pydantic, so the form gets a code instead of an English sentence.
 
 **Money** is integer `*_cents`. **Products are soft-deleted**, and so are their variants.
 See [domain.md](domain.md).
@@ -369,6 +372,36 @@ it. Both requests run it through `require_search_name` in `catalog/schemas.py`: 
 inner whitespace collapsed, blank → `None`, longer than `MAX_SEARCH_NAME_LENGTH` (60) → 422.
 The import shares `normalize_search_name` and reports the length as a row error; the catalogue
 export writes it as the `searchName` column right after `name`, so it survives the round trip.
+
+## Variant barcode
+
+`product_variants.gtin` (migration `c5d8e2a7f190`, expanding: one nullable `String(14)` and a
+plain partial index on `lpad(gtin, 14, '0')`) is the barcode off the package, per variant
+(`SEO_PLAN.md`, 8.4; what the site does with it is in [seo.md](seo.md#structured-data-json-ld)).
+`catalog/gtin.py` holds the rules, mirrored for the form in
+`packages/widgets/src/utils/gtin.ts`:
+
+- **Stored normalised**: digits only, spaces and dashes dropped, a spreadsheet's trailing
+  `.0` dropped; 8, 12, 13 or 14 digits (EAN-8, UPC-A, EAN-13, GTIN-14) with a valid GS1 check
+  digit. The length is kept, not padded, because the markup names the property by it.
+- **Compared padded** (`gtin_key`, GTIN-14 with leading zeros), so a UPC-A and the same number
+  written as a zero-led EAN-13 are one barcode.
+- **Unique across live variants**, withdrawn products included, enforced by the service
+  (`ProductService._require_unique_gtins`, on the rows as the reconcile leaves them) and by
+  the import (its own index of holders, kept current row by row) — **not** by a unique
+  index. The variants list is reconciled in place, and an index checked row by row would
+  refuse an ordinary swap of two barcodes halfway through the UPDATEs. A withdrawn product
+  keeps its barcodes so that restoring it can never meet a second owner of one; a withdrawn
+  _variant_ frees its barcode. An import row that revives a withdrawn variant whose barcode
+  was taken meanwhile revives it without the barcode and reports the row.
+- **On the wire** it is `gtin` on `ProductVariantResponse` (public too: the product page
+  writes it into the JSON-LD) and on `ProductVariantRequest`. A request row that omits the
+  key keeps the variant's barcode (`VariantSpec.gtin_given`), so a client that predates the
+  field cannot wipe it; `null` or blank clears it.
+- **Import/export**: the `gtin` column (aliases `штрихкод`, `штрих-код`, `штрихкод (ean)`,
+  `ean`, `ean13`, `barcode`), per variant row like stock; details in
+  [domain.md](domain.md#a-product-is-sold-in-variants-volumes-and-shades). The export writes
+  it last, as a text cell, so Excel keeps every digit.
 
 ## Brand directory
 
