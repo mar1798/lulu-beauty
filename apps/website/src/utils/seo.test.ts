@@ -195,7 +195,7 @@ describe('productDescription', () => {
     )
 
     expect(description).toBe(
-      `Dr.Plinus по выгодной цене - ${price}. Panthenol Pull-up Cream успокаивает кожу. Доставка по Бишкеку и Кыргызстану, заявка через Telegram.`
+      `Dr.Plinus по выгодной цене - ${price}. Panthenol Pull-up Cream успокаивает кожу. Доставка по Бишкеку, Кыргызстану и в Казахстан.`
     )
   })
 
@@ -209,7 +209,7 @@ describe('productDescription', () => {
     )
 
     expect(description).toBe(
-      `Выгодная цена - ${price}. Dr. Althea 345 Relief Cream успокаивает кожу. Доставка по Бишкеку и Кыргызстану, заявка через Telegram.`
+      `Выгодная цена - ${price}. Dr. Althea 345 Relief Cream успокаивает кожу. Доставка по Бишкеку, Кыргызстану и в Казахстан.`
     )
   })
 
@@ -230,13 +230,13 @@ describe('productDescription', () => {
     )
 
     expect(description).toBe(
-      `Lulu Тонер по выгодной цене - ${price}. Тонеры этой линейки мягкие. Доставка по Бишкеку и Кыргызстану, заявка через Telegram.`
+      `Lulu Тонер по выгодной цене - ${price}. Тонеры этой линейки мягкие. Доставка по Бишкеку, Кыргызстану и в Казахстан.`
     )
   })
 
   it('без описания владельца - марка, название и цена', () => {
     expect(productDescription(product({ name: 'Крем', brand: 'Lulu' }))).toBe(
-      `Lulu Крем по выгодной цене - ${price}. Доставка по Бишкеку и Кыргызстану, заявка через Telegram.`
+      `Lulu Крем по выгодной цене - ${price}. Доставка по Бишкеку, Кыргызстану и в Казахстан.`
     )
   })
 

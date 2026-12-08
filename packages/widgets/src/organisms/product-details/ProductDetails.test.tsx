@@ -152,4 +152,19 @@ describe('ProductDetails и несколько объёмов', () => {
     expect(screen.getByRole('button', { name: 'В корзину' })).toBeInTheDocument()
     expect(screen.getByText('Сейчас товара нет в сборе')).toBeInTheDocument()
   })
+
+  it('«коротко о покупке» стоит после кнопок, а не между ценой и ними', () => {
+    renderWidget(
+      <ProductDetails
+        {...feedProductDetails()}
+        action={<button type="button">В корзину</button>}
+        purchaseFacts={<section aria-label="Коротко о покупке">Доставка</section>}
+      />
+    )
+
+    const button = screen.getByRole('button', { name: 'В корзину' })
+    const facts = screen.getByRole('region', { name: 'Коротко о покупке' })
+
+    expect(button.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
 })

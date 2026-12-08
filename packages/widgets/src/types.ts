@@ -1745,6 +1745,11 @@ export interface IProductDetailsProps {
    * а не карточке.
    */
   note?: ReactNode
+  /**
+   * Блок «коротко о покупке» (доставка, оплата, как заказать) под строкой
+   * действий. Слот: факты магазина и адреса справок принадлежат сайту.
+   */
+  purchaseFacts?: ReactNode
 }
 
 export interface ICatalogTemplateProps {
@@ -2241,6 +2246,21 @@ export interface IInfoSection {
 export interface IInfoFact {
   label: string
   value: string
+}
+
+/**
+ * Строка блока «Коротко о покупке» на карточке товара: тема, короткий факт и
+ * ссылка на справку, где он расписан подробно.
+ */
+export interface IPurchaseFact extends IInfoFact {
+  /** Подпись-ссылка ведёт сюда: `/delivery`, `/delivery#payment`, `/about#cycle`. */
+  link: ILink
+}
+
+export interface IPurchaseFactsProps {
+  /** Заголовок блока. По умолчанию - «Коротко о покупке». */
+  title?: string
+  facts: readonly IPurchaseFact[]
 }
 
 export interface IInfoTemplateProps {

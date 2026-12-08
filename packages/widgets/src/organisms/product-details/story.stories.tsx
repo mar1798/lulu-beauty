@@ -3,9 +3,10 @@ import type { StoryFn, Meta } from '@storybook/react'
 import { ProductDetails, ProductDetailsSkeleton } from '.'
 import { Button } from '../../atoms/button'
 import { IconButton } from '../../atoms/icon-button'
+import { PurchaseFacts } from '../../molecules/purchase-facts'
 import { QuantityStepper } from '../../molecules/quantity-stepper'
 import { IconCart, IconHeart } from '../../svg/icons'
-import { feedProductDetails, feedProductWithVariants } from '../../stories/feed'
+import { feedProductDetails, feedProductWithVariants, feedPurchaseFacts } from '../../stories/feed'
 import { StoryWrapper } from '../../stories/wrapper'
 
 export default {
@@ -108,6 +109,7 @@ export const Actions: StoryFn = () => {
         secondaryAction={
           <IconButton icon={<IconHeart />} label="Добавить в избранное" variant="solid" size="lg" />
         }
+        purchaseFacts={<PurchaseFacts {...feedPurchaseFacts()} />}
       />
     </StoryWrapper>
   )
@@ -116,6 +118,13 @@ export const Actions: StoryFn = () => {
 Actions.parameters = {
   layout: 'padded',
 }
+
+/**
+ * Телефон 360px: как далеко «Коротко о покупке» стоит от кнопки «в корзину».
+ * Блок под кнопками - и строку действий не отодвигает.
+ */
+export const ActionsMobile = Actions.bind({})
+ActionsMobile.parameters = { layout: 'fullscreen', viewport: { defaultViewport: 'mobile1' } }
 
 /**
  * Та же строка, но страницу открыли с товаром, который уже лежит в корзине, —

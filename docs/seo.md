@@ -125,7 +125,10 @@ characters the price is visible, up to about 30 "купить в Бишкеке"
 says so, and the schema caps it at 60.
 
 Descriptions are `{brand} {name} по выгодной цене - {price}.`, then the first sentence of the
-product's `description` if the owner wrote one, then the delivery line — value first, because
+product's `description` if the owner wrote one, then the delivery line («Доставка по Бишкеку,
+Кыргызстану и в Казахстан.», Kazakhstan named since 8.5 — a fifth of the impressions come from
+there; the older «заявка через Telegram» was dropped, since the request is made on the site and
+only the confirmation and the bill come through Telegram) — value first, because
 the tail is what gets cut. The delivery line is appended only when it fits whole: half of it
 reads worse than none of it. When the owner's description **already starts with the
 product's name** — the full one, the one without the brand, or the search name, compared
@@ -166,6 +169,27 @@ every description to 140–160. The footer links all three on every page (column
 (`components/DeliveryNote.tsx`) link «Доставка - по Бишкеку, регионам и в Казахстан» to
 `/delivery`.
 
+The short facts in the pages' summaries live once in `src/utils/shopFacts.ts` (pure, tested in
+`shopFacts.test.ts`), and the same fragments build the **«Коротко о покупке» block on every
+product page** (`SEO_PLAN.md`, 8.5): four lines, identical for all products, each label a link
+to the section that explains it —
+
+| Line         | Says                                                                                        | Links to            |
+| ------------ | ------------------------------------------------------------------------------------------- | ------------------- |
+| Доставка     | Bishkek, regions of Kyrgyzstan and Kazakhstan, up to 5 working days, cost agreed separately | `/delivery`         |
+| Оплата       | after the request is confirmed, by card transfer (О!Деньги, Бакай Банк, MBank, Simbank)     | `/delivery#payment` |
+| Как заказать | a request on the site while the round is open; confirmation and bill in Telegram            | `/about#cycle`      |
+| Проверка     | the barcode on the package lets you check the producer and the country                      | `/about#barcode`    |
+
+There is deliberately **no origin line**. «Напрямую из Кореи» is true only of Korean brands,
+and the catalogue does not know a brand's country, so on a Bioderma page such a line would
+read as a claim about Bioderma; the barcode line is true for every product and sits one screen
+above «Откуда товар» on `/about`. The block is the `PurchaseFacts` molecule in the
+`ProductDetails` slot `purchaseFacts`, rendered with the page (ISR), so it is in the HTML. It
+sits **under the buy buttons**, not straight under the price: the variant selector and the
+product description already stand between the price and the buttons, and four more lines there
+would push «В корзину» below the first screen on a phone.
+
 **Every claim on these pages comes from the owner's facts table** in `SEO_PLAN.md`, section 6
 («Факты владельца (08.12.2026)»), or from how the shop actually works (`domain.md`: the
 buying round, the bill and the receipt in the bot). So: delivery to Bishkek, the regions of
@@ -179,8 +203,8 @@ country) and promises nothing about spotting fakes. There is no biography, found
 team or warehouse. `/contacts` lists the Instagram and the bot — no phone, no address, and
 therefore no `LocalBusiness`/`PostalAddress` markup. The bot's name comes from
 `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (`telegramBotUrl` in `utils/contacts.ts`), as everywhere
-else. When the facts change, the table in the plan, these pages and `DeliveryNote` change
-together.
+else. When the facts change, the table in the plan, `utils/shopFacts.ts`, the pages' prose, the
+meta descriptions in `utils/infoPages.ts` and `DeliveryNote` change together.
 
 ### Promotion pages
 
@@ -217,9 +241,8 @@ What each page carries:
 
 The rule the whole file is written around: **markup states only what the same page shows a
 visitor.** So there is no `aggregateRating` or `review` (the shop has no real reviews), no
-delivery terms inside `Offer` yet (the site states them on `/delivery` now, but not on the
-product page itself, and markup must match the page it sits on — that is `SEO_PLAN.md` 8.5
-and 8.6), and no
+delivery terms inside `Offer` yet (the product page now shows them in «Коротко о покупке»,
+8.5, which is the precondition; the `Offer` markup itself is `SEO_PLAN.md` 8.6), and no
 `BreadcrumbList` on the catalogue, which draws no breadcrumb trail. The product page builds
 one array and feeds it to both the visible `Breadcrumbs` and the markup, because two copies
 drift apart at the first edit; the FAQ nodes take the page's own array for the same reason,
@@ -387,8 +410,8 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 ## Not done yet
 
 Tracked in `SEO_PLAN.md`: category and brand routes (and the `BreadcrumbList`/`ItemList` that
-come with them), per-product content, the purchase facts on the product page and in its
-`Offer` (8.5, 8.6 — the trust pages themselves are shipped, see "Trust pages" above),
+come with them), per-product content, the purchase facts in the product's `Offer` (8.6 — the
+trust pages and the block on the product page are shipped, see "Trust pages" above),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to
 (phases 8 and 9 of the plan), is in part A of `SEO_AUDIT.md`.

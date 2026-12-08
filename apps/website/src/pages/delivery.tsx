@@ -4,6 +4,13 @@ import { AppLink, Text } from 'widgets/atoms'
 import { InfoPage } from '@/components/InfoPage'
 import { DELIVERY_PAGE } from '@/utils/infoPages'
 import { INSTAGRAM_URL } from '@/utils/contacts'
+import {
+  asSentence,
+  DELIVERY_AREA,
+  DELIVERY_COST,
+  DELIVERY_TIME,
+  PAYMENT_METHODS,
+} from '@/utils/shopFacts'
 
 /**
  * «Доставка и оплата».
@@ -13,7 +20,9 @@ import { INSTAGRAM_URL } from '@/utils/contacts'
  * (`docs/domain.md`, «Payment»: счёт с реквизитами присылает бот, чек
  * отправляется ему же). Чего в таблице нет, того здесь не пишем: ни цены
  * доставки, ни адреса самовывоза, ни телефона. Поменялись условия — правится
- * таблица в плане и эта страница вместе, а заодно подвал и примечание главной.
+ * таблица в плане и `utils/shopFacts.ts` (сводка ниже и блок «Коротко о
+ * покупке» на карточке товара читают его), а заодно текст разделов этой
+ * страницы, подвал и примечание главной.
  *
  * Сводка сверху отвечает на вопрос, с которым приходят из поиска («доставляете
  * ли в Казахстан?»), не заставляя читать разделы. Страница статическая (SSG):
@@ -21,11 +30,11 @@ import { INSTAGRAM_URL } from '@/utils/contacts'
  */
 
 const FACTS: IInfoFact[] = [
-  { label: 'Куда', value: 'Бишкек, регионы Кыргызстана и Казахстан' },
-  { label: 'Срок', value: 'до 5 рабочих дней от закрытия сбора до получения' },
-  { label: 'Стоимость доставки', value: 'обговаривается отдельно и зависит от адреса' },
+  { label: 'Куда', value: DELIVERY_AREA },
+  { label: 'Срок', value: `${DELIVERY_TIME} до получения` },
+  { label: 'Стоимость доставки', value: `${DELIVERY_COST} и зависит от адреса` },
   { label: 'Самовывоз', value: 'по договорённости' },
-  { label: 'Оплата', value: 'переводом на карту: О!Деньги, Бакай Банк, MBank, Simbank' },
+  { label: 'Оплата', value: PAYMENT_METHODS },
   { label: 'Возврат', value: 'только при браке - сообщите в течение 3 дней после получения' },
 ]
 
@@ -51,7 +60,7 @@ const SECTIONS: IInfoSection[] = [
     id: 'timing',
     title: 'Сроки',
     body: [
-      'До 5 рабочих дней от закрытия сбора до получения.',
+      asSentence(`${DELIVERY_TIME} до получения`),
       <Text key="cycle" tone="secondary">
         Срок считается от закрытия сбора, а не от дня заявки: товар закупается по всем заявкам сбора
         разом, общим заказом. Как это устроено - на странице{' '}

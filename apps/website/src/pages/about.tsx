@@ -3,6 +3,13 @@ import type { IInfoFact, IInfoSection } from 'widgets/types'
 import { AppLink, Text } from 'widgets/atoms'
 import { InfoPage } from '@/components/InfoPage'
 import { ABOUT_PAGE } from '@/utils/infoPages'
+import {
+  asSentence,
+  BARCODE_CHECK,
+  CONFIRMATION,
+  DELIVERY_AREA,
+  HOW_TO_ORDER,
+} from '@/utils/shopFacts'
 
 /**
  * «О магазине».
@@ -23,11 +30,11 @@ import { ABOUT_PAGE } from '@/utils/infoPages'
  */
 
 const FACTS: IInfoFact[] = [
-  { label: 'Как заказать', value: 'заявка на сайте, пока открыт сбор' },
-  { label: 'Подтверждение и счёт', value: 'в Telegram, от бота магазина' },
+  { label: 'Как заказать', value: HOW_TO_ORDER },
+  { label: 'Подтверждение и счёт', value: CONFIRMATION },
   { label: 'Цены', value: 'выгодные; в счёте - на момент подтверждения заявки' },
   { label: 'Корейские бренды', value: 'напрямую из Кореи' },
-  { label: 'Доставка', value: 'Бишкек, регионы Кыргызстана и Казахстан' },
+  { label: 'Доставка', value: DELIVERY_AREA },
 ]
 
 const SECTIONS: IInfoSection[] = [
@@ -62,7 +69,7 @@ const SECTIONS: IInfoSection[] = [
     id: 'barcode',
     title: 'Как проверить производителя',
     body: [
-      'По штрихкоду на упаковке можно проверить производителя и страну.',
+      asSentence(BARCODE_CHECK),
       <Text key="returns" tone="secondary">
         Если товар пришёл с браком, его можно вернуть - условия на странице{' '}
         <AppLink href="/delivery#returns">«Доставка и оплата»</AppLink>.

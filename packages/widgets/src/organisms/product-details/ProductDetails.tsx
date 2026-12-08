@@ -51,6 +51,7 @@ const COMPACT_ACTION_WIDTH = 52
  * оба обещали бы не то, что покупатель сейчас положит в корзину. Строка с
  * ценой и меткой наличия — единственное место, где они названы: на самих
  * кнопках объёма их нет, и меняются они в ответ на выбор.
+ * Под кнопками - слот `purchaseFacts` для блока «коротко о покупке».
  * Описание выводится с `white-space: pre-line`: в импорте из xlsx переносы
  * строк осмысленные, и схлопывать их нельзя.
  */
@@ -64,6 +65,7 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   action,
   secondaryAction,
   note,
+  purchaseFacts,
   className,
 }) => {
   const isReduced = useReducedMotion() ?? false
@@ -416,6 +418,15 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
           говорит, что нельзя, и ничего — почему.
         */}
         {note !== undefined && <div className={styles.note}>{note}</div>}
+
+        {/*
+          «Коротко о покупке» - под кнопками, а не сразу под ценой. Между ценой
+          и кнопками уже стоят выбор объёма и описание товара, и ещё четыре
+          строки там отодвинули бы «в корзину» за первый экран телефона. Здесь
+          блок отвечает на вопрос «а как это купить» тому, кто дочитал до
+          кнопки, и никого от неё не отгораживает.
+        */}
+        {purchaseFacts !== undefined && <div className={styles.purchaseFacts}>{purchaseFacts}</div>}
       </div>
     </div>
   )

@@ -259,6 +259,11 @@ export const note = style({
   marginTop: `calc(-1 * ${vars.space.sm})`,
 })
 
+/** Блок «коротко о покупке» отделён от строки действий чуть шире шага колонки. */
+export const purchaseFacts = style({
+  marginTop: vars.space.xs,
+})
+
 /**
  * Каркас на время загрузки повторяет пропорции `ProductGallery` (кадр `4 / 5`,
  * миниатюры по 72px) — иначе при подстановке товара страница подпрыгнула бы.

@@ -3,7 +3,7 @@ import { useRouter } from 'next/router'
 import type { GetStaticPaths, GetStaticProps } from 'next'
 import type { IProduct } from 'widgets/types'
 import { Text } from 'widgets/atoms'
-import { Breadcrumbs } from 'widgets/molecules'
+import { Breadcrumbs, PurchaseFacts } from 'widgets/molecules'
 import { productImageAlt } from 'widgets/utils'
 import { ProductDetails } from 'widgets/organisms'
 import { ProductTemplate } from 'widgets/templates'
@@ -21,6 +21,7 @@ import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
 import { productDescription, productTitle } from '@/utils/seo'
+import { PURCHASE_FACTS } from '@/utils/shopFacts'
 
 /**
  * Страница товара.
@@ -391,6 +392,13 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
               </Text>
             )
           }
+          /*
+            «Коротко о покупке» (`SEO_PLAN.md`, 8.5): доставка, оплата, как
+            заказать - одинаково для всех товаров, из `utils/shopFacts.ts`.
+            Рендерится вместе со страницей (ISR), то есть лежит в HTML: его
+            читают и поисковик, и тот, кто пришёл из поиска по фото.
+          */
+          purchaseFacts={<PurchaseFacts facts={PURCHASE_FACTS} />}
         />
       </ProductTemplate>
     </SiteLayout>

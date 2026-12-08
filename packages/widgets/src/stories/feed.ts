@@ -44,6 +44,7 @@ import {
   IAppearProps,
   IAuthTemplateProps,
   IInfoTemplateProps,
+  IPurchaseFactsProps,
   ILegalTemplateProps,
   IAuthUser,
   ICart,
@@ -911,6 +912,38 @@ export const feedLegalTemplate = (): ILegalTemplateProps => ({
     {
       title: 'Как удалить аккаунт',
       body: ['Кнопка «Удалить аккаунт» в профиле стирает эти данные без обращения к нам.'],
+    },
+  ],
+})
+
+/**
+ * «Коротко о покупке» - те же факты, что сайт берёт из `utils/shopFacts.ts`
+ * (таблица фактов владельца в `SEO_PLAN.md`).
+ */
+export const feedPurchaseFacts = (): IPurchaseFactsProps => ({
+  facts: [
+    {
+      label: 'Доставка',
+      value:
+        'Бишкек, регионы Кыргызстана и Казахстан - до 5 рабочих дней от закрытия сбора, стоимость обговаривается отдельно',
+      link: { href: '/delivery' },
+    },
+    {
+      label: 'Оплата',
+      value:
+        'после подтверждения заявки - переводом на карту: О!Деньги, Бакай Банк, MBank, Simbank',
+      link: { href: '/delivery#payment' },
+    },
+    {
+      label: 'Как заказать',
+      value:
+        'заявка на сайте, пока открыт сбор; подтверждение и счёт - в Telegram, от бота магазина',
+      link: { href: '/about#cycle' },
+    },
+    {
+      label: 'Проверка',
+      value: 'по штрихкоду на упаковке можно проверить производителя и страну',
+      link: { href: '/about#barcode' },
     },
   ],
 })
