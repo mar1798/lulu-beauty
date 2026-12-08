@@ -51,7 +51,8 @@ const COMPACT_ACTION_WIDTH = 52
  * оба обещали бы не то, что покупатель сейчас положит в корзину. Строка с
  * ценой и меткой наличия — единственное место, где они названы: на самих
  * кнопках объёма их нет, и меняются они в ответ на выбор.
- * Под кнопками - слот `purchaseFacts` для блока «коротко о покупке».
+ * Под кнопками - слот `purchaseFacts` для блока «коротко о покупке», над
+ * описанием - строка `summary` с предложением-фактом о товаре.
  * Описание выводится с `white-space: pre-line`: в импорте из xlsx переносы
  * строк осмысленные, и схлопывать их нельзя.
  */
@@ -66,6 +67,7 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   secondaryAction,
   note,
   purchaseFacts,
+  summary,
   className,
 }) => {
   const isReduced = useReducedMotion() ?? false
@@ -337,6 +339,19 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
             onSelect={onSelectVariant}
             shadeLabel={product.shadeLabel}
           />
+        )}
+
+        {/*
+          Предложение-факт (`summary`) - первой строкой описания. Цена и
+          название стоят прямо над ним, поэтому оно мельче и вторичным цветом:
+          глазу это повтор, а поисковику и ИИ-ответу - одна фраза, которую
+          можно процитировать целиком. Скрывать его нельзя: текст, который не
+          видит посетитель, поисковик считает уловкой.
+        */}
+        {summary !== undefined && summary !== '' && (
+          <Text tone="secondary" size="sm">
+            {summary}
+          </Text>
         )}
 
         {/*

@@ -197,6 +197,55 @@ does not show. `RETURN_DAYS` is the one number both the text and the markup read
 `RETURN_POLICY` is the one wording the card and the `/delivery` summary share: the customer
 **reports** the defect within the window («сообщите о нём в течение 3 дней»), as the owner put it.
 
+**A quotable sentence on every product page** (`SEO_PLAN.md`, 9.3). Search snippets and AI
+answers lift one or two sentences from a page, so the top of the description area carries one
+that stands on its own: «{brand} {name} ({Russian spellings}) - {category}, {volume}. Цена в
+Sululu - {price}, доставка по Бишкеку, регионам Кыргызстана и в Казахстан.»
+`productSummary` in `src/utils/productSummary.ts` (pure, tested in `productSummary.test.ts`)
+builds it from fields only, and every part without data is left out rather than filled in:
+
+- brand and name are `productFullName`, as in the markup; the parenthesis is the same
+  `productAltNames` list the line under the H1 shows, and absent when there are none;
+- "what it is" is the product's **subcategory name** as the owner wrote it («Тонер», «Крем»;
+  lower-cased unless it is an abbreviation like «SPF» or «BB крем»). The catalogue has no
+  product-type field, so nothing is guessed from the name. Only a category with a parent section
+  counts: sections and top-level categories («Уход за лицом», «Гаджеты», «Наборы косметики»,
+  «Anti-age») name a shelf, not the product, and «X - гаджеты» says nothing. A product outside a
+  subcategory, or a subcategory the name already contains («…лосьон для тела» in «Лосьон»), gets
+  no such part;
+- the volume appears only when the product has a single one;
+- the price is the product's `priceCents` — the cheapest variant — with «от» when the variants
+  cost different amounts: the rule of `productTitle`, and the lowest of the `ProductGroup`
+  variant prices in the markup. It does not follow the variant selector: the sentence is in the
+  server HTML, and the chosen variant exists only after hydration;
+- a product out of every round (`inStock` false) gets «(сейчас товара нет в сборе)», the
+  wording of the note under its buttons, so the quote does not read as "on sale now". Whether
+  a round is open is not in the sentence: it changes without regenerating the page, and the
+  catalogue price does not depend on it;
+- the delivery tail is `DELIVERY_ROUTE` from `shopFacts.ts` — no delivery price (there is none)
+  and no time (it counts from the round's close and does not fit the sentence).
+
+With neither category nor volume the two halves join with a colon into one sentence. It is
+passed to `ProductDetails` as the `summary` string, rendered as small secondary text above the
+owner's description: the H1, the Russian spellings and the price sit right above it, so to the
+eye it is a recap, but it stays visible text — hidden text is what search engines penalise.
+
+**The home FAQ** (`src/utils/homeFaq.ts`, `HOME_FAQ`) answers the questions Search Console
+shows people asking — «Это оригинал?», «Сколько стоит доставка?», «Доставляете ли в
+Казахстан?», «Как оплатить?» — only from the owner's facts and with the `shopFacts.ts`
+fragments: Korean brands come straight from Korea plus the barcode line (nothing about other
+brands, no promise to spot fakes); delivery cost agreed separately and depending on the
+address, up to 5 working days from the round's close; Kazakhstan through intermediary
+couriers; card transfer to the four banks after confirmation, the bill and the receipt in the
+bot. Each links to `/delivery` (or `#payment`) or `/about#origin`. «Как оплатить?» replaced the
+older «Почему нельзя оплатить на сайте?», so payment is answered once. Only the two delivery
+questions mention delivery: «Из чего складывается цена?» names the item's cost and
+**logistics** (bringing the goods in), not «доставка», which would read as the customer's
+delivery being both in the price and agreed separately; a test keeps «доставк» out of every
+other answer. `homeFaq.test.ts` also checks that the `FAQPage` answers equal the visible text with the link label in place of
+`{link}`. The accordion unmounts a collapsed answer, so the answers reach the server HTML only
+through the `FAQPage` markup; the questions are in the HTML, the answers appear on click.
+
 **Every claim on these pages comes from the owner's facts table** in `SEO_PLAN.md`, section 6
 («Факты владельца (08.12.2026)»), or from how the shop actually works (`domain.md`: the
 buying round, the bill and the receipt in the bot). So: delivery to Bishkek, the regions of
@@ -211,7 +260,8 @@ team or warehouse. `/contacts` lists the Instagram and the bot — no phone, no 
 therefore no `LocalBusiness`/`PostalAddress` markup. The bot's name comes from
 `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (`telegramBotUrl` in `utils/contacts.ts`), as everywhere
 else. When the facts change, the table in the plan, `utils/shopFacts.ts`, the pages' prose, the
-meta descriptions in `utils/infoPages.ts` and `DeliveryNote` change together.
+meta descriptions in `utils/infoPages.ts`, `DeliveryNote` and the home FAQ answers in
+`utils/homeFaq.ts` change together.
 
 ### Promotion pages
 
@@ -240,7 +290,7 @@ What each page carries:
 | Page                               | Nodes                                                                                           |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------- |
 | every page (`_app`)                | `OnlineStore`: `logo`/`image`, `sameAs` to the Instagram and the bot, `hasMerchantReturnPolicy` |
-| `/`                                | `FAQPage`, built from the same `FAQ_ITEMS` array that renders the section                       |
+| `/`                                | `FAQPage`, built from the same `HOME_FAQ` array that renders the section                        |
 | `/catalog`                         | `ItemList` of the products currently on screen                                                  |
 | `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                         |
 | `/promotions/[slug]`               | `BreadcrumbList`                                                                                |

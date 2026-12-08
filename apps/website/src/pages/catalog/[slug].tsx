@@ -20,6 +20,7 @@ import { getProduct, listProducts, movedProductSlug } from '@/services/endpoints
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
+import { productSummary } from '@/utils/productSummary'
 import { productDescription, productTitle } from '@/utils/seo'
 import { PURCHASE_FACTS } from '@/utils/shopFacts'
 
@@ -75,6 +76,11 @@ interface IProductPageProps {
   product: IProduct
   /** У товара приходит только `categoryId` — имя резолвится здесь, на сервере. */
   categoryName: string | null
+  /**
+   * Раздел этой категории; `null` — категория верхнего уровня или её нет.
+   * Предложению-факту (`productSummary`) «что это» дают только подкатегории.
+   */
+  categoryParentId: string | null
   /**
    * Та же категория с разделом впереди — «Уход за лицом > Умывашки», в JSON-LD.
    * Для категории верхнего уровня совпадает с `categoryName`.
@@ -143,6 +149,7 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       props: {
         product,
         categoryName: category?.name ?? null,
+        categoryParentId: category?.parentId ?? null,
         categoryPath:
           category === undefined
             ? null
@@ -221,7 +228,12 @@ function previewImage(product: IProduct): { url: string; alt: string } | undefin
   Пропсы всегда полные: `fallback: 'blocking'` не отдаёт кадр без данных —
   страница либо отрендерена с товаром, либо это уже 404.
 */
-const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categoryPath }) => {
+const ProductPage: React.FC<IProductPageProps> = ({
+  product,
+  categoryName,
+  categoryParentId,
+  categoryPath,
+}) => {
   const path = `/catalog/${product.slug}`
   const { cart } = useCart()
 
@@ -329,6 +341,17 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
         <ProductDetails
           product={product}
           categoryName={categoryName}
+          /*
+            Предложение-факт вверху описания (`SEO_PLAN.md`, 9.3): что за
+            товар, цена, куда доставят - одной фразой, которую можно
+            процитировать. Собрано из полей товара, а не из выбранного
+            варианта: оно в HTML с сервера и обязано совпадать с разметкой,
+            а выбор варианта появляется только после гидратации.
+          */
+          summary={productSummary(
+            product,
+            categoryName === null ? null : { name: categoryName, parentId: categoryParentId }
+          )}
           selectedVariantId={selectedVariantId}
           onSelectVariant={selectVariant}
           /*

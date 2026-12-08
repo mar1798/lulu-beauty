@@ -44,6 +44,28 @@ describe('ProductDetails', () => {
     )
   })
 
+  it('предложение-факт видно текстом и стоит перед описанием', () => {
+    const props = feedProductDetails()
+    const summary = 'Марка Товар - тонер, 150 мл. Цена в Sululu - 2 240 сом.'
+
+    renderWidget(<ProductDetails {...props} summary={summary} />)
+
+    const line = screen.getByText(summary)
+    expect(line).toBeVisible()
+    const description = screen.getByText(props.product.description ?? '')
+    expect(
+      line.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it('без предложения-факта строки нет', () => {
+    const props = feedProductDetails()
+
+    renderWidget(<ProductDetails {...props} summary={undefined} />)
+
+    expect(screen.queryByText(/Цена в Sululu/u)).toBeNull()
+  })
+
   it('каркас помечен как загружающийся', () => {
     const { container } = renderWidget(<ProductDetailsSkeleton />)
 

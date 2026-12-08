@@ -867,10 +867,16 @@ export const feedProductGrid = (): IProductGridProps => {
   }
 }
 
-export const feedProductDetails = (): IProductDetailsProps => ({
-  product: feedProduct(),
-  categoryName: 'Уход за кожей',
-})
+export const feedProductDetails = (): IProductDetailsProps => {
+  const product = feedProduct()
+
+  /* Предложение-факт собирает сайт (`utils/productSummary.ts`); здесь - его форма. */
+  return {
+    product,
+    categoryName: 'Уход за кожей',
+    summary: `${product.brand ?? ''} ${product.name} - уход за кожей, ${product.volumeMl ?? ''} мл. Цена в Sululu - ${product.priceCents / 100} сом, доставка по Бишкеку, регионам Кыргызстана и в Казахстан.`,
+  }
+}
 
 export const feedVariantSelector = (): IVariantSelectorProps => {
   const { variants } = feedProductWithVariants()

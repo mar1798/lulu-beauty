@@ -42,7 +42,10 @@ and the bot in «Контакты». Their facts and where they come from: [seo.
 The short facts in their summaries (where we deliver, how long, how to pay, how to order, the
 barcode line) live once in `utils/shopFacts.ts`, which also builds `PURCHASE_FACTS` — the
 «Коротко о покупке» block on `catalog/[slug]` (the `PurchaseFacts` molecule, passed into
-`ProductDetails`'s `purchaseFacts` slot under the buy buttons). That file is not the only
+`ProductDetails`'s `purchaseFacts` slot under the buy buttons). Its fragments also build the
+product page's one-sentence summary (`utils/productSummary.ts`, `ProductDetails`'s `summary`
+prop) and the delivery, Kazakhstan, payment and originality answers of the home FAQ
+(`utils/homeFaq.ts`, `HOME_FAQ`). That file is not the only
 place the facts are spelled out: the `/delivery` and `/about` section prose, the meta
 descriptions in `utils/infoPages.ts` and `components/DeliveryNote.tsx` repeat them, so a changed
 fact is edited in all of them together (the list is in [seo.md](seo.md#trust-pages)).
