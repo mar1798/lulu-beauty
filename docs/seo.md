@@ -210,5 +210,6 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 
 Tracked in `SEO_PLAN.md`: category and brand routes (and the `BreadcrumbList`/`ItemList` that
 come with them), per-product content, the trust pages (`/about`, `/delivery`, `/contacts`),
-and the two items above that need data the shop does not keep. Google Search Console is the
-owner's task and blocks observing any of it.
+and the two items above that need data the shop does not keep. Google Search Console is
+connected (domain property `sululu.store`); what its data says, and the work it led to
+(phases 8 and 9 of the plan), is in part A of `SEO_AUDIT.md`.
