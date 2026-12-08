@@ -6,10 +6,37 @@
 # проверкой роли, но ссылка на него стоит в шапке у владельца и в выдачу
 # попадать не должна.
 #
+# ИИ-краулеры названы поимённо и пущены — решение записано явно, чтобы
+# случайная правка не закрыла дверь (SEO_PLAN.md, 9.1):
+# - поисковые и «отвечающие» боты (OAI-SearchBot, ChatGPT-User, PerplexityBot,
+#   Perplexity-User, Claude-SearchBot, Claude-User, Bingbot, YandexBot) приводят
+#   переходы и цитаты;
+# - обучающие (GPTBot, ClaudeBot, Google-Extended, CCBot) тоже пускаем —
+#   решение владельца 08.12.2026: магазину выгодно, чтобы модели «знали»
+#   Sululu, а секретов на публичных страницах нет.
+#
+# Все они стоят в ОДНОЙ группе с `*`. Бот, нашедший группу со своим именем,
+# группу `*` игнорирует (RFC 9309, 2.2.1), поэтому отдельная группа на бота
+# требовала бы копии всего списка `Disallow` — и копии разъехались бы. Несколько
+# строк `User-agent` подряд — одна группа, правила у всех общие. Новый закрытый
+# путь добавляется один раз, ниже. Проверка — `src/utils/robotsTxt.test.ts`.
+#
 # `Sitemap:` — абсолютным адресом прода, а не текущего хоста: robots.txt
 # статический, подставить сюда переменную окружения неоткуда. Саму карту
 # собирает `pages/sitemap.xml.ts` из живого каталога.
 
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: Bingbot
+User-agent: YandexBot
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: Google-Extended
+User-agent: CCBot
 User-agent: *
 Disallow: /admin
 Disallow: /api/

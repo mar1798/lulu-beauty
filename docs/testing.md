@@ -92,6 +92,11 @@ requests to pin down what happens when several ticks are in flight at once. Mock
 cd apps/website && npx vitest run src/hooks/useChecklistMarks.test.ts
 ```
 
+One test checks a static file instead: `src/utils/robotsTxt.test.ts` parses
+`public/robots.txt` by the RFC 9309 grouping rules and asserts that every named AI crawler
+gets exactly the `*` group's `Disallow` list (see [seo.md](seo.md#robotstxt)). It reads the
+file from disk, so it opts out of `jsdom` with a `// @vitest-environment node` first line.
+
 ## What CI actually runs
 
 - `node.js.yml`: `npm ci` → `npm run check` → `npm test`. Types and lint are not the tests:

@@ -13,6 +13,22 @@ pages and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checko
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed.
 
+AI crawlers are named explicitly and allowed (SEO_PLAN.md, 9.1), so the decision is written
+down and a careless edit cannot quietly close the door. Search and answer bots
+(`OAI-SearchBot`, `ChatGPT-User`, `PerplexityBot`, `Perplexity-User`, `Claude-SearchBot`,
+`Claude-User`, `Bingbot`, `YandexBot`) bring visits and citations; training bots (`GPTBot`,
+`ClaudeBot`, `Google-Extended`, `CCBot`) are allowed too — the owner's decision of 08.12.2026:
+the shop wants models to know Sululu, and nothing on the public pages is secret.
+
+They all sit in **one group with `*`**: consecutive `User-agent:` lines form a single group
+sharing one rule list. That is load-bearing. A crawler that finds a group naming it ignores
+the `*` group entirely (RFC 9309, 2.2.1), so a separate `User-agent: GPTBot` group would need
+its own copy of every `Disallow`, and the copies would drift. A new private path is added
+once, under that shared group. `src/utils/robotsTxt.test.ts` parses the file by the RFC rules
+and fails if any named bot's rules differ from `*`'s, or if a public page is blocked for it.
+To ever block one bot, give it its own group **with the full `Disallow` list repeated** plus
+its extra rule, and update that test.
+
 `/privacy` is deliberately **not** disallowed. The bot links it in its first message and
 people look for it by name; a policy hidden from search is a policy that cannot do the one
 job it has.
