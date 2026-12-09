@@ -36,6 +36,11 @@ export const publicConfig = makeConfig({
    * и откажет — а сломанная кнопка рядом с рабочей хуже, чем её отсутствие.
    */
   telegramLoginWidget: process.env.NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET === 'true',
+  /**
+   * Идентификатор потока Google Analytics 4 (`G-...`). Пусто - аналитика выключена
+   * целиком: ни скрипта, ни раздела о ней в политике (`utils/analytics.ts`).
+   */
+  gaMeasurementId: process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? '',
 } as const)
 
 /**

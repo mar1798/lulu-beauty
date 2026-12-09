@@ -11,6 +11,9 @@ import { defineConfig } from 'vite'
  * Кроме хуков проверяются статические файлы из `public/` (`robots.txt`,
  * `utils/robotsTxt.test.ts`): такой тест читает файл с диска и сам переключается
  * на окружение `node` первой строкой `// @vitest-environment node`.
+ *
+ * Единственный компонент с тестом - `components/Analytics.tsx`, и проверяется в нём не
+ * вёрстка (её нет), а что уходит в `window.dataLayer` при переходах.
  */
 export default defineConfig({
   resolve: {

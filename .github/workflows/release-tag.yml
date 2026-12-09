@@ -382,7 +382,8 @@ jobs:
       # `false` is the safe end of that flag — the Login Widget only authorizes
       # on the domain given to BotFather, so a missing button beats one that
       # renders and refuses. Required here, it would block a release over a
-      # variable whose absence is a correct answer.
+      # variable whose absence is a correct answer. The same goes for
+      # NEXT_PUBLIC_GA_MEASUREMENT_ID: unset means no analytics at all.
       - name: The build-time variables are set
         run: |
           set -Eeuo pipefail
@@ -417,6 +418,7 @@ jobs:
             NEXT_PUBLIC_SITE_URL=https://${{ vars.SITE_DOMAIN }}
             NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=${{ vars.TELEGRAM_BOT_USERNAME }}
             NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET=${{ vars.NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET || 'false' }}
+            NEXT_PUBLIC_GA_MEASUREMENT_ID=${{ vars.NEXT_PUBLIC_GA_MEASUREMENT_ID }}
             API_BASE_URL=http://api:3001
             NEW_YEAR_DECOR=${{ vars.NEW_YEAR_DECOR || 'auto' }}
             NEW_YEAR_START=${{ vars.NEW_YEAR_START || '11-28' }}

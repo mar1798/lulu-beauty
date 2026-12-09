@@ -857,6 +857,57 @@ pageNumber) - 1) * (page?.pageSize ?? PAGE_SIZE)` (pagination is page-by-page, a
 The `Header`'s `logoNote` slot is kept for a short seasonal caption next to the logo;
 `SiteLayout` currently passes nothing to it.
 
+## Analytics
+
+Google Analytics 4, on the public pages only (`SEO_PLAN.md` 9.6). Off unless the build has
+`NEXT_PUBLIC_GA_MEASUREMENT_ID` ([environment.md](environment.md)); the owner's setup and the
+AI-chat segment are under "Measurement" in [seo.md](seo.md#measurement).
+
+- **`src/utils/analytics.ts`** — the pure part, tested in `analytics.test.ts`:
+  `normalizeMeasurementId` (anything not `G-` + letters/digits is `null`, i.e. off — the value
+  goes into a script URL), `isAdminPath` / `shouldLoadAnalytics` (`/admin` and `/admin/…` never,
+  `/administration` would not match), `pagePath`, `pageLocation` (keeps the query for `utm_*`,
+  drops the fragment — inside the Mini App that is `#tgWebAppData=…`, Telegram's signed user
+  data) and `GTAG_CONFIG`.
+- **`src/components/Analytics.tsx`**, mounted once in `_app` (not in `SiteLayout`: the
+  route-change subscription has to outlive the page). It sets up `dataLayer`/`gtag` itself — no
+  inline script — and renders `next/script` for `gtag.js` with **`lazyOnload`**: the library
+  loads once the browser is idle after `load`, so it never competes with the LCP photo or
+  hydration, and page views raised before that wait in the `dataLayer` queue. The price is
+  that a visitor who leaves before the page has fully loaded is not counted.
+- **Page views are sent by the component, never by GA on its own.** `config` carries
+  `send_page_view: false`; a `page_view` goes out for the first address and on
+  `routeChangeComplete`, only when the **path** changes — catalog filters, search and the
+  product's `?variant=` live in the query and would otherwise each count as a view. The GA4
+  stream's Enhanced measurement option "Page changes based on browser history events" must be
+  **off**, or every client-side navigation is counted twice (owner step in seo.md).
+- **Titles are sent, not left to GA.** Each `page_view` carries `page_title: document.title`.
+  Left out, `gtag.js` reads the title when it works through the queue — with `lazyOnload`
+  every view queued before the library arrived would get the last page's title. And
+  `routeChangeComplete` fires before `next/head` has written the new `<title>` (it batches
+  the head update in a microtask), so a route-change view is sent from a `setTimeout(0)`, by
+  which point the title is the new page's.
+- **Admin.** The tag is not rendered on `/admin/*`; if `gtag.js` is already loaded (the owner
+  walked into the admin from a public page), no page view is sent there and
+  `window['ga-disable-G-…']` is raised, GA's own off switch, so Enhanced measurement events stay
+  quiet too. It is lowered again on the way back, and the same public page counts again.
+- **Tested.** `components/Analytics.test.ts` mounts the component with a mocked router and
+  reads `window.dataLayer`: one view on mount, none for a query-only change, none from `/admin`
+  (with the off switch raised), one again on the way back, the title of the new page and the
+  `page_referrer` chain.
+- **No personal data.** No `user_id`, no Telegram id, no name or phone — nothing from
+  `AuthContext` reaches GA. `allow_google_signals` and `allow_ad_personalization_signals` are
+  `false` in code. GA4 does not store IP addresses, so there is no `anonymize_ip` to set.
+- **`/privacy`** gets a "Статистика посещений" section, a sentence about Google after the
+  third-parties list (not in it: that list is the _necessary_ parties, and the shop works the
+  same without GA), the purposes lead-in scoped to account data ("Данные аккаунта нужны ровно
+  для трёх целей") plus a sentence on statistics as a separate purpose, the legal basis scoped
+  to account data, a sentence in the summary, and the revision date `2026-12-09` —
+  **only in a build with the measurement ID**. Without it the policy is the 2026-11-10 text,
+  word for word: the policy describes what that build does. The section sits second to last
+  so that "раздел 8" (account deletion) keeps its number. Change `GTAG_CONFIG` and that section
+  changes with it.
+
 ## Configuration
 
 `src/сonfig.ts` (Cyrillic `с`!) exposes `publicConfig(key)` and `serverConfig(key)`. Server
@@ -879,7 +930,14 @@ of a live WordPress integration.
   inline script. Read the reports before promoting it. `X-Frame-Options` is deliberately
   absent: it cannot express "allow Telegram only", which `frame-ancestors` does — the site
   runs as a Mini App inside `web.telegram.org`. **Adding any third-party script, iframe or API
-  host means editing that policy**, or it silently breaks in the browser. Both policies report
+  host means editing that policy**, or it silently breaks in the browser. The only foreign
+  hosts besides Telegram are Google Analytics 4's, from Google's list for GA without Ads
+  features (developers.google.com/tag-platform/security/guides/csp): `www.googletagmanager.com`
+  in `script-src`, `img-src` and `connect-src`, `*.google-analytics.com` in `img-src` and
+  `connect-src`, and `*.analytics.google.com` in `connect-src` — narrower than Google's
+  `*.google.com`; a violation report would say if that is ever too narrow. They are listed in
+  every build, with or without a measurement ID. `src/utils/csp.test.ts` loads the config and
+  checks them, that no Ads hosts crept in, and the `Referrer-Policy`. Both policies report
   violations to `pages/api/csp-report.ts` (described above), so "read the reports" means
   `docker compose logs website | grep csp-violation` on the server, not a browser console.
 - **`rewrites()`** proxies `/files/:path*` to `${API_BASE_URL}/files/:path*` so product images

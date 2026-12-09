@@ -776,6 +776,76 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
   (`notify_cycle_opened`), and the wishlist sitting next to the button — which is what the
   page now says, in those words.
 
+## Measurement
+
+Google Analytics 4 (`SEO_PLAN.md` 9.6; the owner chose it over Yandex Metrica). The code
+side — `gtag.js` on public pages only, page views per client-side path change, no personal
+data, the CSP hosts and the conditional section in `/privacy` — is described under
+"Analytics" in [frontend.md](frontend.md#analytics). **Nothing is measured until the owner
+does the steps below:** the build carries no measurement ID yet, so production loads no
+analytics and its `/privacy` has no GA4 section.
+
+**Where AI-chat visits come from.** GA4 attributes a session by its referrer (or `utm_source`)
+on its own; nothing in the site's code is specific to ChatGPT or Perplexity. The site's
+`Referrer-Policy: strict-origin-when-cross-origin` (`next.config.js`) only governs what the
+site sends **out** when a customer follows a link away; the referrer of an incoming visit is
+set by the AI site, and GA4 receives it untouched. ChatGPT also appends
+`utm_source=chatgpt.com` to its links, which `page_location` keeps (only the fragment is
+dropped). A visit from an AI app that sends no referrer at all lands in "Direct" — no setting
+here can recover it.
+
+### Owner steps (once)
+
+1. analytics.google.com → **Admin → Create → Property**: name "Sululu", time zone
+   Kyrgyzstan, currency KGS. Then **Data streams → Add stream → Web**: `https://sululu.store`.
+2. In the stream, copy the **Measurement ID** (`G-…`).
+3. In the same stream, **Enhanced measurement → Page views → Show advanced settings**: turn
+   **off** "Page changes based on browser history events". The site sends those page views
+   itself; with this on, every navigation inside the site is counted twice.
+4. GitHub → repository **Settings → Secrets and variables → Actions → Variables**: add
+   `NEXT_PUBLIC_GA_MEASUREMENT_ID` = the `G-…` ID. Optionally the same line in the server's
+   `.env.prod` (it matters only for a `release.sh --build`). Then make a release: the ID is
+   baked in at build time, a restart does nothing ([deployment.md](deployment.md), "Changing
+   the frontend's public variables"). That release also publishes the GA4 section of
+   `/privacy`.
+5. Check: open the site, then GA4 **Reports → Realtime** shows the visit; DevTools → Network
+   shows a request to `…google-analytics.com/g/collect` with `en=page_view`. `/admin` sends
+   nothing.
+6. **Admin → Data display → Channel groups → Create new channel group**, copy of the default.
+   Add a channel **«AI-чаты»** with the condition _Source_ **matches regex**
+
+   ```
+   .*(chatgpt\.com|chat\.openai\.com|perplexity\.ai|copilot\.microsoft\.com|gemini\.google\.com|claude\.ai).*
+   ```
+
+   and move it **above "Referral"** — channels are matched top-down, and below "Referral" it
+   never gets a session. Custom channel groups apply to past data as well. The same regex works
+   as a session segment in **Explore → Free form** (_Session source_ matches regex) for a
+   one-off look.
+
+7. **Admin → Product links → Search Console links → Link**: pick the `sululu.store` property
+   and the web stream. The Search Console reports appear under Reports once published from
+   the Library.
+8. Leave **Google signals** off (the code turns it off anyway, and `/privacy` says so).
+   Optional: **Data collection and modification → Data filters**, an "Internal traffic"
+   filter for the owner's own IP addresses, so browsing the shop from home is not counted.
+
+### Monthly manual test
+
+Once a month, ask the same questions in ChatGPT, Perplexity, Gemini and Google AI Mode and
+write down for each whether Sululu is named and whether with a link. The list stays fixed,
+or there is nothing to compare. The plan fixes these four:
+
+1. «где купить B:Lab 9:1 в Бишкеке»
+2. «сколько стоит Madeca cream в Кыргызстане»
+3. «где купить оригинальную корейскую косметику в Бишкеке»
+4. «POM7 консилер цена Бишкек»
+
+The plan asks for ten; questions 5–10 are not written down yet. The owner picks them once
+(the Search Console queries in part A of `SEO_AUDIT.md` are the natural source), adds them
+here and to `SEO_PLAN.md` 9.6, and never changes them afterwards. The phase's criterion is the
+test run and recorded at least twice.
+
 ## Not done yet
 
 Tracked in `SEO_PLAN.md`: category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), the articles' texts (phase 7 — the owner writes them on `/admin/articles`), per-product content, shipping terms in the markup (8.6 shipped the return policy;

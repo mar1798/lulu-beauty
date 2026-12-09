@@ -15,6 +15,7 @@ import { Image } from '@/components/Image'
 import { JsonLd } from '@/components/JsonLd'
 import { SiteMeta } from '@/components/PageMeta'
 import { LiveStateRefresh } from '@/components/LiveStateRefresh'
+import { Analytics } from '@/components/Analytics'
 import { TelegramMiniAppSession } from '@/components/TelegramMiniAppSession'
 import { storeLd } from '@/utils/jsonLd'
 import { shell } from '@/styles/shell.css'
@@ -82,6 +83,13 @@ const App: React.FC<AppProps> = ({ Component, pageProps }) => {
           сайт, а не только на главной.
         */}
       <JsonLd data={storeLd()} />
+
+      {/*
+          Google Analytics 4 - только при заданном `NEXT_PUBLIC_GA_MEASUREMENT_ID` и не
+          на `/admin/*`. Здесь, а не в `SiteLayout`: просмотры считаются по клиентским
+          переходам, и подписка на них должна пережить смену страницы.
+        */}
+      <Analytics />
 
       {/*
           Движок анимаций для `m.*` виджетов — отдельным чанком после гидрации,

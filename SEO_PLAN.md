@@ -973,6 +973,19 @@ POM7 как «пом 7», «пом7», Dr.Althea как «доктор алте�
 
 ### 9.6 Измерение
 
+> ✅ Сделано 09.12.2026 (код): Google Analytics 4 (выбор владельца) - `gtag.js` через
+> `next/script` (`lazyOnload`, не мешает LCP) только при заданном
+> `NEXT_PUBLIC_GA_MEASUREMENT_ID` и не на `/admin/*`; просмотры шлёт сам сайт по смене
+> пути, без `user_id`, Telegram-данных и рекламных функций (`utils/analytics.ts`,
+> `components/Analytics.tsx`, тесты `analytics.test.ts`, `csp.test.ts`). Хосты GA4 - в
+> CSP `next.config.js`; `Referrer-Policy` входящие переходы из ИИ-чатов не трогает. В
+> `/privacy` - раздел «Статистика посещений» и новая редакция, но только в сборке с
+> идентификатором. Переменная проведена через Dockerfile, CI и `.env.prod.example`.
+> **Остаётся владельцу** (по шагам - `docs/seo.md`, «Measurement»): завести ресурс GA4,
+> выключить в потоке учёт смены истории браузера, вписать `G-...` в repository variable
+> `NEXT_PUBLIC_GA_MEASUREMENT_ID` и выпустить релиз, создать группу каналов «AI-чаты»,
+> связать GA4 с Search Console; дописать вопросы 5-10 ручного теста.
+
 - Веб-аналитика (GA4 или Яндекс Метрика; правка CSP в `next.config.js`)
   с отдельным сегментом переходов с `chatgpt.com`, `perplexity.ai`,
   `copilot.microsoft.com`, `gemini.google.com`. Без неё фаза 9 слепая.

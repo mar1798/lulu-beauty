@@ -100,6 +100,16 @@ One test checks a static file instead: `src/utils/robotsTxt.test.ts` parses
 gets exactly the `*` group's `Disallow` list (see [seo.md](seo.md#robotstxt)). It reads the
 file from disk, so it opts out of `jsdom` with a `// @vitest-environment node` first line.
 
+`src/utils/csp.test.ts` does the same for `next.config.js`: it `require`s the config (through
+`next-compose-plugins`, called with a build phase) and reads the headers `headers()` returns —
+the Google Analytics hosts in the report-only CSP, no Ads hosts, and the `Referrer-Policy`
+(see [frontend.md](frontend.md#nextconfigjs)).
+
+`src/components/Analytics.test.ts` is the one component test, and it renders no markup: it
+mounts the GA4 component with `next/router`, `next/script` and `@/сonfig` mocked (the
+measurement ID through `vi.hoisted`, since the module reads it on import) and asserts what
+lands in `window.dataLayer` across route changes (see [frontend.md](frontend.md#analytics)).
+
 ## What CI actually runs
 
 - `node.js.yml`: `npm ci` → `npm run check` → `npm test`. Types and lint are not the tests:

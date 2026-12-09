@@ -39,6 +39,9 @@ ARG NEXT_PUBLIC_API_BASE_URL
 ARG NEXT_PUBLIC_SITE_URL
 ARG NEXT_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET=false
+# Google Analytics 4 (`src/components/Analytics.tsx`). Пусто - аналитика не грузится
+# вовсе, и раздела о ней в `/privacy` нет.
+ARG NEXT_PUBLIC_GA_MEASUREMENT_ID=
 # Не `NEXT_PUBLIC_`, но тоже аргумент сборки: `rewrites()` из next.config.js
 # вычисляется во время `next build` и запекается в `.next/routes-manifest.json`.
 # Standalone-сервер читает готовый манифест и next.config.js больше не
@@ -59,6 +62,7 @@ ENV API_BASE_URL=$API_BASE_URL \
     NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL \
     NEXT_PUBLIC_TELEGRAM_BOT_USERNAME=$NEXT_PUBLIC_TELEGRAM_BOT_USERNAME \
     NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET=$NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET \
+    NEXT_PUBLIC_GA_MEASUREMENT_ID=$NEXT_PUBLIC_GA_MEASUREMENT_ID \
     NEW_YEAR_DECOR=$NEW_YEAR_DECOR \
     NEW_YEAR_START=$NEW_YEAR_START \
     NEW_YEAR_END=$NEW_YEAR_END \

@@ -30,6 +30,8 @@ services:
         # авторизует только на домене из `/setdomain`, поэтому по умолчанию он
         # выключен — кнопка, которая отрисовалась и отказала, хуже отсутствующей.
         NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET: ${NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET:-false}
+        # Google Analytics 4. Пусто - аналитики нет (как в apps/website/Dockerfile).
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
         # Тот же адрес, что и в `environment:` продового файла, и он нужен в
         # обоих местах: рерайт `/files/*` на API запекается в манифест на этапе
         # сборки (см. apps/website/Dockerfile), а `getStaticProps` и API-роуты
