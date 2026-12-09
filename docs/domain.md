@@ -234,6 +234,10 @@ NULL`), the same way deleting any category leaves its products without one.
   the catalogue filter (storefront and admin alike, `CategoryFilter`), the category select
   on the product form, and the admin categories panel (`categoryTree` in
   `packages/widgets/src/utils/categories.ts`). The home page tiles show sections only.
+- **Every category has a page**, `/catalog/category/<slug>` (subcategories too, by their own
+  slug); a section's page shows its subcategories' products as well, the same rule as the
+  filter. Category slugs keep no history, so a renamed slug's old page is a 404
+  ([seo.md](seo.md#category-pages)).
 - **The import and export stay flat.** The `category` column names one category by slug,
   as before; a category the file invents is created at the top level, and the owner moves
   it into a section on the categories page.

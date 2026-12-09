@@ -26,7 +26,7 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 | Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                                                            |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                                                  | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                       | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
 | Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data                                   |
 | Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data                                   |
 | Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                                                               |
@@ -86,6 +86,23 @@ indexing rule live in `utils/brandPages.ts`; `PageMeta`'s `isNoindex` writes
 product's H1 links its page (`ProductDetails`'s `brandHref`). SEO rules:
 [seo.md](seo.md#brand-pages).
 
+`catalog/category/[slug]` is the category page (`SEO_PLAN.md`, 3.1), at
+`/catalog/category/<slug>` — one segment below products, so a category slug can never shadow a
+product's. It finds the category in `sharedCategories()` (no separate endpoint; an unknown slug
+is a 404, and there is no slug history), reads its products through
+`listProducts({ category: slug })` (a section includes its subcategories, as the filter always
+did), up to three pages of 100 with descriptions stripped, and renders them like a brand page:
+`CatalogTemplate`, breadcrumbs in `banner`, `ProductGrid`, `CATEGORY_PURCHASE_FACTS` in
+`PurchaseFacts`, and the section's non-empty subcategories as `CategoryTiles` in the `filter`
+slot. An empty category renders 200 with `WantedProductPrompt`. Paths, meta copy, product
+counts and the indexing rule live in `utils/categoryPages.ts`. The home page's section tiles
+and the header search's category rows link these pages; the catalogue's category select stays
+a `?category=` filter (shallow, so it never reaches the server), and `src/proxy.ts` — the
+site's only Next proxy (middleware), matcher `/catalog` — 308-redirects an entry request whose
+only parameter is `category` to the category page (`legacyCategoryRedirectPath`). The
+catalogue's canonical stays `/catalog` for every view. SEO rules:
+[seo.md](seo.md#category-pages).
+
 ## Keeping the public pages fresh
 
 `revalidate: 60` alone makes an edit in the admin take up to a minute **and one extra
@@ -97,7 +114,7 @@ So the admin invalidates explicitly. `pages/api/revalidate.ts` takes `{"paths": 
 checks the caller's role through `/users/me` (the route sits on the public domain, and a
 logged-in customer is not enough), resets `staticData`, and calls `res.revalidate` on each
 path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/catalog/<slug>`,
-`/brands/<slug>`, `/promotions/<slug>` — because
+`/catalog/category/<slug>`, `/brands/<slug>`, `/promotions/<slug>` — because
 revalidating costs a fetch and a render, and the slug shape matches the backend's
 `SLUG_PATTERN`. The paths are rebuilt in parallel, and a failure on one doesn't stop the rest;
 only a real one lands in `failed`, since a page that isn't in the cache yet is simply
@@ -114,7 +131,9 @@ throws and returns nothing on purpose — the save has already succeeded, and `r
 is still there as the backstop, so a failed rebuild belongs in the console, not in a toast.
 Every admin mutation that changes what a visitor sees calls it: product create/update/delete/
 restore and its photo (plus the **previous** slug when the slug changed — old links still
-point at it), categories, brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
+point at it), categories (`/`, `/catalog`, the category's page under its old and new slug,
+and the pages of the sections it left and joined; product edits reach category pages on the
+backstop, as they reach brand pages), brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
 involved, the old slug too; product pages follow on the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
@@ -434,7 +453,7 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   `CatalogSearch`: the widget draws the field and the dropdown — on a narrow screen a
   magnifier that opens the same drawer the burger does, with field and results inside it —
   and the site owns the request (`GET /search/suggest`, debounced) and the addresses each
-  row leads to: `/catalog?category=…`, `/catalog?brand=…`, `/catalog/<slug>`, and
+  row leads to: `/catalog/category/<slug>`, `/catalog?brand=…`, `/catalog/<slug>`, and
   `/catalog?q=…` for Enter. The field empties itself on `routeChangeComplete`, since a row
   opened with the mouse is an ordinary link and passes through no callback.
 

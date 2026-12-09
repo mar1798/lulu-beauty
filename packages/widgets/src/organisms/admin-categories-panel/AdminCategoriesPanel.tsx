@@ -313,7 +313,7 @@ export const AdminCategoriesPanel: FC<IAdminCategoriesPanelProps & IBasicStyling
             value={created.slug}
             maxLength={SLUG_MAX_LENGTH}
             required={true}
-            hint="Часть ссылки на каталог: /catalog?category=tonery"
+            hint="Адрес страницы категории: /catalog/category/tonery"
             error={isSubmitted ? createErrors.slug : null}
             onChange={next => {
               setIsSlugTouched(true)

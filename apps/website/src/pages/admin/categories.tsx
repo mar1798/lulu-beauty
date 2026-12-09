@@ -9,6 +9,7 @@ import { createCategory, deleteCategory, updateCategory } from '@/services/endpo
 import { listCategories } from '@/services/endpoints/catalog'
 import { SHOWCASE_PATHS, refreshPublicPages } from '@/services/endpoints/revalidate'
 import { categoriesKey } from '@/services/swrKeys'
+import { categoryPath } from '@/utils/categoryPages'
 
 /**
  * Категории каталога.
@@ -33,16 +34,40 @@ const AdminCategoriesPage: React.FC = () => {
 
   const error = fetchError === undefined ? null : messageForError(fetchError, 'admin.categories')
 
-  const run = async (action: () => Promise<unknown>, success: string): Promise<boolean> => {
+  /**
+   * Страницы категорий, которые затронула правка: сама категория по старому и
+   * новому слагу (старый после смены станет 404 - прежних слагов у категорий
+   * нет) и разделы, в которых она стояла и встала, - они ссылаются на свои
+   * подкатегории и показывают их товары.
+   */
+  const affectedPages = (
+    slugs: (string | undefined)[],
+    parentIds: (string | null | undefined)[]
+  ): string[] => {
+    const sections = parentIds
+      .map(id => (data ?? []).find(category => category.id === id)?.slug)
+      .filter((slug): slug is string => slug !== undefined)
+
+    return [...new Set([...slugs, ...sections])]
+      .filter((slug): slug is string => slug !== undefined && slug !== '')
+      .map(categoryPath)
+  }
+
+  const run = async (
+    action: () => Promise<unknown>,
+    success: string,
+    pages: string[] = []
+  ): Promise<boolean> => {
     setIsBusy(true)
     setActionError(null)
 
     try {
       await action()
       notify({ tone: 'success', title: success })
-      // Категориями фильтруется каталог, и они же стоят в меню на главной.
-      // Карточки товаров показывают имя категории тоже — те догонят по `revalidate`.
-      refreshPublicPages(...SHOWCASE_PATHS)
+      // Категориями фильтруется каталог, и они же стоят в меню на главной; у
+      // каждой своя страница. Карточки товаров показывают имя категории тоже —
+      // те догонят по `revalidate`.
+      refreshPublicPages(...SHOWCASE_PATHS, ...pages)
       await mutate()
 
       return true
@@ -70,7 +95,11 @@ const AdminCategoriesPage: React.FC = () => {
     })
 
     if (confirmed) {
-      await run(() => deleteCategory(category.id), 'Категория удалена')
+      await run(
+        () => deleteCategory(category.id),
+        'Категория удалена',
+        affectedPages([category.slug], [category.parentId])
+      )
     }
   }
 
@@ -85,10 +114,18 @@ const AdminCategoriesPage: React.FC = () => {
         isBusy={isBusy}
         error={error ?? actionError}
         onCreate={(values: IAdminCategoryValues) =>
-          run(() => createCategory(values), 'Категория добавлена')
+          run(
+            () => createCategory(values),
+            'Категория добавлена',
+            affectedPages([values.slug], [values.parentId])
+          )
         }
         onUpdate={(category, values) =>
-          run(() => updateCategory(category.id, values), 'Категория сохранена')
+          run(
+            () => updateCategory(category.id, values),
+            'Категория сохранена',
+            affectedPages([category.slug, values.slug], [category.parentId, values.parentId])
+          )
         }
         onDelete={category => {
           void handleDelete(category)

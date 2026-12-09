@@ -1375,7 +1375,7 @@ export interface IHomeSectionProps {
 
 export interface ICategoryTilesProps {
   categories: ICategory[]
-  /** Адрес плитки. Страница строит `/catalog?category=<slug>`. */
+  /** Адрес плитки. Сайт строит `/catalog/category/<slug>` - страницу категории. */
   buildHref: (category: ICategory) => string
 }
 

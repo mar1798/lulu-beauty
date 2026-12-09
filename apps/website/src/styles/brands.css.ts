@@ -3,7 +3,8 @@ import { rem } from 'widgets/styling/lib'
 import { flexColumn } from 'widgets/styling/mixin'
 
 /**
- * Страница бренда (`pages/brands/[slug].tsx`).
+ * Страница бренда (`pages/brands/[slug].tsx`); блок фактов берёт и страница
+ * категории (`pages/catalog/category/[slug].tsx`).
  *
  * Живёт в приложении, а не в `widgets`: раскладку держит `CatalogTemplate`, а
  * здесь только колонка текста владельца над сеткой и ширина блока «Коротко о

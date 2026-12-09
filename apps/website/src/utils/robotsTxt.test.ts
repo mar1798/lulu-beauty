@@ -55,6 +55,7 @@ const PUBLIC_PATHS = [
   '/promotions/some-promo',
   '/brands',
   '/brands/b-lab',
+  '/catalog/category/tonery',
   '/sitemap.xml',
 ]
 

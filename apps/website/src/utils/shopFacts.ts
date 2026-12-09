@@ -133,6 +133,14 @@ export const BRAND_PURCHASE_FACTS: readonly IPurchaseFact[] = [
   PAYMENT_FACT,
 ]
 
+/**
+ * Блок «Коротко о покупке» на странице категории (`SEO_PLAN.md`, 3.1) - те же
+ * строки, что у бренда, и по той же причине: страница - список товаров, и ей
+ * нужен ответ «как здесь покупают», а не проверка конкретной упаковки. Без
+ * строки «откуда товар»: в категории стоят и корейские, и некорейские марки.
+ */
+export const CATEGORY_PURCHASE_FACTS: readonly IPurchaseFact[] = BRAND_PURCHASE_FACTS
+
 /** Фрагмент - с заглавной буквы и точкой: так он встаёт отдельным предложением. */
 export function asSentence(fragment: string): string {
   return `${fragment.charAt(0).toUpperCase()}${fragment.slice(1)}.`

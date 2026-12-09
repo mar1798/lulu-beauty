@@ -42,6 +42,7 @@ import { listBrands, listCategories, listProducts } from '@/services/endpoints/c
 import { listBannerFeed } from '@/services/endpoints/banners'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { toBannerSlides } from '@/utils/banners'
+import { categoryPath } from '@/utils/categoryPages'
 import { HOME_FAQ } from '@/utils/homeFaq'
 import { faqLd } from '@/utils/jsonLd'
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/utils/seo'
@@ -695,9 +696,12 @@ const HomePage: React.FC<IHomePageProps> = ({
 
             {categories.length > 0 && (
               <CategoryTiles
-                /* Только разделы: подкатегории видны в фильтре каталога под ними. */
+                /*
+                  Только разделы, каждый - ссылкой на свою страницу (`SEO_PLAN.md`, 3.1);
+                  подкатегории - на странице раздела.
+                */
                 categories={topLevelCategories(categories)}
-                buildHref={category => `/catalog?category=${encodeURIComponent(category.slug)}`}
+                buildHref={category => categoryPath(encodeURIComponent(category.slug))}
               />
             )}
 

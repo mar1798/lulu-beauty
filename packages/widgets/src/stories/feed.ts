@@ -402,7 +402,7 @@ export const feedHeaderSearch = (): IHeaderSearchProps => ({
   groups: [
     {
       title: 'Категории',
-      items: [{ id: 'c-toners', label: 'Тонеры', link: { href: '/catalog?category=toners' } }],
+      items: [{ id: 'c-toners', label: 'Тонеры', link: { href: '/catalog/category/toners' } }],
     },
     {
       title: 'Бренды',
@@ -597,7 +597,7 @@ export const feedCategoryTiles = (): ICategoryTilesProps => ({
     feedCategory('Сыворотки'),
     feedCategory('Солнцезащита'),
   ],
-  buildHref: category => `/catalog?category=${category.slug}`,
+  buildHref: category => `/catalog/category/${category.slug}`,
 })
 
 export const feedBrandMarquee = (): IBrandMarqueeProps => ({

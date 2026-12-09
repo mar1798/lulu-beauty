@@ -12,6 +12,7 @@ import {
 } from '@/services/endpoints/catalog'
 import { useAuth } from '@/contexts/AuthContext'
 import { searchSuggestKey } from '@/services/swrKeys'
+import { categoryPath } from '@/utils/categoryPages'
 import { INSTAGRAM_URL } from '@/utils/contacts'
 import { WantedProductPrompt } from './WantedProductPrompt'
 
@@ -23,10 +24,10 @@ import { WantedProductPrompt } from './WantedProductPrompt'
  * это знание: запрос с дебаунсом, три группы и адреса, которые из них
  * получаются.
  *
- * Адреса те же самые, что у фильтров каталога (`useQueryParams` на
- * `/catalog`): категория фильтруется слагом, бренд — полным названием (своей
- * таблицы у брендов нет, см. `IProductListParams`). Поэтому строка списка — это
- * ровно ссылка на уже отфильтрованный каталог, а не отдельный режим поиска.
+ * Категория ведёт на свою страницу (`/catalog/category/<slug>`, `SEO_PLAN.md`,
+ * 3.1), бренд — на каталог с фильтром по полному названию (`IProductListParams`),
+ * товар — на карточку. Строка списка — это ссылка на готовую выборку, а не
+ * отдельный режим поиска.
  *
  * Ошибка запроса наружу не показывается — сознательно. Это подсказка поверх
  * работающей страницы: не приехала — человек дожимает Enter и попадает в
@@ -47,7 +48,7 @@ const buildGroups = (suggestions: ISearchSuggestions): ISearchSuggestGroup[] => 
       items: suggestions.categories.map(category => ({
         id: `category:${category.slug}`,
         label: category.name,
-        link: { href: catalogHref({ category: category.slug }) },
+        link: { href: categoryPath(encodeURIComponent(category.slug)) },
       })),
     })
   }

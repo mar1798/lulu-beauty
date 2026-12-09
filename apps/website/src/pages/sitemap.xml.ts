@@ -1,5 +1,6 @@
 import type { GetServerSideProps } from 'next'
-import { listBrandPages, listProducts } from '@/services/endpoints/catalog'
+import type { IProduct } from 'widgets/types'
+import { listBrandPages, listCategories, listProducts } from '@/services/endpoints/catalog'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
 import {
   brandSitemapEntries,
@@ -7,6 +8,7 @@ import {
   STATIC_SITEMAP_ENTRIES,
   type ISitemapEntry,
 } from '@/utils/sitemap'
+import { categorySitemapPaths } from '@/utils/categoryPages'
 import { publicConfig } from '@/сonfig'
 
 /**
@@ -21,9 +23,10 @@ import { publicConfig } from '@/сonfig'
  * (`STATIC_SITEMAP_ENTRIES` — главная, каталог, справочные, политика) и страница
  * каждого товара. Оглавление брендов `/brands` стоит среди статики, а страницы
  * брендов - только индексируемые (с текстом владельца и хотя бы двумя
- * товарами, `utils/brandPages.ts`). Категории живут в query-параметрах
- * (`/catalog?category=…`) — это не отдельные страницы, и в карту они попадут,
- * когда появятся настоящими маршрутами (3.1 плана).
+ * товарами, `utils/brandPages.ts`). Страницы категорий (`/catalog/category/<slug>`,
+ * 3.1 плана) - тоже только индексируемые: с двумя и больше товарами, у раздела -
+ * вместе с подкатегориями. Число товаров считается по тому же обходу каталога,
+ * что даёт адреса товаров, - отдельных запросов на категорию нет.
  *
  * Товар, которого нет в текущем сборе, из карты **не исчезает**: его страница
  * жива и отвечает 200, а вычеркнуть адрес из карты — сказать поисковику, что
@@ -69,29 +72,45 @@ function lastModified(updatedAt: string): string | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
 }
 
-async function collectProductEntries(): Promise<ISitemapEntry[]> {
-  const entries: ISitemapEntry[] = []
+/** Все живые товары каталога, страница за страницей. */
+async function collectProducts(): Promise<IProduct[]> {
+  const products: IProduct[] = []
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     // Последовательно, а не пачкой: сколько всего страниц, известно только из
     // первого ответа.
     const chunk = await listProducts({ page, pageSize: PAGE_SIZE })
 
-    entries.push(
-      ...chunk.items.map(product => ({
-        path: `/catalog/${product.slug}`,
-        lastModified: lastModified(product.updatedAt),
-        // Главное фото — то же, что у карточки каталога и в `og:image`.
-        image: (product.images.find(image => image.isPrimary) ?? product.images[0])?.url,
-      }))
-    )
+    products.push(...chunk.items)
 
-    if (chunk.items.length === 0 || entries.length >= chunk.total) {
+    if (chunk.items.length === 0 || products.length >= chunk.total) {
       break
     }
   }
 
-  return entries
+  return products
+}
+
+function productEntry(product: IProduct): ISitemapEntry {
+  return {
+    path: `/catalog/${product.slug}`,
+    lastModified: lastModified(product.updatedAt),
+    // Главное фото — то же, что у карточки каталога и в `og:image`.
+    image: (product.images.find(image => image.isPrimary) ?? product.images[0])?.url,
+  }
+}
+
+/**
+ * Индексируемые страницы категорий. Отказ списка категорий карту не роняет,
+ * как и у брендов: страницы от этого отвечать не перестают, а карту поисковик
+ * перечитает через час.
+ */
+async function collectCategoryEntries(products: readonly IProduct[]): Promise<ISitemapEntry[]> {
+  try {
+    return categorySitemapPaths(await listCategories(), products).map(path => ({ path }))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -129,10 +148,10 @@ async function collectBrandEntries(): Promise<ISitemapEntry[]> {
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  let productEntries: ISitemapEntry[]
+  let products: IProduct[]
 
   try {
-    productEntries = await collectProductEntries()
+    products = await collectProducts()
   } catch {
     // Половина карты хуже её отсутствия: поисковик принял бы недостающие
     // адреса за снятые. 503 он перечитает, усечённый список — запомнит.
@@ -150,8 +169,9 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
     buildSitemap(publicConfig('siteUrl'), [
       ...STATIC_SITEMAP_ENTRIES,
       ...(await collectPromotionEntries()),
+      ...(await collectCategoryEntries(products)),
       ...(await collectBrandEntries()),
-      ...productEntries,
+      ...products.map(productEntry),
     ])
   )
 

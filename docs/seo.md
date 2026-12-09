@@ -8,12 +8,12 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, the brand hub and brand pages (`/brands`, `/brands/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
-owner's text is kept out of the index by its own `noindex, follow` meta tag, never by
-robots.txt: a disallowed page cannot show the crawler its `noindex`, nor its links to products.
+owner's text, and a category page with fewer than two products, are kept out of the index by
+their own `noindex, follow` meta tag, never by robots.txt: a disallowed page cannot show the crawler its `noindex`, nor its links to products.
 
 AI crawlers are named explicitly and allowed (SEO_PLAN.md, 9.1), so the decision is written
 down and a careless edit cannot quietly close the door. Search and answer bots
@@ -48,7 +48,8 @@ and is never reached.
 
 It lists the static pages (`STATIC_SITEMAP_ENTRIES` in `src/utils/sitemap.ts`: the home page,
 `/catalog`, `/brands`, `/delivery`, `/about`, `/contacts`, `/privacy`), one URL per **running
-promotion**, one URL per **indexable brand page** (see "Brand pages"), and one URL per product, walking `GET /products` in pages
+promotion**, one URL per **indexable category page** and per **indexable brand page** (see
+"Category pages" and "Brand pages"), and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
 cannot spin forever. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
@@ -90,8 +91,12 @@ products — are listed; a `noindex` page in the map would contradict itself. No
 public response has no modification date. Like promotions, a failure of that list leaves them
 out rather than returning `503`.
 
-Categories are not in the map because they are not pages yet — they live in query parameters
-(`/catalog?category=…`). They join it when they become real routes (3.1).
+**Category pages** (`collectCategoryEntries`, `categorySitemapPaths` in
+`src/utils/categoryPages.ts`) are listed when indexable — at least two live products, a
+section counting its subcategories'. The counts come from the same product walk that lists the
+products (each product carries its `categoryId`), so the map makes one extra request, `GET
+/categories`, not one per category. No `<lastmod>`; a failure of the category list leaves them
+out, like brands.
 
 A product missing from the current buying round stays in the map: its page is alive and
 answers 200, and striking the URL out would tell the crawler it is gone. Only withdrawn
@@ -105,14 +110,15 @@ constant part, `PageMeta` overrides per page by `key`. The `og:image` rule is in
 
 The **copy** lives apart from both, in `apps/website/src/utils/seo.ts`, because every page
 type shares the same formulas and the same length budget. Brand pages keep their copy in
-`src/utils/brandPages.ts` (pure, like `promotionSeo.ts` and `infoPages.ts`) under the same
-budget; category pages will follow when that route exists.
+`src/utils/brandPages.ts` and category pages in `src/utils/categoryPages.ts` (pure, like
+`promotionSeo.ts` and `infoPages.ts`) under the same budget.
 
 `<link rel="canonical">` comes free with `PageMeta`: it is built from the same `path` prop as
 `og:url`, so the two can never disagree, and every public page is self-canonical. `path` is a
-**path**, never a query string — the catalogue's `?category=`, `?brand=`, `?q=`, `?sort=` and `?page=`
+**path**, never a query string — the catalogue's `?brand=`, `?q=`, `?sort=` and `?page=`
 select a view on the client out of one and the same static HTML, so `/catalog` is the honest
-canonical for all of them. Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, which is what Next
+canonical for all of them. A lone `?category=<slug>` never gets that far — the server
+308-redirects it to its category page (see "Category pages"). Absolute URLs come from `NEXT_PUBLIC_SITE_URL`, which is what Next
 would otherwise call `metadataBase`.
 
 A product title is `{name}, {volume} - {price}, купить в Бишкеке | Sululu` (`SEO_PLAN.md`,
@@ -303,6 +309,8 @@ What each page carries:
 | `/`                                | `FAQPage`, built from the same `HOME_FAQ` array that renders the section                        |
 | `/catalog`                         | `ItemList` of the products currently on screen                                                  |
 | `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                         |
+| `/catalog/category/[slug]`         | `BreadcrumbList` + `ItemList` of the category's products                                        |
+| `/brands`, `/brands/[slug]`        | `BreadcrumbList` (+ `ItemList` of the brand's products on a brand page)                         |
 | `/promotions/[slug]`               | `BreadcrumbList`                                                                                |
 | `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                                           |
 
@@ -492,6 +500,93 @@ so its old page redirects to the target's.
 «Магазин» column links `/brands` — the least intrusive place, since the header keeps its three
 main sections and the catalogue's brand filter stays a filter.
 
+## Category pages
+
+`SEO_PLAN.md`, 3.1. Every category has a static page (ISR, `fallback: 'blocking'`,
+`revalidate: 60`, like brand pages) at **`/catalog/category/<slug>`**
+(`pages/catalog/category/[slug].tsx`, helpers in `src/utils/categoryPages.ts`).
+
+**Why not `/catalog/<slug>`, as the plan asks.** That segment already belongs to products, and
+the API does not keep slugs unique across products and categories: a category named like a
+product would silently shadow it (or the other way round), and nothing would warn. One segment
+deeper never collides with a product, stays under `/catalog` (the address reads like the
+breadcrumbs), and needs no new uniqueness rule in the API. Slugs are the existing ones; nothing
+was renamed.
+
+What a page shows:
+
+- the H1 is the category's name as the owner wrote it. Not «{Категория} в Бишкеке», as on
+  brand pages: the names are product types in the singular («Крем», «Тонер», «Сыворотка»),
+  and «Крем в Бишкеке» reads like one jar. The city is in the title and the description;
+- breadcrumbs «Главная / Каталог / {Раздел} / {Подкатегория}» (the section level only for a
+  subcategory) with `BreadcrumbList`, built from one array; an `ItemList` of the products;
+- a subcategory has its own flat URL by its own slug. A **section** shows its own products and
+  its subcategories' — exactly what `?category=<section>` has always returned — and links each
+  subcategory that has products (the `CategoryTiles` chips of the home page);
+- **every** product of the category on one page, in the catalogue's card grid, capped at 300
+  like brand pages. There is no pagination, so every product is linked from the static HTML
+  and there are no `?page=` variants needing a canonical. Descriptions are stripped from the
+  page data (the grid does not show them); the largest section on the dev data, 61 products,
+  is about 60 KB of `__NEXT_DATA__`;
+- «Коротко о покупке» (`CATEGORY_PURCHASE_FACTS`, the same lines as `BRAND_PURCHASE_FACTS`):
+  ordering by buying round, «выгодные» prices without comparison, delivery including
+  Kazakhstan, payment. No origin line — a category mixes Korean and other brands;
+- no category text: there is none from the owner (3.3), and code does not write one. When the
+  owner writes texts, a `categories.description` column like the brands' one is the way in.
+
+The page takes no filters: any query string is ignored and the canonical is the clean path.
+
+**Indexing rule.** Indexable with at least two live products, a section counting its
+subcategories' (`isCategoryIndexable`, `MIN_INDEXABLE_CATEGORY_PRODUCTS`); otherwise `noindex,
+follow` and out of the sitemap. Unlike brand pages, no text is required: a list of the toners
+in stock answers «тонер Бишкек» by itself and no other page on the site gives that list,
+whereas a brand query expects words about the brand, which the plan makes a condition. With one
+product a category page would be a thin copy of that product's page, hence the same threshold
+of two. An empty category answers 200 with the "tell us what you're looking for" form, not 404,
+because the home page tiles link every section; an unknown slug is a 404.
+
+**Meta.** Title `{name} ({section}) - купить в Бишкеке | Sululu`, the ladder dropping the shop
+name, then the section, then «купить» to fit 60; the name is never cut. The section in
+brackets is there because «Крем» alone is ambiguous (there is a «Крем для тела» too).
+Description `{name} ({section}) в Бишкеке по выгодным ценам: {N товаров} в каталоге.` plus the
+order line and the delivery route, the first variant fitting 160. The ladder keeps the floor by
+construction (the full order-and-delivery tail alone is over 140, and a shorter variant is only
+taken when the longer one overflowed 160), so `categoryPages.test.ts` checks the fixture
+categories and, separately, every generated name of 1–49 characters with and without a
+section; a name longer than about 49 characters would overflow 160 (today's longest is 22).
+
+**The old `/catalog?category=<slug>`** — with `category` as its only parameter — is a **308 to
+`/catalog/category/<slug>`**, sent by `apps/website/src/proxy.ts` (Next 16's renamed
+middleware, matcher `/catalog` only) via `legacyCategoryRedirectPath`. A canonical alone could
+not do it reliably: the catalogue is static and sees its query only after hydration, so the
+server HTML says `/catalog` and a script-swapped canonical would disagree with it — Google may
+then take either one or neither, and its guidance is not to change the canonical with
+JavaScript. The redirect does not break the catalogue's filter: choosing a category there is a
+shallow client-side navigation that never reaches the server, so the proxy only sees entry
+requests (search results, bookmarks, old links) and `_next/data` fetches of a non-shallow
+client navigation, which Next turns into a client-side redirect itself. A `next.config.js`
+redirect was not used because Next appends the original query to the destination
+(`…/tonery?category=tonery`). The proxy does not check the slug exists (that would be an API
+call per request): an unknown slug lands on the category page's 404 instead of the empty
+catalogue it used to show. A category below the indexing threshold is redirected all the
+same — to a `noindex, follow` page; the old URL was never a page of its own (its canonical was
+`/catalog`), so nothing indexable is lost.
+
+`?category=` combined with any other parameter (brand, search, sort, page) stays a catalogue
+view with the catalogue's canonical, `/catalog`, the same in the server HTML and after
+hydration. Links that are plain category links now point at the pages — the section tiles on
+the home page and the «Категории» group of the header search — while the catalogue's category
+select stays a filter, like the brand select next to it; reloading a view the filter left at a
+lone `?category=` lands on the category page.
+
+**Addresses.** Categories have **no slug history**: a slug changed in `/admin/categories` turns
+the old page into a 404 (the admin revalidates the old and the new path and both sections at
+once). Building `former_slugs` for categories, as brands have, waits until it is needed —
+change category slugs rarely.
+
+**Links in.** Home page section tiles and the header search suggestions. The product page's
+category badge is not a link yet, and its breadcrumbs have no category level — both are 3.4.
+
 ## URLs that survive a buying round
 
 The catalogue is rewritten before every buying round (сбор), and a product URL that
@@ -510,7 +605,7 @@ Withdrawal is reversible by design here: the xlsx import revives a product it me
 redirect is cached by browsers for as long as they feel like, so a product returning in the
 next round would open as the catalogue for everyone who saw it withdrawn. The destination is
 `/catalog` rather than the product's brand or category: the 410 carries no body, so the site
-cannot tell which brand page to pick, and category pages do not exist yet (3.1).
+cannot tell which brand or category page to pick.
 
 The 410 carries no body, so the site cannot pick a cleverer destination today — and should
 not: the price and stock of a withdrawn product are nobody's business.
@@ -544,9 +639,9 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 
 ## Not done yet
 
-Tracked in `SEO_PLAN.md`: category routes (3.1, with their `BreadcrumbList`/`ItemList`), the
-"other products of this brand" and related-products blocks on the product page (3.4), the
-brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
+Tracked in `SEO_PLAN.md`: the "other products of this brand" and related-products blocks, the
+category level in the product page's breadcrumbs and an explicit category link there (3.4),
+category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
 shipping waits for a delivery price, see "Structured data"),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to
