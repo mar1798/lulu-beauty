@@ -4,6 +4,12 @@
  * ходит в API и пишет в `res`.
  */
 
+import {
+  GUIDES_PATH,
+  articlePath,
+  hasIndexableArticles,
+  isArticleIndexable,
+} from '@/utils/articlePages'
 import { BRANDS_PATH, brandPath, isListedBrandIndexable } from '@/utils/brandPages'
 import { INFO_PAGES } from '@/utils/infoPages'
 
@@ -52,6 +58,39 @@ export function brandSitemapEntries(
   brands: readonly { slug: string; hasDescription: boolean; productCount: number }[]
 ): ISitemapEntry[] {
   return brands.filter(isListedBrandIndexable).map(brand => ({ path: brandPath(brand.slug) }))
+}
+
+/**
+ * Статьи (`/guides`, фаза 7): индексируемые - опубликованные, с двумя живыми
+ * товарами и категорией (`isArticleIndexable`), - с `lastmod` из `updatedAt`:
+ * у статьи, в отличие от бренда, честная дата правки есть, и пустое
+ * сохранение её не двигает. Оглавление `/guides` встаёт в карту, только когда
+ * есть хоть одна такая статья: пустое оглавление отдаёт `noindex, follow`, и
+ * звать на него краулер значило бы противоречить самой странице.
+ */
+export function articleSitemapEntries(
+  articles: readonly {
+    slug: string
+    updatedAt: string
+    productCount: number
+    categoryCount: number
+  }[]
+): ISitemapEntry[] {
+  if (!hasIndexableArticles(articles)) {
+    return []
+  }
+
+  return [
+    { path: GUIDES_PATH },
+    ...articles.filter(isArticleIndexable).map(article => {
+      const updated = new Date(article.updatedAt)
+
+      return {
+        path: articlePath(article.slug),
+        lastModified: Number.isNaN(updated.getTime()) ? undefined : updated.toISOString(),
+      }
+    }),
+  ]
 }
 
 const SITEMAP_NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'

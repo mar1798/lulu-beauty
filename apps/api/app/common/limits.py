@@ -127,3 +127,19 @@ MAX_BRAND_ALIASES = 50
 # facts now, the 150-250 words of 3.3 later. Plain text, paragraphs split by blank lines;
 # the same ceiling as a product description, which is the same kind of text.
 MAX_BRAND_DESCRIPTION_LENGTH = 2000
+
+# Articles (`/guides`, `SEO_PLAN.md`, phase 7). The title is the page's H1 and the head of its
+# `<title>`, which a search engine shows up to about 60 characters; a heading longer than two
+# lines on a phone is not a heading. The lead is one or two sentences: the hub shows it under
+# the title and the meta description is cut from it (160). The body is the article itself,
+# plain text with the owner's minimal markup — a long guide is 1,500-3,000 words, about
+# 10,000-20,000 characters. The columns are wider or unbounded, so a change never needs a
+# migration.
+MAX_ARTICLE_TITLE_LENGTH = 120
+MAX_ARTICLE_LEAD_LENGTH = 300
+MAX_ARTICLE_BODY_LENGTH = 20_000
+# Linked products and categories of one article. The plan asks for at least two products and
+# one category; an article is a guide, not a catalogue page, and every linked product is a
+# card the page draws.
+MAX_ARTICLE_PRODUCTS = 24
+MAX_ARTICLE_CATEGORIES = 10

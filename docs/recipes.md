@@ -149,8 +149,9 @@ worked example — `git log -S product_shade` shows every place it had to reach:
    static, and without it the change waits out `revalidate: 60` plus one request. Name
    `SHOWCASE_PATHS` (`/` and `/catalog`) and `productPath(slug)` for the products involved —
    including the slug the product had **before** the edit, if it changed.
-3. A path shape that isn't `/`, `/catalog`, `/catalog/<slug>` or `/promotions/<slug>` also needs adding to the
-   allowlist in `pages/api/revalidate.ts`, or the route refuses it.
+3. A path shape that isn't `/`, `/catalog`, `/brands`, `/guides`, `/catalog/<slug>`,
+   `/catalog/category/<slug>`, `/brands/<slug>`, `/guides/<slug>` or `/promotions/<slug>` also
+   needs adding to the allowlist in `pages/api/revalidate.ts`, or the route refuses it.
 4. See [frontend.md](frontend.md#keeping-the-public-pages-fresh).
 
 ## Before you finish

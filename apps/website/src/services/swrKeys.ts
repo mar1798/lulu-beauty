@@ -63,6 +63,9 @@ export const isAdminBrandsKey = (key: unknown): boolean =>
 /** Справочник брендов для админки — с написаниями и числом товаров. */
 export const brandDirectoryKey = ['admin-brand-directory'] as const
 
+/** Статьи раздела `/guides` для админки - черновики тоже. */
+export const adminArticlesKey = ['admin-articles'] as const
+
 export const cyclesKey = ['cycles'] as const
 
 export const activeCycleKey = ['active-cycle'] as const

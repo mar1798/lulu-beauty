@@ -26,6 +26,12 @@ export const BRANDS_HUB_PATH = '/brands'
 /** Страница бренда; после смены слага пересобирается и прежний адрес - он станет переадресацией. */
 export const brandPagePath = (slug: string): string => `/brands/${slug}`
 
+/** Оглавление статей: его меняет любое сохранение и удаление статьи. */
+export const GUIDES_HUB_PATH = '/guides'
+
+/** Страница статьи; после смены слага пересобирается и прежний адрес - он станет 404. */
+export const articlePagePath = (slug: string): string => `/guides/${slug}`
+
 /** Страница акции: её сохранение, включение и удаление пересобирают и её, и витрину с каруселью. */
 export const promotionPath = (slug: string): string => `/promotions/${slug}`
 

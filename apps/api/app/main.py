@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import scheduler
+from app.articles.router import router as articles_router
 from app.auth.router import router as auth_router
 from app.banners.router import router as banners_router
 from app.cart.router import router as cart_router
@@ -74,6 +75,7 @@ def create_app() -> FastAPI:
     app.include_router(orders_router)
     app.include_router(promotions_router)
     app.include_router(banners_router)
+    app.include_router(articles_router)
     app.include_router(promo_codes_router)
     app.include_router(owner_promo_codes_router)
     app.include_router(export_router)

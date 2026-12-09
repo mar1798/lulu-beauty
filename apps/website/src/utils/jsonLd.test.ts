@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { IProduct } from 'widgets/types'
-import { breadcrumbsLd, productLd, storeLd, variantUrl } from './jsonLd'
+import { articleLd, breadcrumbsLd, productLd, storeLd, variantUrl } from './jsonLd'
 import { DELIVERY_PAGE, infoBreadcrumbs } from './infoPages'
 import { INSTAGRAM_URL } from './contacts'
 
@@ -283,5 +283,37 @@ describe('политика возврата и доставка (8.6)', () => {
       expect(offer.seller).toEqual({ '@id': storeLd()['@id'] })
     }
     expect(JSON.stringify([storeLd(), single, group])).not.toMatch(/shipping/iu)
+  })
+})
+
+describe('статья (фаза 7)', () => {
+  const article = {
+    slug: 'spf',
+    title: 'Заголовок',
+    lead: 'Вводка.',
+    publishedAt: '2026-12-09T06:00:00Z',
+    updatedAt: '2026-12-10T06:00:00Z',
+  }
+
+  it('автор и издатель - узел магазина по его @id, даты из базы', () => {
+    const node = articleLd(article, null)
+    const store = storeLd()
+
+    expect(node['@type']).toBe('Article')
+    expect(node.headline).toBe('Заголовок')
+    expect(node.description).toBe('Вводка.')
+    expect(node.datePublished).toBe(article.publishedAt)
+    expect(node.dateModified).toBe(article.updatedAt)
+    expect((node.author as { '@id': string })['@id']).toBe(store['@id'])
+    expect((node.publisher as { '@id': string })['@id']).toBe(store['@id'])
+    expect(node.mainEntityOfPage).toEqual({ '@type': 'WebPage', '@id': node.url })
+    expect(String(node.url)).toMatch(/\/guides\/spf$/)
+  })
+
+  it('картинка - только когда она есть, своей у статьи нет', () => {
+    expect(articleLd(article, null)).not.toHaveProperty('image')
+    expect(articleLd(article, 'https://sululu.store/files/a.webp').image).toEqual([
+      'https://sululu.store/files/a.webp',
+    ])
   })
 })

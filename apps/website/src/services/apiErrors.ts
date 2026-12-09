@@ -89,6 +89,7 @@ export type ErrorScope =
   | 'admin.promoCode.participants'
   | 'admin.categories'
   | 'admin.brands'
+  | 'admin.articles'
   | 'admin.cycles'
   | 'admin.import'
   | 'admin.orders'
@@ -173,6 +174,15 @@ const MESSAGES: Record<string, string> = {
     (`pages/brands/[slug].tsx`) — текст на случай, если код всплывёт где-то ещё.
   */
   brand_moved: 'Страница бренда переехала на новый адрес - найдите бренд в списке брендов.',
+  // Статьи раздела `/guides` (`app/articles`). Черновик для сайта - такой же 404.
+  article_not_found: 'Статья не найдена - возможно, её уже удалили. Обновите страницу.',
+  article_slug_taken: 'Такой адрес (slug) уже занят другой статьёй - выберите другой.',
+  article_product_not_found:
+    'Одного из выбранных товаров больше нет в каталоге - уберите его и сохраните снова.',
+  article_category_not_found:
+    'Одной из выбранных категорий больше нет - уберите её и сохраните снова.',
+  // 422: опубликовать можно только статью с заголовком, вводкой и текстом.
+  article_incomplete: 'Чтобы опубликовать статью, заполните заголовок, вводку и текст.',
   category_parent_not_found: 'Выбранного раздела больше нет - обновите страницу и выберите заново',
   // Вложенность одна: раздел → подкатегория (`CategoryService._check_parent`).
   category_nesting_too_deep:
@@ -751,6 +761,7 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'admin.promoCode.participants': 'Не удалось загрузить использования промокода',
   'admin.categories': 'Не удалось изменить категории',
   'admin.brands': 'Не удалось изменить справочник брендов',
+  'admin.articles': 'Не удалось изменить статьи',
   'admin.cycles': 'Не удалось изменить сбор',
   'admin.import': 'Не удалось импортировать файл',
   'admin.orders': 'Не удалось загрузить заявки',
