@@ -8,7 +8,7 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the articles (`/guides`, `/guides/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`) and `/privacy`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the articles (`/guides`, `/guides/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
@@ -43,7 +43,8 @@ route.
 
 ## sitemap.xml
 
-`apps/website/src/pages/sitemap.xml.ts` — the only `getServerSideProps` in the app. It writes
+`apps/website/src/pages/sitemap.xml.ts` — one of the two `getServerSideProps` in the app (the other
+is `llms.txt.ts`, below). It writes
 XML into `res` and closes the response; the default export is a component that renders `null`
 and is never reached.
 
@@ -109,6 +110,37 @@ out, like brands.
 A product missing from the current buying round stays in the map: its page is alive and
 answers 200, and striking the URL out would tell the crawler it is gone. Only withdrawn
 products leave, because they have left the catalogue itself.
+
+## llms.txt
+
+`apps/website/src/pages/llms.txt.ts` (`SEO_PLAN.md`, 9.5) — a short Markdown file for AI
+systems, following the llms.txt convention (llmstxt.org): one `# Sululu` H1, a one-line `>`
+summary, then `##` sections — how to order and pay, delivery and returns, origin, contacts,
+the main pages — and, when the API answers, the **indexable** brand pages and articles, the
+same filter the sitemap uses (`isListedBrandIndexable`, `isArticleIndexable`; the `/guides`
+hub only when at least one article is indexable). Every link is absolute
+(`NEXT_PUBLIC_SITE_URL`): the file is read away from the site.
+
+It is a route like the sitemap, not a file in `public/`: the pure `buildLlmsTxt` in
+`src/utils/llmsTxt.ts` takes the short facts (where, how long, delivery cost, payment, how to
+order, confirmation, returns, the barcode line) from `src/utils/shopFacts.ts`, the page
+descriptions from `infoPages.ts`, Instagram and the bot from `contacts.ts` (no bot username in
+the environment, no bot line), and the brand and article lists from the API, so those parts
+follow the site by themselves. A few sentences are **repeated by hand**, as on `/delivery` and
+`/about`: delivery to the regions and Kazakhstan through intermediaries, the cost depending on
+the address, pickup by arrangement, and Korean brands coming straight from Korea. When one of
+those facts changes, edit `llmsTxt.ts` together with the pages (the list is in "Trust pages").
+The file states nothing beyond the owner's facts — no delivery price, no phone, and «напрямую
+из Кореи» only about Korean brands — and `llmsTxt.test.ts` holds it to the checkable part of
+that: no long dash, no phone-like number, no forbidden price claim, every link absolute,
+Kazakhstan present.
+
+Served as `text/plain; charset=utf-8` (what the convention's adopters serve; a browser shows
+it instead of downloading it), cached like the sitemap (`s-maxage=3600`). A failing brand or
+article list leaves those sections out; there is no `503`, because the rest of the file needs
+no API. robots.txt does not block it, and `robotsTxt.test.ts` lists it among the public paths.
+The major AI systems do not officially read llms.txt; it is cheap, and that is the whole case
+for it.
 
 ## Metadata
 
@@ -285,8 +317,9 @@ team or warehouse. `/contacts` lists the Instagram and the bot — no phone, no 
 therefore no `LocalBusiness`/`PostalAddress` markup. The bot's name comes from
 `NEXT_PUBLIC_TELEGRAM_BOT_USERNAME` (`telegramBotUrl` in `utils/contacts.ts`), as everywhere
 else. When the facts change, the table in the plan, `utils/shopFacts.ts`, the pages' prose, the
-meta descriptions in `utils/infoPages.ts`, `DeliveryNote` and the home FAQ answers in
-`utils/homeFaq.ts` change together.
+meta descriptions in `utils/infoPages.ts`, `DeliveryNote`, the home FAQ answers in
+`utils/homeFaq.ts` and the hand-written lines of `/llms.txt` (`utils/llmsTxt.ts`, see
+"llms.txt") change together.
 
 ### Promotion pages
 

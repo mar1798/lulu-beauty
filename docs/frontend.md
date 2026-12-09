@@ -32,7 +32,7 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 | Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                                      | Static                                                               |
 | Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/articles`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client                                          |
 | Errors        | `404`, `500`                                                                                                                                                                                                                                                                                                    | Static                                                               |
-| Crawlers      | `sitemap.xml`                                                                                                                                                                                                                                                                                                   | `getServerSideProps`, per request                                    |
+| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                                       | `getServerSideProps`, per request                                    |
 
 `delivery`, `about` and `contacts` are the trust pages (`SEO_PLAN.md`, phase 5): static text
 on the `InfoTemplate` widget, wrapped by `components/InfoPage.tsx` (meta, breadcrumbs and their
@@ -47,12 +47,13 @@ product page's one-sentence summary (`utils/productSummary.ts`, `ProductDetails`
 prop) and the delivery, Kazakhstan, payment and originality answers of the home FAQ
 (`utils/homeFaq.ts`, `HOME_FAQ`). That file is not the only
 place the facts are spelled out: the `/delivery` and `/about` section prose, the meta
-descriptions in `utils/infoPages.ts` and `components/DeliveryNote.tsx` repeat them, so a changed
+descriptions in `utils/infoPages.ts`, `components/DeliveryNote.tsx` and a few hand-written
+lines in `utils/llmsTxt.ts` (`/llms.txt`) repeat them, so a changed
 fact is edited in all of them together (the list is in [seo.md](seo.md#trust-pages)).
 
 Every page a person can open is static, which is why `next build` reports `/admin/*` as
-`○ (Static)`. The one `getServerSideProps` in the app is `sitemap.xml`, which nobody visits:
-it writes XML straight into `res` and renders nothing. See [seo.md](seo.md).
+`○ (Static)`. The only `getServerSideProps` in the app are `sitemap.xml` and `llms.txt`,
+which nobody visits: they write XML or text straight into `res` and render nothing. See [seo.md](seo.md).
 
 Build-time data shared by all static pages (categories, active cycle) goes through
 `src/services/staticData.ts`, which caches for 60s — the same TTL as the pages' `revalidate`,

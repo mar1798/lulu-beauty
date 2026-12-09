@@ -59,6 +59,7 @@ const PUBLIC_PATHS = [
   '/guides/spf-kruglyy-god',
   '/catalog/category/tonery',
   '/sitemap.xml',
+  '/llms.txt',
 ]
 
 interface IRule {
