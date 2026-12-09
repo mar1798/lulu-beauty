@@ -35,6 +35,7 @@ import {
 } from '@/services/endpoints/orders'
 import { activeCycleKey, isOrdersKey, isPromoCodesKey, orderKey } from '@/services/swrKeys'
 import { INSTAGRAM_URL } from '@/utils/contacts'
+import { productPath } from '@/utils/productPages'
 import { useLoginHref } from '@/hooks/useLoginHref'
 
 /**
@@ -74,8 +75,6 @@ import { useLoginHref } from '@/hooks/useLoginHref'
  */
 
 const NOT_FOUND = 404
-
-const productHref = (slug: string): string => `/catalog/${slug}`
 
 const OrderPage: React.FC = () => {
   const router = useRouter()
@@ -279,7 +278,7 @@ const OrderPage: React.FC = () => {
 
     // Скелетон в раскладке карточки заявки — она известна до ответа.
     if (isAuthLoading || isLoading || orderId === null) {
-      return <OrderDetails order={null} isLoading={true} buildProductHref={productHref} />
+      return <OrderDetails order={null} isLoading={true} buildProductHref={productPath} />
     }
 
     if (status === NOT_FOUND) {
@@ -326,7 +325,7 @@ const OrderPage: React.FC = () => {
     return (
       <OrderDetails
         order={order}
-        buildProductHref={productHref}
+        buildProductHref={productPath}
         isCurrentCycle={cycle !== null && cycle.id === order.cycleId}
         /*
           Отмену владельца покупатель не отзывает, и единственный обратный

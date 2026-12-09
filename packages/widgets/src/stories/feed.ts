@@ -131,6 +131,7 @@ import {
   IVariantSelectorProps,
   IProductGalleryProps,
   IProductGridProps,
+  IProductShelfProps,
   IProductImage,
   IProductPickerProps,
   IProductTemplateProps,
@@ -860,6 +861,13 @@ export const feedBreadcrumbs = (): IBreadcrumbsProps => ({
     { label: 'Каталог', link: { href: '/catalog' } },
   ],
   current: faker.commerce.productName(),
+})
+
+/** Полка под карточкой товара: четыре товара бренда и ссылка на его страницу. */
+export const feedProductShelf = (): IProductShelfProps => ({
+  ...feedProductGrid(),
+  title: 'Другие товары Anua',
+  link: { label: 'Все товары Anua', href: '/brands/anua' },
 })
 
 export const feedProductGrid = (): IProductGridProps => {

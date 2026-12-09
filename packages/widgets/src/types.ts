@@ -1726,10 +1726,29 @@ export interface IProductGridProps {
   priorityCount?: number
 }
 
+/**
+ * Полка товаров под карточкой товара: заголовок, ссылка «все» и сетка
+ * каталога. Карточки и их слоты - те же, что у `ProductGrid`.
+ */
+export interface IProductShelfProps extends Pick<
+  IProductGridProps,
+  'products' | 'buildHref' | 'categoryNames' | 'renderAction' | 'renderMediaAction'
+> {
+  /** Заголовок секции (`h2`): «Другие товары Anua», «Похожие товары». */
+  title: string
+  /** Ссылка рядом с заголовком: «Все товары Anua» на страницу бренда. */
+  link?: { label: string; href: string }
+}
+
 export interface IProductDetailsProps {
   product: IProduct
   /** Название категории: у товара приходит только `categoryId`. */
   categoryName?: string | null
+  /**
+   * Адрес страницы категории (`/catalog/category/<slug>`). Задан - метка
+   * категории над заголовком становится ссылкой, как метка бренда с `brandHref`.
+   */
+  categoryHref?: string
   /**
    * Адрес страницы бренда (`/brands/<slug>`). Задан - метка бренда над
    * заголовком становится ссылкой; адрес строит сайт, виджет маршрутов не знает.

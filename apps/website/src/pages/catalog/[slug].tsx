@@ -1,11 +1,11 @@
 import React, { useState } from 'react'
 import { useRouter } from 'next/router'
 import type { GetStaticPaths, GetStaticProps } from 'next'
-import type { IProduct } from 'widgets/types'
+import type { ICategory, IProduct } from 'widgets/types'
 import { Text } from 'widgets/atoms'
 import { Breadcrumbs, PurchaseFacts } from 'widgets/molecules'
 import { productImageAlt } from 'widgets/utils'
-import { ProductDetails } from 'widgets/organisms'
+import { ProductDetails, ProductShelf } from 'widgets/organisms'
 import { ProductTemplate } from 'widgets/templates'
 import { useCart } from '@/contexts/CartContext'
 import { SiteLayout } from '@/layouts/SiteLayout'
@@ -20,7 +20,15 @@ import { getProduct, listProducts, movedProductSlug } from '@/services/endpoints
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { brandPath } from '@/utils/brandPages'
+import { categoryPath, categorySection } from '@/utils/categoryPages'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
+import {
+  pickRelatedProducts,
+  productBreadcrumbs,
+  productPath,
+  RELATED_FETCH_SIZE,
+  shelfProduct,
+} from '@/utils/productPages'
 import { productSummary } from '@/utils/productSummary'
 import { productDescription, productTitle } from '@/utils/seo'
 import { PURCHASE_FACTS } from '@/utils/shopFacts'
@@ -75,18 +83,22 @@ const GONE = 410
 
 interface IProductPageProps {
   product: IProduct
-  /** У товара приходит только `categoryId` — имя резолвится здесь, на сервере. */
-  categoryName: string | null
   /**
-   * Раздел этой категории; `null` — категория верхнего уровня или её нет.
-   * Предложению-факту (`productSummary`) «что это» дают только подкатегории.
+   * Категория товара. У товара приходит только `categoryId` — категория
+   * резолвится здесь, на сервере; `null` — категории нет или она не нашлась.
    */
-  categoryParentId: string | null
+  category: ICategory | null
+  /** Раздел этой категории; `null` — категория сама раздел или её нет. */
+  section: ICategory | null
   /**
-   * Та же категория с разделом впереди — «Уход за лицом > Умывашки», в JSON-LD.
-   * Для категории верхнего уровня совпадает с `categoryName`.
+   * Полка «Другие товары {Бренд}» (`SEO_PLAN.md`, 3.4): до четырёх товаров
+   * бренда без этого. Пусто — полки нет.
    */
-  categoryPath: string | null
+  brandShelf: IProduct[]
+  /** Полка «Похожие товары»: та же категория, без товаров полки бренда. */
+  similarShelf: IProduct[]
+  /** Имена категорий для карточек полок — только тех, что на них есть. */
+  shelfCategoryNames: Record<string, string>
   /** Состояние сбора для кеша SWR — см. `services/swrFallback.ts`. */
   fallback: ISwrFallback
 }
@@ -143,20 +155,48 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       sharedActiveCycle().catch(() => null),
     ])
 
-    const category = categories.find(item => item.id === product.categoryId)
-    const section = categories.find(item => item.id === category?.parentId)
+    const category = categories.find(item => item.id === product.categoryId) ?? null
+    const brandSlug = product.brandInfo?.slug ?? null
+
+    /*
+      Полки под товаром (`SEO_PLAN.md`, 3.4) - два запроса публичного списка,
+      параллельно друг другу и уже после товара: бренд и категорию знает только
+      он. Порядок выдачи - каталожный по умолчанию (новинки первыми), из неё
+      полка берёт сначала то, что в наличии (`shelfOrder`).
+
+      Полка - не товар: упавший запрос оставляет её пустой, а страницу живой.
+      ISR закеширует страницу без полки на свои 60 секунд - это дешевле, чем
+      отдать вместо товара ошибку. Товар без бренда из справочника полки бренда
+      не получает: ссылаться «все товары» некуда.
+    */
+    const [brandCandidates, categoryCandidates] = await Promise.all([
+      brandSlug === null
+        ? []
+        : listProducts({ brand: brandSlug, pageSize: RELATED_FETCH_SIZE })
+            .then(page => page.items)
+            .catch(() => []),
+      category === null
+        ? []
+        : listProducts({ category: category.slug, pageSize: RELATED_FETCH_SIZE })
+            .then(page => page.items)
+            .catch(() => []),
+    ])
+
+    const related = pickRelatedProducts(product.id, brandCandidates, categoryCandidates)
+    const shelfCategoryIds = new Set(
+      [...related.brand, ...related.similar].map(item => item.categoryId)
+    )
 
     return {
       props: {
         product,
-        categoryName: category?.name ?? null,
-        categoryParentId: category?.parentId ?? null,
-        categoryPath:
-          category === undefined
-            ? null
-            : section === undefined
-              ? category.name
-              : `${section.name} > ${category.name}`,
+        category,
+        section: category === null ? null : categorySection(category, categories),
+        brandShelf: related.brand.map(shelfProduct),
+        similarShelf: related.similar.map(shelfProduct),
+        shelfCategoryNames: Object.fromEntries(
+          categories.filter(item => shelfCategoryIds.has(item.id)).map(item => [item.id, item.name])
+        ),
         fallback: activeCycleFallback(cycle),
       },
       revalidate: REVALIDATE_SECONDS,
@@ -225,17 +265,50 @@ function previewImage(product: IProduct): { url: string; alt: string } | undefin
   return image === undefined ? undefined : { url: image.url, alt: productImageAlt(product, image) }
 }
 
+/**
+ * Карточки полки - те же, что в каталоге: ссылка на товар, «в корзину» у
+ * того, что есть в сборе, и сердце избранного.
+ */
+function shelfCards(
+  products: IProduct[],
+  categoryNames: Record<string, string>
+): Pick<
+  React.ComponentProps<typeof ProductShelf>,
+  'products' | 'buildHref' | 'categoryNames' | 'renderAction' | 'renderMediaAction'
+> {
+  return {
+    products,
+    categoryNames,
+    buildHref: item => productPath(item.slug),
+    renderAction: item =>
+      item.inStock ? <AddToCartButton product={item} isCompact={true} /> : null,
+    renderMediaAction: item => <WishlistButton productId={item.id} productName={item.name} />,
+  }
+}
+
 /*
   Пропсы всегда полные: `fallback: 'blocking'` не отдаёт кадр без данных —
   страница либо отрендерена с товаром, либо это уже 404.
 */
 const ProductPage: React.FC<IProductPageProps> = ({
   product,
-  categoryName,
-  categoryParentId,
-  categoryPath,
+  category,
+  section,
+  brandShelf,
+  similarShelf,
+  shelfCategoryNames,
 }) => {
-  const path = `/catalog/${product.slug}`
+  const path = productPath(product.slug)
+  /*
+    Та же категория с разделом впереди — «Уход за лицом > Умывашки», в JSON-LD.
+    Для категории верхнего уровня - просто её имя.
+  */
+  const categoryTrail =
+    category === null
+      ? null
+      : section === null
+        ? category.name
+        : `${section.name} > ${category.name}`
   const { cart } = useCart()
 
   /*
@@ -305,14 +378,14 @@ const ProductPage: React.FC<IProductPageProps> = ({
   /*
     Одна цепочка на видимые крошки и на разметку: список в `BreadcrumbList`
     обязан совпадать с нарисованным звено в звено, а два отдельных массива
-    рано или поздно разъезжаются. Уровня категории тут пока нет — своей
-    страницы у неё тоже нет (задача 3.1 плана).
+    рано или поздно разъезжаются. Звенья категорий ведут на их страницы;
+    бренда в цепочке нет намеренно - см. `productBreadcrumbs`.
   */
-  const breadcrumbs = [
-    { name: 'Главная', path: '/' },
-    { name: 'Каталог', path: '/catalog' },
-    { name: product.name, path },
-  ]
+  const breadcrumbs = productBreadcrumbs(product, category, section)
+  const brandHref =
+    product.brandInfo === undefined || product.brandInfo === null
+      ? undefined
+      : brandPath(product.brandInfo.slug)
 
   return (
     <SiteLayout>
@@ -323,7 +396,7 @@ const ProductPage: React.FC<IProductPageProps> = ({
         image={previewImage(product)}
       />
 
-      <JsonLd data={productLd(product, categoryPath)} />
+      <JsonLd data={productLd(product, categoryTrail)} />
       <JsonLd data={breadcrumbsLd(breadcrumbs)} />
 
       <ProductTemplate
@@ -341,17 +414,18 @@ const ProductPage: React.FC<IProductPageProps> = ({
 
         <ProductDetails
           product={product}
-          categoryName={categoryName}
+          categoryName={category?.name ?? null}
+          /*
+            Метка категории - явная ссылка на её страницу (`SEO_PLAN.md`, 3.4),
+            рядом с названием; крошки выше ведут туда же и ещё к разделу.
+          */
+          categoryHref={category === null ? undefined : categoryPath(category.slug)}
           /*
             Метка бренда ведёт на страницу бренда (`SEO_PLAN.md`, 3.2) - адрес
             из справочника. Товар, сохранённый прошлым релизом без бренда из
             справочника, остаётся с меткой без ссылки.
           */
-          brandHref={
-            product.brandInfo === undefined || product.brandInfo === null
-              ? undefined
-              : brandPath(product.brandInfo.slug)
-          }
+          brandHref={brandHref}
           /*
             Предложение-факт вверху описания (`SEO_PLAN.md`, 9.3): что за
             товар, цена, куда доставят - одной фразой, которую можно
@@ -361,7 +435,7 @@ const ProductPage: React.FC<IProductPageProps> = ({
           */
           summary={productSummary(
             product,
-            categoryName === null ? null : { name: categoryName, parentId: categoryParentId }
+            category === null ? null : { name: category.name, parentId: category.parentId }
           )}
           selectedVariantId={selectedVariantId}
           onSelectVariant={selectVariant}
@@ -434,6 +508,34 @@ const ProductPage: React.FC<IProductPageProps> = ({
           */
           purchaseFacts={<PurchaseFacts facts={PURCHASE_FACTS} />}
         />
+
+        {/*
+          Полки под товаром (`SEO_PLAN.md`, 3.4): ссылки на соседние товары,
+          бренд и категорию - в HTML с сервера, их видит и поисковик. Пустая
+          полка не рисуется (`ProductShelf`).
+        */}
+        {product.brandInfo !== undefined && product.brandInfo !== null && (
+          <ProductShelf
+            title={`Другие товары ${product.brandInfo.name}`}
+            link={
+              brandHref === undefined
+                ? undefined
+                : { label: `Все товары ${product.brandInfo.name}`, href: brandHref }
+            }
+            {...shelfCards(brandShelf, shelfCategoryNames)}
+          />
+        )}
+
+        {category !== null && (
+          <ProductShelf
+            title="Похожие товары"
+            link={{
+              label: `Все товары категории «${category.name}»`,
+              href: categoryPath(category.slug),
+            }}
+            {...shelfCards(similarShelf, shelfCategoryNames)}
+          />
+        )}
       </ProductTemplate>
     </SiteLayout>
   )

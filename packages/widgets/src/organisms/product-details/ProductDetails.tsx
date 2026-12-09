@@ -60,6 +60,7 @@ const COMPACT_ACTION_WIDTH = 52
 export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   product,
   categoryName,
+  categoryHref,
   brandHref,
   selectedVariantId,
   onSelectVariant,
@@ -304,13 +305,24 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
               (brandHref === undefined ? (
                 <Badge tone="brand">{product.brand}</Badge>
               ) : (
-                <AppLink href={brandHref} className={styles.brandLink}>
+                <AppLink href={brandHref} className={styles.tagLink}>
                   <Badge tone="brand">{product.brand}</Badge>
                 </AppLink>
               ))}
-            {categoryName !== undefined && categoryName !== null && (
-              <Badge tone="brand">{categoryName}</Badge>
-            )}
+            {/*
+              Метка категории - так же ссылкой на её страницу (SEO_PLAN.md, 3.4):
+              крошки над карточкой ведут туда же, но метка стоит у названия, где
+              её и ищут глазами.
+            */}
+            {categoryName !== undefined &&
+              categoryName !== null &&
+              (categoryHref === undefined ? (
+                <Badge tone="brand">{categoryName}</Badge>
+              ) : (
+                <AppLink href={categoryHref} className={styles.tagLink}>
+                  <Badge tone="brand">{categoryName}</Badge>
+                </AppLink>
+              ))}
             {/* Вариант — такая же справочная метка, как марка и категория, и стоит с ними. */}
             {volume !== null && <Badge tone="brand">{volume}</Badge>}
           </span>

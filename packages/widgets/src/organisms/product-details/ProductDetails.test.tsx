@@ -45,6 +45,21 @@ describe('ProductDetails', () => {
     expect(screen.getByRole('link', { name: 'B:Lab' }).getAttribute('href')).toBe('/brands/b-lab')
   })
 
+  it('метка категории ведёт на страницу категории, когда адрес передан', () => {
+    const props = feedProductDetails()
+
+    const { unmount } = renderWidget(<ProductDetails {...props} categoryName="Тонер" />)
+    expect(screen.queryByRole('link', { name: 'Тонер' })).toBeNull()
+    unmount()
+
+    renderWidget(
+      <ProductDetails {...props} categoryName="Тонер" categoryHref="/catalog/category/toner" />
+    )
+    expect(screen.getByRole('link', { name: 'Тонер' }).getAttribute('href')).toBe(
+      '/catalog/category/toner'
+    )
+  })
+
   it('без написаний строки под заголовком нет', () => {
     const props = feedProductDetails()
     const product = { ...props.product, brandInfo: null, altNames: [] }

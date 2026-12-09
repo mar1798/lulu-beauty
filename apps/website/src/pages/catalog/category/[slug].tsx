@@ -26,6 +26,7 @@ import {
   subcategoriesOf,
 } from '@/utils/categoryPages'
 import { breadcrumbsLd, productListLd } from '@/utils/jsonLd'
+import { listingProduct } from '@/utils/productPages'
 import { CATEGORY_PURCHASE_FACTS } from '@/utils/shopFacts'
 import * as styles from '@/styles/brands.css'
 
@@ -74,16 +75,6 @@ interface ICategoryPageProps {
   /** Состояние сбора для кеша SWR — см. `services/swrFallback.ts`. */
   fallback: ISwrFallback
 }
-
-/**
- * Товар для сетки - без описаний. Карточке они не нужны, а в данных страницы
- * сотня описаний в двух видах (текст и HTML) - это сотни килобайт впустую.
- */
-const listingProduct = (product: IProduct): IProduct => ({
-  ...product,
-  description: null,
-  descriptionHtml: null,
-})
 
 /** Все товары категории (у раздела - с подкатегориями), страница за страницей. */
 const collectProducts = async (slug: string): Promise<IProduct[]> => {

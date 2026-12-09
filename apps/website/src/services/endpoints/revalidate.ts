@@ -17,7 +17,8 @@ export interface IRevalidateResult {
 /** Главная и каталог: их меняет любая правка товара, категории или сбора. */
 export const SHOWCASE_PATHS = ['/', '/catalog'] as const
 
-export const productPath = (slug: string): string => `/catalog/${slug}`
+/** Адрес страницы товара - один на весь сайт, его же ставят крошки и полки страницы товара. */
+export { productPath } from '@/utils/productPages'
 
 /** Оглавление брендов: его меняет любая правка справочника брендов. */
 export const BRANDS_HUB_PATH = '/brands'

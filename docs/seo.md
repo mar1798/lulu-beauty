@@ -496,9 +496,10 @@ it with `404 brand_moved` and the current slug, and the page redirects permanent
 same mechanism as renamed products below. A merge moves the merged brand's slugs to the target,
 so its old page redirects to the target's.
 
-**Links in.** The brand badge above a product's H1 links the brand page; the footer's
-«Магазин» column links `/brands` — the least intrusive place, since the header keeps its three
-main sections and the catalogue's brand filter stays a filter.
+**Links in.** The brand badge above a product's H1 links the brand page, and so does the
+«Другие товары {Бренд}» shelf under the product (see "Product page: breadcrumbs and shelves");
+the footer's «Магазин» column links `/brands` — the least intrusive place, since the header
+keeps its three main sections and the catalogue's brand filter stays a filter.
 
 ## Category pages
 
@@ -584,8 +585,62 @@ the old page into a 404 (the admin revalidates the old and the new path and both
 once). Building `former_slugs` for categories, as brands have, waits until it is needed —
 change category slugs rarely.
 
-**Links in.** Home page section tiles and the header search suggestions. The product page's
-category badge is not a link yet, and its breadcrumbs have no category level — both are 3.4.
+**Links in.** Home page section tiles and the header search suggestions; on every product
+page, the breadcrumbs (section and subcategory), the category badge above the H1 and the
+«Похожие товары» shelf's link (see the next section).
+
+## Product page: breadcrumbs and shelves
+
+`SEO_PLAN.md`, 3.4. Helpers in `src/utils/productPages.ts`, the page is
+`pages/catalog/[slug].tsx`.
+
+**Breadcrumbs** are «Главная / Каталог / {Раздел} / {Подкатегория} / {Товар}», the category
+levels linking the category pages — the same links `categoryBreadcrumbs` builds for the
+category page itself, so the two trails agree. A product in a section with no subcategory has
+one category level; a product with no category (or one that no longer exists) gets
+«Главная / Каталог / {Товар}». One array (`productBreadcrumbs`) feeds the visible
+`Breadcrumbs` and the `BreadcrumbList`.
+
+**The brand is not in the trail**, although the plan's example puts it there («… / Уход за
+лицом / Anua / товар»). Breadcrumbs state the site's hierarchy, and `/brands/anua` is not a
+child of the «Уход за лицом» page: a product belongs to one category tree, and a brand cuts
+across all of them. A `BreadcrumbList` with the brand inside the category chain would claim a
+nesting no page on the site has (and a Google result would show it). The brand is linked from
+the product in two other places instead: the badge above the H1 and the brand shelf below.
+
+**Explicit category link.** The category badge above the H1 links the product's own category
+page (`ProductDetails`'s `categoryHref`), next to the brand badge that already linked the brand.
+The breadcrumbs make the link explicit too, but they sit above the gallery in small type; the
+badge is where a reader looks for «what is this», and it costs nothing.
+
+**Shelves under the product** (the `ProductShelf` widget — the catalogue's `ProductGrid` with a
+section heading, so the cards are the same, actions included):
+
+- «Другие товары {Бренд}» — up to four other live products of the brand, with «Все товары
+  {Бренд}» to `/brands/<slug>`. Only for a product whose brand is in the directory
+  (`brandInfo`): without a slug there is no page to link.
+- «Похожие товары» — up to four from the product's own category (the subcategory; for a product
+  filed straight under a section, the section with its subcategories, as the filter does),
+  without the product itself and without anything already on the brand shelf, with «Все товары
+  категории «{Категория}»» to the category page.
+
+A shelf with nothing to show is not rendered — no heading over emptiness. Data comes in
+`getStaticProps`, so the links are in the server HTML: two `GET /products` calls (`brand=<slug>`
+and `category=<slug>`, `page_size=12`, the catalogue's default order — newest first), run in
+parallel once the product is known. Twelve leaves room for the exclusions (the product and up
+to four brand products) and for the shelf order: **in stock first, then the catalogue's
+default order** (`shelfOrder`, a stable sort), so a shelf offers what can be bought in this
+round, the result is deterministic for a given catalogue, and a large category's shelf shows
+its newest arrivals rather than a fixed handful. "In stock first" applies to those twelve, not
+to the whole category — the API has no stock-first order, and fetching whole categories for a
+shelf of four was not worth it. A failed call leaves its shelf empty and the product page
+alive. Shelf cards carry no descriptions and only the card's photo (`shelfProduct`), so eight
+of them add a few kilobytes to `__NEXT_DATA__`.
+
+**Freshness.** Saving a product revalidates its own page, not the shelves of the others that
+show it: those follow on the 60-second `revalidate` backstop, the same as brand and category
+pages after a product edit. Rebuilding every product of a brand on each save was not worth it
+for a shelf.
 
 ## URLs that survive a buying round
 
@@ -639,9 +694,7 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
 
 ## Not done yet
 
-Tracked in `SEO_PLAN.md`: the "other products of this brand" and related-products blocks, the
-category level in the product page's breadcrumbs and an explicit category link there (3.4),
-category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
+Tracked in `SEO_PLAN.md`: category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
 shipping waits for a delivery price, see "Structured data"),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to

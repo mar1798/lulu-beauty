@@ -71,6 +71,16 @@ on that same cold path production **hung**: a slug that does not exist returned 
 nor a skeleton, and the connection sat open for minutes. A crawler was the one visitor it
 worked for — Next renders blocking for bots regardless, and Googlebot got its 404 in 0.3s.
 
+Below the product, `catalog/[slug]` renders two `ProductShelf`s — «Другие товары {Бренд}» and
+«Похожие товары» (`SEO_PLAN.md`, 3.4). `getStaticProps` fills them from two parallel
+`listProducts` calls (`brand: <slug>` and `category: <slug>`, `pageSize: 12`) after the product
+resolves; `utils/productPages.ts` picks up to four per shelf (`pickRelatedProducts`: in stock
+first, no current product, no product on both shelves) and strips them to card data
+(`shelfProduct`). A failed call empties its shelf instead of failing the page. The breadcrumbs
+(`productBreadcrumbs`) go through the category and its section, and the category badge links
+the category page (`ProductDetails`'s `categoryHref`). SEO rules:
+[seo.md](seo.md#product-page-breadcrumbs-and-shelves).
+
 `brands/index` and `brands/[slug]` are the brand pages (`SEO_PLAN.md`, 3.2). The hub reads
 `GET /brand-pages` (`listBrandPages`) and renders the `BrandIndex` molecule inside
 `CatalogTemplate` (breadcrumbs in its `banner` slot). A brand page reads `GET /brands/{slug}`
@@ -133,7 +143,7 @@ Every admin mutation that changes what a visitor sees calls it: product create/u
 restore and its photo (plus the **previous** slug when the slug changed — old links still
 point at it), categories (`/`, `/catalog`, the category's page under its old and new slug,
 and the pages of the sections it left and joined; product edits reach category pages on the
-backstop, as they reach brand pages), brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
+backstop, as they reach brand pages — and the shelves on other products' pages), brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
 involved, the old slug too; product pages follow on the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
