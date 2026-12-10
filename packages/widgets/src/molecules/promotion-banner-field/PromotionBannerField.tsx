@@ -81,8 +81,8 @@ export const PromotionBannerField: FC<IPromotionBannerFieldProps & IBasicStyling
       </div>
 
       <p className={styles.spec}>
-        Рекомендуем {spec.width}×{spec.height} px, соотношение {spec.ratioLabel}. JPG, PNG или
-        WebP, до {Math.round(BANNER_MAX_BYTES / BYTES_IN_MB)} МБ. Края могут обрезаться.
+        Рекомендуем {spec.width}×{spec.height} px, соотношение {spec.ratioLabel}. JPG, PNG или WebP,
+        до {Math.round(BANNER_MAX_BYTES / BYTES_IN_MB)} МБ. Края могут обрезаться.
       </p>
 
       <div
