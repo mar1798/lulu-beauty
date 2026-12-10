@@ -17,6 +17,82 @@ describe('ProductDetails', () => {
     expect(container.firstElementChild).not.toBeNull()
   })
 
+  it('под заголовком видна строка русских написаний бренда и товара', () => {
+    const props = feedProductDetails()
+    const product = {
+      ...props.product,
+      brandInfo: { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'] },
+      altNames: ['тонер 9:1'],
+    }
+
+    renderWidget(<ProductDetails {...props} product={product} />)
+
+    const line = screen.getByText('Б Лаб / Би Лаб / тонер 9:1')
+    expect(line).toBeVisible()
+    // Сразу после заголовка, а не где-то внизу карточки.
+    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line)
+  })
+
+  it('метка бренда ведёт на страницу бренда, когда адрес передан', () => {
+    const props = feedProductDetails()
+    const product = { ...props.product, brand: 'B:Lab' }
+
+    const { unmount } = renderWidget(<ProductDetails {...props} product={product} />)
+    expect(screen.queryByRole('link', { name: 'B:Lab' })).toBeNull()
+    unmount()
+
+    renderWidget(<ProductDetails {...props} product={product} brandHref="/brands/b-lab" />)
+    expect(screen.getByRole('link', { name: 'B:Lab' }).getAttribute('href')).toBe('/brands/b-lab')
+  })
+
+  it('метка категории ведёт на страницу категории, когда адрес передан', () => {
+    const props = feedProductDetails()
+
+    const { unmount } = renderWidget(<ProductDetails {...props} categoryName="Тонер" />)
+    expect(screen.queryByRole('link', { name: 'Тонер' })).toBeNull()
+    unmount()
+
+    renderWidget(
+      <ProductDetails {...props} categoryName="Тонер" categoryHref="/catalog/category/toner" />
+    )
+    expect(screen.getByRole('link', { name: 'Тонер' }).getAttribute('href')).toBe(
+      '/catalog/category/toner'
+    )
+  })
+
+  it('без написаний строки под заголовком нет', () => {
+    const props = feedProductDetails()
+    const product = { ...props.product, brandInfo: null, altNames: [] }
+
+    renderWidget(<ProductDetails {...props} product={product} />)
+
+    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling?.textContent).not.toMatch(
+      / \/ /
+    )
+  })
+
+  it('предложение-факт видно текстом и стоит после описания', () => {
+    const props = feedProductDetails()
+    const summary = 'Марка Товар - тонер, 150 мл. Цена в Sululu - 2 240 сом.'
+
+    renderWidget(<ProductDetails {...props} summary={summary} />)
+
+    const line = screen.getByText(summary)
+    expect(line).toBeVisible()
+    const description = screen.getByText(props.product.description ?? '')
+    expect(
+      line.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_PRECEDING
+    ).toBeTruthy()
+  })
+
+  it('без предложения-факта строки нет', () => {
+    const props = feedProductDetails()
+
+    renderWidget(<ProductDetails {...props} summary={undefined} />)
+
+    expect(screen.queryByText(/Цена в Sululu/u)).toBeNull()
+  })
+
   it('каркас помечен как загружающийся', () => {
     const { container } = renderWidget(<ProductDetailsSkeleton />)
 
@@ -124,5 +200,20 @@ describe('ProductDetails и несколько объёмов', () => {
 
     expect(screen.getByRole('button', { name: 'В корзину' })).toBeInTheDocument()
     expect(screen.getByText('Сейчас товара нет в сборе')).toBeInTheDocument()
+  })
+
+  it('«коротко о покупке» стоит после кнопок, а не между ценой и ними', () => {
+    renderWidget(
+      <ProductDetails
+        {...feedProductDetails()}
+        action={<button type="button">В корзину</button>}
+        purchaseFacts={<section aria-label="Коротко о покупке">Доставка</section>}
+      />
+    )
+
+    const button = screen.getByRole('button', { name: 'В корзину' })
+    const facts = screen.getByRole('region', { name: 'Коротко о покупке' })
+
+    expect(button.compareDocumentPosition(facts) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })

@@ -26,6 +26,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.catalog.brands import brand_key
 from app.common.limits import (
     MAX_GIFT_QUANTITY,
     MAX_PRICE_CENTS,
@@ -44,8 +45,13 @@ DEFAULT_GIFT_TITLE = "Mystery box"
 
 
 def normalize_brand(brand: str) -> str:
-    """Brands are compared the way `/brands` collapses them: by case, without edge spaces."""
-    return brand.strip().casefold()
+    """Brands are compared the way the brand directory tells them apart (`brand_key`).
+
+    Case, spaces and punctuation do not count: "RoundLab", "Round Lab" and "ROUND-LAB" are
+    one brand. The migration that built the directory rewrote every product of such a group
+    to one spelling, so a promotion that named another one has to keep matching it.
+    """
+    return brand_key(brand)
 
 
 class Target(CamelModel):

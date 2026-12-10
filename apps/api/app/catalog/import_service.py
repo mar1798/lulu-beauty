@@ -13,13 +13,24 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.catalog.models import Category, Product, ProductVariant
-from app.catalog.schemas import SLUG_PATTERN, ImportRowErrorResponse, ImportSummaryResponse
+from app.catalog.brands import BrandIndex, normalize_names
+from app.catalog.gtin import InvalidGtinError, gtin_key, normalize_gtin
+from app.catalog.models import Brand, Category, Product, ProductSlugHistory, ProductVariant
+from app.catalog.schemas import (
+    SLUG_PATTERN,
+    ImportRowErrorResponse,
+    ImportSummaryResponse,
+    normalize_search_name,
+)
 from app.catalog.service import UNIQUE_VIOLATION, ProductService
 from app.catalog.shades import SHADE_LABEL_NAMES, normalize_shade, parse_shade_label, shade_key
+from app.catalog.slugs import slugify
 from app.common.limits import (
+    MAX_ALT_NAME_LENGTH,
     MAX_PRICE_CENTS,
+    MAX_PRODUCT_ALT_NAMES,
     MAX_PRODUCT_VARIANTS,
+    MAX_SEARCH_NAME_LENGTH,
     MAX_SHADE_LENGTH,
     MAX_VOLUME_ML,
 )
@@ -41,6 +52,23 @@ HEADER_ALIASES = {
     "оттенок": "shade",
     # What the shades are called on the page — the export's camelCase `shadeLabel`.
     "shadelabel": "shade_label",
+    # The short name for search results — the export's camelCase `searchName`, or the
+    # caption the admin form gives the field.
+    "searchname": "search_name",
+    "название_для_поиска": "search_name",
+    # "Как ещё называют" — the export's camelCase `altNames`, or the form's caption.
+    "altnames": "alt_names",
+    "как_ещё_называют": "alt_names",
+    "как_еще_называют": "alt_names",
+    # The variant's barcode — the export writes `gtin`; a price list says it in Russian,
+    # or by the name printed under the bars.
+    "штрихкод": "gtin",
+    "штрих_код": "gtin",
+    "штрихкод_(ean)": "gtin",
+    "ean": "gtin",
+    "ean13": "gtin",
+    "ean_13": "gtin",
+    "barcode": "gtin",
 }
 # The columns are String(255) in the database; past that the row failed at flush, which is
 # a 500 for the whole upload rather than one reported line.
@@ -62,20 +90,9 @@ _SLUG_CHUNK = 5000
 # The columns of a row that describe the *variant* rather than the product. A file carries
 # one row per variant, repeating the slug, so these are the only ones two rows of one
 # product are expected to disagree about.
-_VARIANT_FIELDS = ("price_cents", "volume_ml", "in_stock", "shade")
+_VARIANT_FIELDS = ("price_cents", "volume_ml", "in_stock", "shade", "gtin")
 TRUTHY_VALUES = {"true", "1", "yes", "y", "да"}
 FALSY_VALUES = {"false", "0", "no", "n", "нет"}
-
-# Practical transliteration, not GOST: a slug has to be readable, not reversible.
-# Mirrors packages/widgets/src/utils/slug.ts, which builds slugs for the same columns
-# from the admin forms.
-_TRANSLITERATION = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh",
-    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
-    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h", "ц": "ts",
-    "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu",
-    "я": "ya",
-}  # fmt: skip
 
 
 class ImportFileError(Exception):
@@ -89,12 +106,6 @@ class ImportRowError(Exception):
 def normalize_header(raw: str | None) -> str:
     normalized = (raw or "").strip().lower().replace(" ", "_").replace("-", "_")
     return HEADER_ALIASES.get(normalized, normalized)
-
-
-def slugify(value: str) -> str:
-    """A `SLUG_PATTERN`-shaped slug from arbitrary text (may be empty if nothing survives)."""
-    transliterated = "".join(_TRANSLITERATION.get(char, char) for char in value.lower())
-    return re.sub(r"[^a-z0-9]+", "-", transliterated).strip("-")[:255].strip("-")
 
 
 def category_name_from_slug(slug: str) -> str:
@@ -164,6 +175,22 @@ def parse_volume_ml(raw: str | None) -> int | None:
     if millilitres > MAX_VOLUME_ML:
         raise ImportRowError(f"слишком большой объём: {raw!r}")
     return millilitres
+
+
+def parse_alt_names(raw: str | None) -> list[str]:
+    """`"тонер 9:1, тонер би лаб"` → the product's "как ещё называют", tidied.
+
+    Comma- or semicolon-separated, the way the export writes it and the form shows it. An
+    empty cell is an empty list — it clears the field, like an empty `searchName`.
+    """
+    names = normalize_names(re.split(r"[,;]", raw or ""))
+    if len(names) > MAX_PRODUCT_ALT_NAMES:
+        raise ImportRowError(f"«как ещё называют»: не больше {MAX_PRODUCT_ALT_NAMES} вариантов")
+    if any(len(name) > MAX_ALT_NAME_LENGTH for name in names):
+        raise ImportRowError(
+            f"«как ещё называют»: каждый вариант не длиннее {MAX_ALT_NAME_LENGTH} символов"
+        )
+    return names
 
 
 def parse_in_stock(raw: str | None) -> bool:
@@ -327,30 +354,41 @@ class CatalogImportService:
 
     async def import_file(
         self, filename: str, content: bytes
-    ) -> tuple[ImportSummaryResponse, list[OrderPriceChange]]:
+    ) -> tuple[ImportSummaryResponse, list[OrderPriceChange], list[str]]:
         """Applies a price list, and reports the orders its prices moved.
 
         The price changes come back rather than being announced here: the customers are
         told over Telegram, which must not happen until the transaction the caller owns
-        has actually committed.
+        has actually committed. So do the slugs of the products the file created or
+        updated, for IndexNow, after that same commit.
         """
         try:
             # Off the event loop: openpyxl parsing a multi-megabyte upload is seconds of
             # blocking CPU, and the API is single-threaded — see export/service.py.
             rows = await anyio.to_thread.run_sync(parse_rows, filename, content)
         except ImportFileError as error:
-            return ImportSummaryResponse(
-                created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=str(error))]
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=str(error))]
+                ),
+                [],
+                [],
+            )
 
         header_error = validate_headers(rows)
         if header_error is not None:
-            return ImportSummaryResponse(
-                created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=header_error)]
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0,
+                    updated=0,
+                    errors=[ImportRowErrorResponse(row=0, message=header_error)],
+                ),
+                [],
+                [],
+            )
 
         categories = CategoryIndex(self._session, await self._load_categories())
-        brands_by_key = await self._load_brands()
+        brands = BrandIndex(self._session, await self._load_brands())
         # Which columns the file actually carries. An absent column must leave the existing
         # value alone: a supplier price list is name/slug/price and nothing else, and
         # writing the defaults for everything it omits wiped the brand, description and
@@ -364,7 +402,7 @@ class CatalogImportService:
         # of the file, and this process serves the shop, the bot and the scheduler from
         # one thread — a big price list held all three for as long as validation took.
         validated, errors = await anyio.to_thread.run_sync(
-            self._validate_rows, rows, columns, categories, brands_by_key
+            self._validate_rows, rows, columns, categories, brands
         )
 
         # Every product the file could touch, in one query rather than one per row. The
@@ -372,6 +410,13 @@ class CatalogImportService:
         # ~4 000 round-trips and grew linearly (2.2s, and a full catalogue far worse).
         existing = await self._load_products_by_slug(
             [str(fields["slug"]) for _, fields in validated]
+        )
+        # Slugs the file would create that are a renamed product's former address. The
+        # import is keyed by slug and never renames, so such a row can only mean a price
+        # list written before the rename — creating a product there would put a twin of
+        # the renamed one on the old URL and take its redirect away (`SlugInHistoryError`).
+        former = await self._load_moved_slugs(
+            [str(fields["slug"]) for _, fields in validated if str(fields["slug"]) not in existing]
         )
 
         # Taken before `_upsert` overwrites them: after the loop the ORM objects carry the
@@ -409,9 +454,24 @@ class CatalogImportService:
         # as a whole is filed. Not row 0: that one means "the whole file was refused", and
         # the page says exactly that over a file whose rows have in fact been applied.
         last_rows: dict[str, int] = {}
+        # Who holds each barcode, so that one is never on two live variants (see
+        # `GtinTakenError`). Kept current as the rows apply: a variant created by this
+        # file joins it, and one whose barcode a row changed simply stops matching.
+        # Loaded even for a file without a `gtin` column: a row can revive a withdrawn
+        # variant, which comes back with the barcode it had, and someone may have taken
+        # that barcode while it was withdrawn (see the check after `_upsert`).
+        gtin_holders = await self._load_gtin_holders()
 
         for row_number, fields in validated:
             slug = str(fields["slug"])
+            if slug in former:
+                self._report(
+                    errors,
+                    row_number,
+                    f"slug {slug} - прежний адрес товара {former[slug]}, он ведёт на "
+                    f"этот товар; укажите в файле {former[slug]}",
+                )
+                continue
             raw_volume = fields.get("volume_ml")
             volume_ml = raw_volume if isinstance(raw_volume, int) else None
             raw_shade = fields.get("shade")
@@ -435,12 +495,59 @@ class CatalogImportService:
                     )
                     continue
 
+            raw_gtin = fields.get("gtin")
+            if isinstance(raw_gtin, str):
+                holder = self._gtin_holder(
+                    gtin_holders,
+                    raw_gtin,
+                    slug,
+                    volume_ml,
+                    shade,
+                    has_volume_column=has_volume_column,
+                    has_shade_column=has_shade_column,
+                )
+                if holder is not None:
+                    self._report(
+                        errors,
+                        row_number,
+                        f"штрихкод {raw_gtin} уже указан у товара {holder} (возможно, снятого "
+                        "с продажи) - один штрихкод у одного варианта",
+                    )
+                    continue
+
             was_known = slug in existing
             try:
-                product = self._upsert(existing, fields, has_volume_column, has_shade_column)
+                product, variant = self._upsert(
+                    existing, fields, has_volume_column, has_shade_column
+                )
             except ImportRowError as error:
                 self._report(errors, row_number, str(error))
                 continue
+            if variant is not None and variant.gtin is not None:
+                # A row that gives a barcode was checked above, so a clash here is a
+                # withdrawn variant this row revived with its old barcode, which another
+                # variant took in the meantime (a withdrawn variant frees it). Left as is,
+                # one barcode would sit on two live variants: nothing but the services
+                # keeps it unique (see `ProductVariant.gtin`). The revived variant gives
+                # the barcode up instead, and the report says so.
+                taken = gtin_holders.get(gtin_key(variant.gtin))
+                if (
+                    taken is not None
+                    and taken[0] is not variant
+                    and taken[0].deleted_at is None
+                    and taken[0].gtin is not None
+                    and gtin_key(taken[0].gtin) == gtin_key(variant.gtin)
+                ):
+                    self._report(
+                        errors,
+                        row_number,
+                        f"вариант вернулся в продажу без штрихкода {variant.gtin}: пока он "
+                        f"был снят, этот штрихкод указали у товара {taken[1]} - один "
+                        "штрихкод у одного варианта",
+                    )
+                    variant.gtin = None
+                else:
+                    gtin_holders[gtin_key(variant.gtin)] = (variant, slug)
             last_rows[slug] = row_number
             # Remembered only once the row is applied: a refused row neither names a
             # variant nor prices a volume, and holding it against the next row would
@@ -477,6 +584,11 @@ class CatalogImportService:
         for product in touched.values():
             ProductService.refresh_display_fields(product)
 
+        # A brand this file invented for a row that was refused after all (a former slug,
+        # a repeated variant, a conflicting price) is no brand of any product: it would
+        # stay in the directory as "0 товаров", which only a merge can clear.
+        await brands.discard_unused(existing.values())
+
         try:
             await self._session.flush()
         except IntegrityError as error:
@@ -489,19 +601,23 @@ class CatalogImportService:
             # queued is still pending in the session — the router's commit would simply
             # replay the same conflict. A savepoint would not help for the same reason.
             await self._session.rollback()
-            return ImportSummaryResponse(
-                created=0,
-                updated=0,
-                errors=[
-                    ImportRowErrorResponse(
-                        row=0,
-                        message=(
-                            "во время импорта кто-то создал товар или категорию с таким же "
-                            "slug - повторите импорт"
-                        ),
-                    )
-                ],
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0,
+                    updated=0,
+                    errors=[
+                        ImportRowErrorResponse(
+                            row=0,
+                            message=(
+                                "во время импорта кто-то создал товар или категорию с таким же "
+                                "slug - повторите импорт"
+                            ),
+                        )
+                    ],
+                ),
+                [],
+                [],
+            )
 
         # A price list is not only a catalog edit. Orders still awaiting confirmation
         # quote these volumes, and until this ran, the mass path silently left them on
@@ -532,14 +648,18 @@ class CatalogImportService:
         )
         changes = await orders.reprice_variants(moved)
 
-        return ImportSummaryResponse(created=created, updated=updated, errors=errors), changes
+        return (
+            ImportSummaryResponse(created=created, updated=updated, errors=errors),
+            changes,
+            list(touched),
+        )
 
     def _validate_rows(
         self,
         rows: list[tuple[int, dict[str, str]]],
         columns: set[str],
         categories: CategoryIndex,
-        brands_by_key: dict[str, str],
+        brands: BrandIndex,
     ) -> tuple[list[tuple[int, dict[str, object]]], list[ImportRowErrorResponse]]:
         """Every row's fields with the line it came from, and the report for the rest.
 
@@ -558,9 +678,7 @@ class CatalogImportService:
 
         for row_number, row in rows:
             try:
-                validated.append(
-                    (row_number, self._validate_row(row, columns, categories, brands_by_key))
-                )
+                validated.append((row_number, self._validate_row(row, columns, categories, brands)))
             except ImportRowError as error:
                 if len(errors) < MAX_REPORTED_ERRORS:
                     errors.append(ImportRowErrorResponse(row=row_number, message=str(error)))
@@ -578,7 +696,7 @@ class CatalogImportService:
         row: dict[str, str],
         columns: set[str],
         categories: CategoryIndex,
-        brands_by_key: dict[str, str],
+        brands: BrandIndex,
     ) -> dict[str, object]:
         """The fields one line writes — only the ones its file actually has a column for.
 
@@ -632,6 +750,17 @@ class CatalogImportService:
                 fields["shade_label"] = label
         if "in_stock" in columns:
             fields["in_stock"] = parse_in_stock(row.get("in_stock"))
+        if "gtin" in columns:
+            # Per variant, like stock. An empty cell clears it — the export writes the
+            # column, so a blank is something the owner erased — and a file without the
+            # column leaves every barcode alone.
+            try:
+                fields["gtin"] = normalize_gtin(row.get("gtin"))
+            except InvalidGtinError as error:
+                raise ImportRowError(
+                    f"штрихкод не распознан: {row.get('gtin', '')!r} - нужен EAN из 8, 12, 13 "
+                    "или 14 цифр, как под штрихами на упаковке"
+                ) from error
         if "description" in columns:
             fields["description"] = row.get("description", "").strip() or None
             # The file's text replaces the one written in the admin editor, formatting
@@ -639,28 +768,45 @@ class CatalogImportService:
             # page over the description the file has just put in (see `rich_text.py`).
             fields["description_html"] = None
 
-        if "brand" in columns:
-            # Optional, unlike in the product form: a file is what the shop is stocked
-            # from, and one nameless brand is not a reason to reject the row it sits on.
-            # Such a product is invisible to the catalog's brand filter until the brand
-            # is filled in.
-            brand: str | None = row.get("brand", "").strip() or None
-            if brand is not None:
-                if len(brand) > MAX_TEXT_LENGTH:
-                    raise ImportRowError(f"бренд длиннее {MAX_TEXT_LENGTH} символов")
-                # One spelling per brand, whatever case the file happens to use: the brand
-                # column has no table behind it, so "round lab" would otherwise become a
-                # second brand alongside "Round Lab" and split the catalog filter in two.
-                # New brands register themselves, so case variants inside a single upload
-                # collapse onto the first row that named it.
-                brand = brands_by_key.setdefault(brand.lower(), brand)
-            fields["brand"] = brand
+        if "search_name" in columns:
+            # An empty cell clears it, as it does the description and the brand: the export
+            # writes the column out, so a blank is something the owner erased, and the title
+            # goes back to brand and name. A file without the column leaves it alone.
+            search_name = normalize_search_name(row.get("search_name"))
+            if search_name is not None and len(search_name) > MAX_SEARCH_NAME_LENGTH:
+                raise ImportRowError(
+                    f"название для поиска длиннее {MAX_SEARCH_NAME_LENGTH} символов"
+                )
+            fields["search_name"] = search_name
+
+        if "alt_names" in columns:
+            # The same rule as `searchName`: an empty cell clears it, no column leaves it.
+            fields["alt_names"] = parse_alt_names(row.get("alt_names"))
 
         if "category" in columns:
             # Last, so a row rejected further up never leaves a category behind with no
             # products in it. The relationship rather than `category_id`: a category this
             # file has just invented has no id until flush.
             fields["category"] = categories.resolve(row.get("category", ""))
+
+        if "brand" in columns:
+            # Optional, unlike in the product form: a file is what the shop is stocked
+            # from, and one nameless brand is not a reason to reject the row it sits on.
+            # Such a product is invisible to the catalog's brand filter until the brand
+            # is filled in.
+            raw_brand = " ".join(row.get("brand", "").split()) or None
+            if raw_brand is not None and len(raw_brand) > MAX_TEXT_LENGTH:
+                raise ImportRowError(f"бренд длиннее {MAX_TEXT_LENGTH} символов")
+            # The directory's brand, matched by name, former name or Russian spelling —
+            # "round lab", "ROUNDLAB" and "Роунд Лаб" (once the owner has given it that
+            # spelling) all land on "Round Lab". An unknown one is created, and the rows
+            # after it in the same file find it. After the category, the last check that
+            # can refuse the row here; a row refused later, in `run`, can still have
+            # created one, and `BrandIndex.discard_unused` drops it before the flush.
+            entry = brands.resolve(raw_brand) if raw_brand is not None else None
+            # The string follows the brand's name: the previous release reads only it.
+            fields["brand"] = entry.name if entry is not None else None
+            fields["brand_entry"] = entry
 
         return fields
 
@@ -676,8 +822,11 @@ class CatalogImportService:
         fields: dict[str, object],
         has_volume_column: bool,
         has_shade_column: bool,
-    ) -> Product:
+    ) -> tuple[Product, ProductVariant | None]:
         """Applies one row: the product it names, and the volume that row is about.
+
+        Returns the variant the row landed on too, or None when it priced several shades
+        at once — the caller keeps its barcode index by it.
 
         A row is a *volume*, and a file repeats the slug once per volume — that is how a
         supplier's price list is already written, and how the export writes it back.
@@ -719,8 +868,8 @@ class CatalogImportService:
             # Re-importing revives a previously discontinued product.
             product.deleted_at = None
 
-        self._upsert_variant(product, variant_fields, has_volume_column, has_shade_column)
-        return product
+        variant = self._upsert_variant(product, variant_fields, has_volume_column, has_shade_column)
+        return product, variant
 
     @staticmethod
     def _upsert_variant(
@@ -728,8 +877,8 @@ class CatalogImportService:
         variant_fields: dict[str, object],
         has_volume_column: bool,
         has_shade_column: bool,
-    ) -> None:
-        """The variant this row is about, created or updated in place.
+    ) -> ProductVariant | None:
+        """The variant this row is about, created or updated in place — and returned.
 
         Matched by (volume, shade), and updated rather than replaced, because a variant's
         id is what carts and pending orders hold: a price list that replaced the rows
@@ -780,9 +929,16 @@ class CatalogImportService:
                     "у товара несколько тонов - наличие указывается для каждого тона, "
                     "добавьте в файл колонку «тон»"
                 )
+            # A barcode is a shade's own, like stock. An empty cell here names no variant,
+            # so it clears nothing rather than every shade's barcode at once.
+            if variant_fields.get("gtin") is not None:
+                raise ImportRowError(
+                    "у товара несколько тонов - штрихкод указывается для каждого тона, "
+                    "добавьте в файл колонку «тон»"
+                )
             for row in candidates:
                 row.price_cents = price_cents
-            return
+            return None
 
         variant = candidates[0] if candidates else None
         if variant is None:
@@ -841,6 +997,9 @@ class CatalogImportService:
         variant.price_cents = price_cents
         if "in_stock" in variant_fields:
             variant.in_stock = bool(variant_fields["in_stock"])
+        if "gtin" in variant_fields:
+            raw_gtin = variant_fields["gtin"]
+            variant.gtin = raw_gtin if isinstance(raw_gtin, str) else None
         if has_volume_column:
             variant.volume_ml = volume_ml
         if has_shade_column:
@@ -848,6 +1007,41 @@ class CatalogImportService:
         for row in product.live_variants:
             if row.volume_ml == variant.volume_ml:
                 row.price_cents = price_cents
+        return variant
+
+    @staticmethod
+    def _gtin_holder(
+        holders: dict[str, tuple[ProductVariant, str]],
+        gtin: str,
+        slug: str,
+        volume_ml: int | None,
+        shade: str | None,
+        *,
+        has_volume_column: bool,
+        has_shade_column: bool,
+    ) -> str | None:
+        """The slug of another variant that holds this barcode now, or None if it is free.
+
+        "Another" is judged the way `_upsert_variant` matches a row to its variant: the
+        same product, and the same volume and shade where the file names them. A holder
+        whose barcode an earlier row of this file changed holds it no longer.
+        """
+        found = holders.get(gtin_key(gtin))
+        if found is None:
+            return None
+        variant, holder_slug = found
+        if (
+            variant.deleted_at is not None
+            or variant.gtin is None
+            or gtin_key(variant.gtin) != gtin_key(gtin)
+        ):
+            return None
+        same = (
+            holder_slug == slug
+            and (not has_volume_column or variant.volume_ml == volume_ml)
+            and (not has_shade_column or shade_key(variant.shade) == shade_key(shade))
+        )
+        return None if same else holder_slug
 
     async def _load_products_by_slug(self, slugs: list[str]) -> dict[str, Product]:
         """The products these rows will update, keyed by slug — chunked, not one big IN.
@@ -868,18 +1062,42 @@ class CatalogImportService:
             products.update({product.slug: product for product in result.scalars().all()})
         return products
 
+    async def _load_gtin_holders(self) -> dict[str, tuple[ProductVariant, str]]:
+        """Every live variant with a barcode, keyed by `gtin_key`, with its product's slug.
+
+        The whole catalogue rather than the file's products: a barcode is unique across
+        it. Tens or hundreds of rows. The variants are the session's own objects, so a
+        product this file also touches sees its rows' edits through them.
+        """
+        result = await self._session.execute(
+            select(ProductVariant, Product.slug)
+            .join(Product, Product.id == ProductVariant.product_id)
+            .where(ProductVariant.gtin.is_not(None), ProductVariant.deleted_at.is_(None))
+        )
+        return {
+            gtin_key(variant.gtin): (variant, slug)
+            for variant, slug in result.tuples().all()
+            if variant.gtin is not None
+        }
+
+    async def _load_moved_slugs(self, slugs: list[str]) -> dict[str, str]:
+        """Former slugs among these, each mapped to its product's current slug."""
+        moved: dict[str, str] = {}
+        unique = list(dict.fromkeys(slugs))
+        for start in range(0, len(unique), _SLUG_CHUNK):
+            result = await self._session.execute(
+                select(ProductSlugHistory.slug, Product.slug)
+                .join(Product, Product.id == ProductSlugHistory.product_id)
+                .where(ProductSlugHistory.slug.in_(unique[start : start + _SLUG_CHUNK]))
+            )
+            moved.update({old: current for old, current in result.tuples().all()})
+        return moved
+
     async def _load_categories(self) -> list[Category]:
         result = await self._session.execute(select(Category))
         return list(result.scalars().all())
 
-    async def _load_brands(self) -> dict[str, str]:
-        """Brands the catalogue already knows, keyed by lowercase spelling.
-
-        Soft-deleted products count: a brand left only on discontinued rows is
-        still the spelling the catalogue uses, and re-importing it under another
-        case would revive it as a second brand.
-        """
-        result = await self._session.execute(
-            select(Product.brand).where(Product.brand.is_not(None), Product.brand != "").distinct()
-        )
-        return {brand.lower(): brand for brand in result.scalars().all() if brand is not None}
+    async def _load_brands(self) -> list[Brand]:
+        """The whole brand directory — tens of rows, matched in memory per row."""
+        result = await self._session.execute(select(Brand))
+        return list(result.scalars().all())

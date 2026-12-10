@@ -1,6 +1,14 @@
 import type { GetServerSideProps } from 'next'
-import { listProducts } from '@/services/endpoints/catalog'
+import type { IProduct } from 'widgets/types'
+import { listBrandPages, listCategories, listProducts } from '@/services/endpoints/catalog'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
+import {
+  brandSitemapEntries,
+  buildSitemap,
+  STATIC_SITEMAP_ENTRIES,
+  type ISitemapEntry,
+} from '@/utils/sitemap'
+import { categorySitemapPaths } from '@/utils/categoryPages'
 import { publicConfig } from '@/сonfig'
 
 /**
@@ -11,10 +19,14 @@ import { publicConfig } from '@/сonfig'
  * Компонент здесь формальность — ответ дописан в `res` и закрыт до того, как
  * Next дойдёт до рендера.
  *
- * В карте только те адреса, которые **существуют сейчас**: главная, каталог и
- * страница каждого товара. Категории и бренды живут в query-параметрах
- * (`/catalog?category=…`) — это не отдельные страницы, и в карту они попадут,
- * когда появятся настоящими маршрутами (фаза 3 плана).
+ * В карте только те адреса, которые **существуют сейчас**: статические страницы
+ * (`STATIC_SITEMAP_ENTRIES` — главная, каталог, справочные, политика) и страница
+ * каждого товара. Оглавление брендов `/brands` стоит среди статики, а страницы
+ * брендов - только индексируемые (с текстом владельца и хотя бы двумя
+ * товарами, `utils/brandPages.ts`). Страницы категорий (`/catalog/category/<slug>`,
+ * 3.1 плана) - тоже только индексируемые: с двумя и больше товарами, у раздела -
+ * вместе с подкатегориями. Число товаров считается по тому же обходу каталога,
+ * что даёт адреса товаров, - отдельных запросов на категорию нет.
  *
  * Товар, которого нет в текущем сборе, из карты **не исчезает**: его страница
  * жива и отвечает 200, а вычеркнуть адрес из карты — сказать поисковику, что
@@ -28,6 +40,10 @@ import { publicConfig } from '@/сonfig'
  * У главной и каталога его нет: их содержимое собирается из всего каталога
  * сразу, и честной даты правки у них попросту не существует. `<changefreq>` и
  * `<priority>` не пишутся вовсе — поисковик игнорирует их с 2023 года.
+ *
+ * У товара с фотографией — `<image:image>` с главным фото (`SEO_PLAN.md`, 8.4):
+ * основной путь к магазину — поиск по фото, и карта сообщает поисковику, какая
+ * картинка принадлежит какой странице. Сборка XML — `utils/sitemap.ts`.
  */
 
 /** Потолок публичной ручки (`page_size` ≤ 100) — больше за запрос не отдадут. */
@@ -45,27 +61,6 @@ const SERVICE_UNAVAILABLE = 503
 /** Час — столько же, сколько живёт ISR-кеш витрины; карту незачем собирать чаще. */
 const CACHE_CONTROL = 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400'
 
-/** Адрес в карте: путь и, если он известен, момент последней правки. */
-interface ISitemapEntry {
-  path: string
-  lastModified?: string
-}
-
-/**
- * Статические публичные адреса. Приватное (корзина, заявки, вход) закрыто в `robots.txt`.
- *
- * Политика обработки данных здесь наравне с витриной: на неё ссылается бот в первом
- * сообщении, её ищут поиском по названию магазина, и закрывать её от индексации значило
- * бы прятать документ, который существует ровно затем, чтобы его нашли. `lastmod` у неё
- * нет по той же причине, что у главной: дата редакции живёт в самой странице, а честной
- * машинной даты правки у статического файла не существует.
- */
-const STATIC_ENTRIES: readonly ISitemapEntry[] = [
-  { path: '/' },
-  { path: '/catalog' },
-  { path: '/privacy' },
-]
-
 /**
  * `updatedAt` в виде, который понимает формат карты сайта (W3C Datetime).
  * Значение приходит из API строкой; нечитаемую дату лучше не писать вовсе,
@@ -77,27 +72,45 @@ function lastModified(updatedAt: string): string | undefined {
   return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
 }
 
-async function collectProductEntries(): Promise<ISitemapEntry[]> {
-  const entries: ISitemapEntry[] = []
+/** Все живые товары каталога, страница за страницей. */
+async function collectProducts(): Promise<IProduct[]> {
+  const products: IProduct[] = []
 
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     // Последовательно, а не пачкой: сколько всего страниц, известно только из
     // первого ответа.
     const chunk = await listProducts({ page, pageSize: PAGE_SIZE })
 
-    entries.push(
-      ...chunk.items.map(product => ({
-        path: `/catalog/${product.slug}`,
-        lastModified: lastModified(product.updatedAt),
-      }))
-    )
+    products.push(...chunk.items)
 
-    if (chunk.items.length === 0 || entries.length >= chunk.total) {
+    if (chunk.items.length === 0 || products.length >= chunk.total) {
       break
     }
   }
 
-  return entries
+  return products
+}
+
+function productEntry(product: IProduct): ISitemapEntry {
+  return {
+    path: `/catalog/${product.slug}`,
+    lastModified: lastModified(product.updatedAt),
+    // Главное фото — то же, что у карточки каталога и в `og:image`.
+    image: (product.images.find(image => image.isPrimary) ?? product.images[0])?.url,
+  }
+}
+
+/**
+ * Индексируемые страницы категорий. Отказ списка категорий карту не роняет,
+ * как и у брендов: страницы от этого отвечать не перестают, а карту поисковик
+ * перечитает через час.
+ */
+async function collectCategoryEntries(products: readonly IProduct[]): Promise<ISitemapEntry[]> {
+  try {
+    return categorySitemapPaths(await listCategories(), products).map(path => ({ path }))
+  } catch {
+    return []
+  }
 }
 
 /**
@@ -121,47 +134,24 @@ async function collectPromotionEntries(): Promise<ISitemapEntry[]> {
   }
 }
 
-const XML_ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&apos;',
-}
-
-/** Слаги совпадают с `^[a-z0-9-]+$`, но адрес сайта приходит из переменной окружения. */
-function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, character => XML_ESCAPES[character] ?? character)
-}
-
-function buildSitemap(entries: readonly ISitemapEntry[]): string {
-  const siteUrl = publicConfig('siteUrl')
-  const urls = entries
-    .map(entry => {
-      const loc = `<loc>${escapeXml(`${siteUrl}${entry.path}`)}</loc>`
-      const lastmod =
-        entry.lastModified === undefined
-          ? ''
-          : `<lastmod>${escapeXml(entry.lastModified)}</lastmod>`
-
-      return `  <url>${loc}${lastmod}</url>`
-    })
-    .join('\n')
-
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
-    urls,
-    '</urlset>',
-    '',
-  ].join('\n')
+/**
+ * Индексируемые страницы брендов. Отказ списка карту не роняет, как и у акций:
+ * поисковик, не увидевший их один раз, перечитает карту через час, а сами
+ * страницы от этого не перестают отвечать.
+ */
+async function collectBrandEntries(): Promise<ISitemapEntry[]> {
+  try {
+    return brandSitemapEntries(await listBrandPages())
+  } catch {
+    return []
+  }
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  let productEntries: ISitemapEntry[]
+  let products: IProduct[]
 
   try {
-    productEntries = await collectProductEntries()
+    products = await collectProducts()
   } catch {
     // Половина карты хуже её отсутствия: поисковик принял бы недостающие
     // адреса за снятые. 503 он перечитает, усечённый список — запомнит.
@@ -176,7 +166,13 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   res.setHeader('Content-Type', 'application/xml; charset=utf-8')
   res.setHeader('Cache-Control', CACHE_CONTROL)
   res.end(
-    buildSitemap([...STATIC_ENTRIES, ...(await collectPromotionEntries()), ...productEntries])
+    buildSitemap(publicConfig('siteUrl'), [
+      ...STATIC_SITEMAP_ENTRIES,
+      ...(await collectPromotionEntries()),
+      ...(await collectCategoryEntries(products)),
+      ...(await collectBrandEntries()),
+      ...products.map(productEntry),
+    ])
   )
 
   return { props: {} }

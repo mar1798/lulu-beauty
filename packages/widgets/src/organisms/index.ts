@@ -3,6 +3,7 @@
  */
 
 export * from './admin-banners-board/index'
+export * from './admin-brands-panel/index'
 export * from './admin-categories-panel/index'
 export * from './admin-checklist/index'
 export * from './admin-checklist-extra-dialog/index'
@@ -41,6 +42,7 @@ export * from './order-list/index'
 export * from './product-details/index'
 export * from './product-grid/index'
 export * from './product-picker/index'
+export * from './product-shelf/index'
 export * from './profile-form/index'
 export * from './promo-carousel/index'
 export * from './promotion-condition-builder/index'

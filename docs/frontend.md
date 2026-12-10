@@ -24,19 +24,36 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 ## Pages
 
-| Group         | Pages                                                                                                                                                                                                                                                                         | Rendering                          |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `promotions/[slug]`, `privacy`                                                                                                                                                                                                    | SSG + ISR (`privacy` is plain SSG) |
-| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                            | Static shell, client-rendered data |
-| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                    | Static shell, client-rendered data |
-| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                    | Static                             |
-| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client        |
-| Errors        | `404`, `500`                                                                                                                                                                                                                                                                  | Static                             |
-| Crawlers      | `sitemap.xml`                                                                                                                                                                                                                                                                 | `getServerSideProps`, per request  |
+| Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                       | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
+| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data                                   |
+| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data                                   |
+| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                                                               |
+| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client                                          |
+| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                  | Static                                                               |
+| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                     | `getServerSideProps`, per request                                    |
+
+`delivery`, `about` and `contacts` are the trust pages (`SEO_PLAN.md`, phase 5): static text
+on the `InfoTemplate` widget, wrapped by `components/InfoPage.tsx` (meta, breadcrumbs and their
+`BreadcrumbList`), with their paths, headings and meta copy in `utils/infoPages.ts`. The
+footer links them on every page (`SiteLayout`, column «Покупателям»), next to the Instagram
+and the bot in «Контакты». Their facts and where they come from: [seo.md](seo.md#trust-pages).
+The short facts in their summaries (where we deliver, how long, how to pay, how to order, the
+barcode line) live once in `utils/shopFacts.ts`, which also builds `PURCHASE_FACTS` — the
+«Коротко о покупке» block on `catalog/[slug]` (the `PurchaseFacts` molecule, rendered last on
+the page, under the «Похожие товары» shelf). Its fragments also build the
+product page's one-sentence summary (`utils/productSummary.ts`, `ProductDetails`'s `summary`
+prop) and the delivery, Kazakhstan, payment and originality answers of the home FAQ
+(`utils/homeFaq.ts`, `HOME_FAQ`). That file is not the only
+place the facts are spelled out: the `/delivery` and `/about` section prose, the meta
+descriptions in `utils/infoPages.ts`, `components/DeliveryNote.tsx` and a few hand-written
+lines in `utils/llmsTxt.ts` (`/llms.txt`) repeat them, so a changed
+fact is edited in all of them together (the list is in [seo.md](seo.md#trust-pages)).
 
 Every page a person can open is static, which is why `next build` reports `/admin/*` as
-`○ (Static)`. The one `getServerSideProps` in the app is `sitemap.xml`, which nobody visits:
-it writes XML straight into `res` and renders nothing. See [seo.md](seo.md).
+`○ (Static)`. The only `getServerSideProps` in the app are `sitemap.xml` and `llms.txt`,
+which nobody visits: they write XML or text straight into `res` and render nothing. See [seo.md](seo.md).
 
 Build-time data shared by all static pages (categories, active cycle) goes through
 `src/services/staticData.ts`, which caches for 60s — the same TTL as the pages' `revalidate`,
@@ -55,6 +72,48 @@ on that same cold path production **hung**: a slug that does not exist returned 
 nor a skeleton, and the connection sat open for minutes. A crawler was the one visitor it
 worked for — Next renders blocking for bots regardless, and Googlebot got its 404 in 0.3s.
 
+Below the product, `catalog/[slug]` renders two `ProductShelf`s — «Другие товары {Бренд}» and
+«Похожие товары» (`SEO_PLAN.md`, 3.4). `getStaticProps` fills them from two parallel
+`listProducts` calls (`brand: <slug>` and `category: <slug>`, `pageSize: 12`) after the product
+resolves; `utils/productPages.ts` picks up to four per shelf (`pickRelatedProducts`: in stock
+first, no current product, no product on both shelves) and strips them to card data
+(`shelfProduct`). A failed call empties its shelf instead of failing the page. The breadcrumbs
+(`productBreadcrumbs`) go through the category and its section, and the category badge links
+the category page (`ProductDetails`'s `categoryHref`). SEO rules:
+[seo.md](seo.md#product-page-breadcrumbs-and-shelves).
+
+`brands/index` and `brands/[slug]` are the brand pages (`SEO_PLAN.md`, 3.2). The hub reads
+`GET /brand-pages` (`listBrandPages`) and renders the `BrandIndex` molecule inside
+`CatalogTemplate` (breadcrumbs in its `banner` slot). A brand page reads `GET /brands/{slug}`
+(`getBrand`) and the brand's products through `listProducts({ brand: slug })`, up to three
+pages of 100, and renders them with the catalogue's `ProductGrid` (same card actions), the
+Russian spellings as the template's `summary` line under the H1, the owner's text as plain
+paragraphs (React text, so no markup from the admin is ever executed) and
+`BRAND_PURCHASE_FACTS` from `utils/shopFacts.ts` in `PurchaseFacts`. Like `catalog/[slug]` it
+is `fallback: 'blocking'`; `brand_moved` (`movedBrandSlug`) becomes a permanent redirect, and a
+brand with no live products or an unknown slug is a 404. Paths, headings, meta copy and the
+indexing rule live in `utils/brandPages.ts`; `PageMeta`'s `isNoindex` writes
+`noindex, follow`. The footer's «Магазин» column links `/brands`, and the brand badge above a
+product's H1 links its page (`ProductDetails`'s `brandHref`). SEO rules:
+[seo.md](seo.md#brand-pages).
+
+`catalog/category/[slug]` is the category page (`SEO_PLAN.md`, 3.1), at
+`/catalog/category/<slug>` — one segment below products, so a category slug can never shadow a
+product's. It finds the category in `sharedCategories()` (no separate endpoint; an unknown slug
+is a 404, and there is no slug history), reads its products through
+`listProducts({ category: slug })` (a section includes its subcategories, as the filter always
+did), up to three pages of 100 with descriptions stripped, and renders them like a brand page:
+`CatalogTemplate`, breadcrumbs in `banner`, `ProductGrid`, `CATEGORY_PURCHASE_FACTS` in
+`PurchaseFacts`, and the section's non-empty subcategories as `CategoryTiles` in the `filter`
+slot. An empty category renders 200 with `WantedProductPrompt`. Paths, meta copy, product
+counts and the indexing rule live in `utils/categoryPages.ts`. The home page's section tiles
+and the header search's category rows link these pages; the catalogue's category select stays
+a `?category=` filter (shallow, so it never reaches the server), and `src/proxy.ts` — the
+site's only Next proxy (middleware), matcher `/catalog` — 308-redirects an entry request whose
+only parameter is `category` to the category page (`legacyCategoryRedirectPath`). The
+catalogue's canonical stays `/catalog` for every view. SEO rules:
+[seo.md](seo.md#category-pages).
+
 ## Keeping the public pages fresh
 
 `revalidate: 60` alone makes an edit in the admin take up to a minute **and one extra
@@ -65,7 +124,8 @@ the old one and concluded it had not saved.
 So the admin invalidates explicitly. `pages/api/revalidate.ts` takes `{"paths": [...]}`,
 checks the caller's role through `/users/me` (the route sits on the public domain, and a
 logged-in customer is not enough), resets `staticData`, and calls `res.revalidate` on each
-path. Paths are checked against a closed list — `/`, `/catalog`, `/catalog/<slug>`, `/promotions/<slug>` — because
+path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/catalog/<slug>`,
+`/catalog/category/<slug>`, `/brands/<slug>`, `/promotions/<slug>` — because
 revalidating costs a fetch and a render, and the slug shape matches the backend's
 `SLUG_PATTERN`. The paths are rebuilt in parallel, and a failure on one doesn't stop the rest;
 only a real one lands in `failed`, since a page that isn't in the cache yet is simply
@@ -82,11 +142,27 @@ throws and returns nothing on purpose — the save has already succeeded, and `r
 is still there as the backstop, so a failed rebuild belongs in the console, not in a toast.
 Every admin mutation that changes what a visitor sees calls it: product create/update/delete/
 restore and its photo (plus the **previous** slug when the slug changed — old links still
-point at it), categories, cycles, promotions (save, switch, delete — `/`, `/catalog` for the
+point at it), categories (`/`, `/catalog`, the category's page under its old and new slug,
+and the pages of the sections it left and joined; product edits reach category pages on the
+backstop, as they reach brand pages — and the shelves on other products' pages), brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
+involved, the old slug too; product pages follow on the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
 `/catalog`: it can touch hundreds of products at once, and their pages are left to the
 60-second backstop.
+
+## Brand directory
+
+`/admin/brands` (`pages/admin/brands.tsx`, widget `AdminBrandsPanel`) lists the directory from
+`GET /admin/brands/directory` (`brandDirectoryKey`) and edits a brand in place — name, slug,
+Russian spellings and former spellings, the lists typed comma-separated — or merges it into
+another after a `useConfirm`. The edit form also takes the brand page's text
+(`description`, a plain textarea, 2000 characters; empty erases it), and each row says
+whether the text exists. Calls in `services/endpoints/admin.ts` (`listBrandDirectory`,
+`updateBrand`, `mergeBrand`); codes `brand_not_found`, `brand_name_taken`, `brand_slug_taken`,
+`brand_merge_self`, scope `admin.brands`. A save also invalidates `isAdminBrandsKey`, the
+product form's suggestions. Brands are never created here: the product form's "Производитель"
+combobox and the import create them. Rules: [domain.md](domain.md#brands-live-in-a-directory).
 
 ## Catalog banners
 
@@ -388,7 +464,7 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   `CatalogSearch`: the widget draws the field and the dropdown — on a narrow screen a
   magnifier that opens the same drawer the burger does, with field and results inside it —
   and the site owns the request (`GET /search/suggest`, debounced) and the addresses each
-  row leads to: `/catalog?category=…`, `/catalog?brand=…`, `/catalog/<slug>`, and
+  row leads to: `/catalog/category/<slug>`, `/catalog?brand=…`, `/catalog/<slug>`, and
   `/catalog?q=…` for Enter. The field empties itself on `routeChangeComplete`, since a row
   opened with the mouse is an ordinary link and passes through no callback.
 
@@ -413,7 +489,9 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   `TelegramMiniAppSession`, …).
   Anything purely visual belongs in `widgets` instead.
   `AddToCartButton` takes the whole product plus an optional `variantId`: on the product
-  page the page owns the choice of variant, and in the catalogue grid — where there is no
+  page the page owns the choice of variant (and keeps it in the URL as `?variant=<id>`, which
+  also preselects it on arrival — the per-variant URLs of the structured data, see
+  [seo.md](seo.md#structured-data-json-ld)), and in the catalogue grid — where there is no
   room to choose — a product sold in several variants turns the button into a link to its
   page rather than silently adding the cheapest one. That link is still gated on the cycle:
   with no open cycle it greys out with the same tooltip as every other "+", or it would be
@@ -741,6 +819,57 @@ pageNumber) - 1) * (page?.pageSize ?? PAGE_SIZE)` (pagination is page-by-page, a
 The `Header`'s `logoNote` slot is kept for a short seasonal caption next to the logo;
 `SiteLayout` currently passes nothing to it.
 
+## Analytics
+
+Google Analytics 4, on the public pages only (`SEO_PLAN.md` 9.6). Off unless the build has
+`NEXT_PUBLIC_GA_MEASUREMENT_ID` ([environment.md](environment.md)); the owner's setup and the
+AI-chat segment are under "Measurement" in [seo.md](seo.md#measurement).
+
+- **`src/utils/analytics.ts`** — the pure part, tested in `analytics.test.ts`:
+  `normalizeMeasurementId` (anything not `G-` + letters/digits is `null`, i.e. off — the value
+  goes into a script URL), `isAdminPath` / `shouldLoadAnalytics` (`/admin` and `/admin/…` never,
+  `/administration` would not match), `pagePath`, `pageLocation` (keeps the query for `utm_*`,
+  drops the fragment — inside the Mini App that is `#tgWebAppData=…`, Telegram's signed user
+  data) and `GTAG_CONFIG`.
+- **`src/components/Analytics.tsx`**, mounted once in `_app` (not in `SiteLayout`: the
+  route-change subscription has to outlive the page). It sets up `dataLayer`/`gtag` itself — no
+  inline script — and renders `next/script` for `gtag.js` with **`lazyOnload`**: the library
+  loads once the browser is idle after `load`, so it never competes with the LCP photo or
+  hydration, and page views raised before that wait in the `dataLayer` queue. The price is
+  that a visitor who leaves before the page has fully loaded is not counted.
+- **Page views are sent by the component, never by GA on its own.** `config` carries
+  `send_page_view: false`; a `page_view` goes out for the first address and on
+  `routeChangeComplete`, only when the **path** changes — catalog filters, search and the
+  product's `?variant=` live in the query and would otherwise each count as a view. The GA4
+  stream's Enhanced measurement option "Page changes based on browser history events" must be
+  **off**, or every client-side navigation is counted twice (owner step in seo.md).
+- **Titles are sent, not left to GA.** Each `page_view` carries `page_title: document.title`.
+  Left out, `gtag.js` reads the title when it works through the queue — with `lazyOnload`
+  every view queued before the library arrived would get the last page's title. And
+  `routeChangeComplete` fires before `next/head` has written the new `<title>` (it batches
+  the head update in a microtask), so a route-change view is sent from a `setTimeout(0)`, by
+  which point the title is the new page's.
+- **Admin.** The tag is not rendered on `/admin/*`; if `gtag.js` is already loaded (the owner
+  walked into the admin from a public page), no page view is sent there and
+  `window['ga-disable-G-…']` is raised, GA's own off switch, so Enhanced measurement events stay
+  quiet too. It is lowered again on the way back, and the same public page counts again.
+- **Tested.** `components/Analytics.test.ts` mounts the component with a mocked router and
+  reads `window.dataLayer`: one view on mount, none for a query-only change, none from `/admin`
+  (with the off switch raised), one again on the way back, the title of the new page and the
+  `page_referrer` chain.
+- **No personal data.** No `user_id`, no Telegram id, no name or phone — nothing from
+  `AuthContext` reaches GA. `allow_google_signals` and `allow_ad_personalization_signals` are
+  `false` in code. GA4 does not store IP addresses, so there is no `anonymize_ip` to set.
+- **`/privacy`** gets a "Статистика посещений" section, a sentence about Google after the
+  third-parties list (not in it: that list is the _necessary_ parties, and the shop works the
+  same without GA), the purposes lead-in scoped to account data ("Данные аккаунта нужны ровно
+  для трёх целей") plus a sentence on statistics as a separate purpose, the legal basis scoped
+  to account data, a sentence in the summary, and the revision date `2026-12-09` —
+  **only in a build with the measurement ID**. Without it the policy is the 2026-11-10 text,
+  word for word: the policy describes what that build does. The section sits second to last
+  so that "раздел 8" (account deletion) keeps its number. Change `GTAG_CONFIG` and that section
+  changes with it.
+
 ## Configuration
 
 `src/сonfig.ts` (Cyrillic `с`!) exposes `publicConfig(key)` and `serverConfig(key)`. Server
@@ -763,7 +892,14 @@ of a live WordPress integration.
   inline script. Read the reports before promoting it. `X-Frame-Options` is deliberately
   absent: it cannot express "allow Telegram only", which `frame-ancestors` does — the site
   runs as a Mini App inside `web.telegram.org`. **Adding any third-party script, iframe or API
-  host means editing that policy**, or it silently breaks in the browser. Both policies report
+  host means editing that policy**, or it silently breaks in the browser. The only foreign
+  hosts besides Telegram are Google Analytics 4's, from Google's list for GA without Ads
+  features (developers.google.com/tag-platform/security/guides/csp): `www.googletagmanager.com`
+  in `script-src`, `img-src` and `connect-src`, `*.google-analytics.com` in `img-src` and
+  `connect-src`, and `*.analytics.google.com` in `connect-src` — narrower than Google's
+  `*.google.com`; a violation report would say if that is ever too narrow. They are listed in
+  every build, with or without a measurement ID. `src/utils/csp.test.ts` loads the config and
+  checks them, that no Ads hosts crept in, and the `Referrer-Policy`. Both policies report
   violations to `pages/api/csp-report.ts` (described above), so "read the reports" means
   `docker compose logs website | grep csp-violation` on the server, not a browser console.
 - **`rewrites()`** proxies `/files/:path*` to `${API_BASE_URL}/files/:path*` so product images

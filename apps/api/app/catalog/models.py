@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    func,
     text,
 )
 from sqlalchemy import Enum as SAEnum
@@ -51,8 +52,67 @@ class Category(UUIDPrimaryKeyMixin, Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("categories.id", ondelete="SET NULL"), index=True
     )
+    # The owner's text for the category page (`SEO_PLAN.md`, 3.3): what the category is and
+    # how to choose in it. Plain text, paragraphs split by a blank line, tidied like a
+    # brand's (`normalize_description`); None until written. Not in the public
+    # `GET /categories` list — every page carries that list, the text only its own page.
+    # `MAX_CATEGORY_DESCRIPTION_LENGTH` is enforced by the request schema, not the column.
+    description: Mapped[str | None] = mapped_column(Text)
 
     products: Mapped[list["Product"]] = relationship(back_populates="category")
+
+
+class Brand(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A brand of the catalogue — one row per brand, however the files spell it.
+
+    The brand used to be only a free string on the product, and the catalogue collected
+    its spellings ("RoundLab" and "Round Lab", "Centelian24" and "Centellian24"). This is
+    the directory the product points at now (`Product.brand_id`), the one the brand
+    pages (`SEO_PLAN.md`, 3.2) are built on. `Product.brand` stays, kept equal to `name`
+    on every write, because the release before this one still reads it — see
+    `docs/backend.md`, "Brand directory".
+
+    Three lists of other names, each with its own job:
+
+    - `alt_names` — the Russian spellings people actually search by ("Б Лаб", "Би Лаб").
+      Public: shown on the product page and written into `alternateName`. Filled by the
+      owner, never guessed.
+    - `aliases` — spellings the catalogue used to have: the name of a brand merged into
+      this one, the name before a rename. Never shown; the import and the `?brand=`
+      filter recognise them, so an old price list or an old link keeps meaning this brand.
+    - `former_slugs` — addresses the brand used to have; the brand page answers them with
+      `brand_moved`, and the site redirects permanently.
+
+    `description` is the owner's text for the brand page (`SEO_PLAN.md`, 3.2): plain text,
+    never written by code. A brand page is indexable only once it has one.
+
+    Arrays rather than side tables: there are tens of brands and a handful of names on
+    each, always read and written whole with the row. Like `ProductImage.volumes_ml`,
+    they are assigned whole and never mutated in place.
+    """
+
+    __tablename__ = "brands"
+
+    name: Mapped[str] = mapped_column(String(255))
+    # `brand_key(name)`: lower case, letters and digits only. Unique, so "RoundLab" and
+    # "Round Lab" can never be two brands again — which is the reason the table exists.
+    # Written by `BrandService`, not generated: the rule is Unicode-aware Python
+    # (`str.isalnum`), and Postgres' character classes depend on the locale.
+    name_key: Mapped[str] = mapped_column(String(255), unique=True)
+    # Lower-case latin, `SLUG_PATTERN`: the address of the brand's page to be.
+    slug: Mapped[str] = mapped_column(String(255), unique=True)
+    alt_names: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    aliases: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    former_slugs: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    # Plain text, paragraphs split by a blank line; None until the owner writes it.
+    # `MAX_BRAND_DESCRIPTION_LENGTH` is enforced by the request schema, not the column.
+    description: Mapped[str | None] = mapped_column(Text)
 
 
 class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -114,7 +174,33 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # a product whose description never went through the editor — the page then shows
     # `description` with its line breaks, which is what it always did.
     description_html: Mapped[str | None] = mapped_column(Text)
+    # The brand's name as a plain string — a copy of `brand_entry.name`, kept in step by
+    # every write (`BrandService`), because the previous release reads nothing else. Code
+    # that wants the brand itself reads `brand_entry`. NULL for a product without a brand.
     brand: Mapped[str | None] = mapped_column(String(255))
+    # The brand in the directory. Nullable: a file may leave the brand cell empty, and
+    # a product inserted by the previous release (after a rollback) carries only the
+    # string until it is saved again. Loaded with the product every time (`selectin`):
+    # every response carries it, and a lazy load in an async session is an error, not
+    # a query. `SET NULL` because a brand is only ever deleted by a merge, which moves
+    # its products first.
+    brand_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("brands.id", ondelete="SET NULL"), index=True
+    )
+    # "Как ещё называют": up to `MAX_PRODUCT_ALT_NAMES` short Russian names people search
+    # the product by ("тонер 9:1"). Shown under the heading of the product page together
+    # with the brand's own `alt_names`, and written into the product's `alternateName`
+    # (`docs/seo.md`). Filled by the owner; empty for most of the catalogue.
+    alt_names: Mapped[list[str]] = mapped_column(
+        ARRAY(String(255)), default=lambda: [], server_default=text("'{}'")
+    )
+    # A short name for search results, written by the owner: "Тонер B:Lab 9:1 Perfect
+    # Balance" for a product whose catalogue name is a supplier's sixty-character English
+    # line. The site puts it at the head of the product page's `<title>` so that the price
+    # fits after it (`docs/seo.md`); NULL means "brand and name, as always". Shown nowhere
+    # else — the page itself keeps the full name. Capped at `MAX_SEARCH_NAME_LENGTH` by the
+    # schemas, not by the column, so the cap can move without a migration.
+    search_name: Mapped[str | None] = mapped_column(String(255))
     # NULL when `brand` is, which is what keeps the search arm behaving exactly as it did
     # against the raw column: a product with no brand matches no brand query.
     brand_norm: Mapped[str | None] = mapped_column(String(255), _norm("brand"))
@@ -155,6 +241,7 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     category: Mapped["Category | None"] = relationship(back_populates="products")
+    brand_entry: Mapped["Brand | None"] = relationship(lazy="selectin")
     images: Mapped[list["ProductImage"]] = relationship(
         back_populates="product", order_by="ProductImage.sort_order"
     )
@@ -255,6 +342,13 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             postgresql_nulls_not_distinct=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
+        # The lookup behind "is this barcode already on another variant": by the padded
+        # GTIN-14 form, as `gtin_key` compares them. Not unique, on purpose — see `gtin`.
+        Index(
+            "ix_product_variants_live_gtin_key",
+            text("lpad(gtin, 14, '0')"),
+            postgresql_where=text("deleted_at IS NULL AND gtin IS NOT NULL"),
+        ),
     )
 
     product_id: Mapped[uuid.UUID] = mapped_column(
@@ -269,6 +363,36 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     price_cents: Mapped[int] = mapped_column(Integer)
     in_stock: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # The barcode off the package (EAN-13 mostly), digits only — see `catalog/gtin.py`.
+    # NULL until the owner fills it in, and the markup leaves it out then. One barcode
+    # belongs to one live variant across the catalogue, withdrawn products included
+    # (`ProductService._require_unique_gtins`, the import's own check): two rows with
+    # one barcode are one item listed twice. The rule lives in the service rather than
+    # in a unique index, because the variants table is reconciled in place and an index
+    # checked row by row would refuse an ordinary swap of two barcodes halfway through.
+    gtin: Mapped[str | None] = mapped_column(String(14))
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     product: Mapped["Product"] = relationship(back_populates="variants")
+
+
+class ProductSlugHistory(Base):
+    """An address a product used to have, so that the old URL can redirect to the new one.
+
+    Written by `ProductService.update` whenever a product's slug changes — the only path
+    that renames one (the import is keyed by slug and never does). Rows point at the
+    *product*, not at the next slug, so a chain of renames A → B → C resolves to C in one
+    hop: both A and B name the product, and the product knows its current slug.
+
+    A slug is never live and in history at once: a product taking back one of its old
+    slugs deletes the row, and a slug in history is refused to every other product
+    (`slug_in_history`) — see `docs/seo.md`, "URLs that survive a buying round".
+    """
+
+    __tablename__ = "product_slug_history"
+
+    slug: Mapped[str] = mapped_column(String(255), primary_key=True)
+    product_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

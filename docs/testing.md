@@ -53,7 +53,10 @@ gives the product at least one variant — that is an invariant of the catalogue
 of the admin form — and takes `variants=[(volume_ml, price_cents, in_stock), …]` for a product
 sold in several. A product in shades is easiest built through `ProductService.create` with
 `VariantSpec(…, shade=…)`, as `tests/integration/test_shades_db.py` does — that also runs the
-shade rules the factory would skip. `make_product_image` takes `volumes_ml`/`shades` tags.
+shade rules the factory would skip. `make_product_image` takes `volumes_ml`/`shades` tags. `make_product(brand=…)` resolves the brand
+through the brand directory as the service does (the product gets `brand_id`, and its string is
+the brand's name); `legacy_brand=True` writes the string alone — what a product saved by the
+release before the directory looks like.
 `variant_id(product)` is how a test names the volume a cart or an order is about; asked for a product sold in several without naming one, it fails rather than guessing.
 
 Single test:
@@ -91,6 +94,21 @@ requests to pin down what happens when several ticks are in flight at once. Mock
 ```bash
 cd apps/website && npx vitest run src/hooks/useChecklistMarks.test.ts
 ```
+
+One test checks a static file instead: `src/utils/robotsTxt.test.ts` parses
+`public/robots.txt` by the RFC 9309 grouping rules and asserts that every named AI crawler
+gets exactly the `*` group's `Disallow` list (see [seo.md](seo.md#robotstxt)). It reads the
+file from disk, so it opts out of `jsdom` with a `// @vitest-environment node` first line.
+
+`src/utils/csp.test.ts` does the same for `next.config.js`: it `require`s the config (through
+`next-compose-plugins`, called with a build phase) and reads the headers `headers()` returns —
+the Google Analytics hosts in the report-only CSP, no Ads hosts, and the `Referrer-Policy`
+(see [frontend.md](frontend.md#nextconfigjs)).
+
+`src/components/Analytics.test.ts` is the one component test, and it renders no markup: it
+mounts the GA4 component with `next/router`, `next/script` and `@/сonfig` mocked (the
+measurement ID through `vi.hoisted`, since the module reads it on import) and asserts what
+lands in `window.dataLayer` across route changes (see [frontend.md](frontend.md#analytics)).
 
 ## What CI actually runs
 

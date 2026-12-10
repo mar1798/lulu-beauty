@@ -1,4 +1,6 @@
 import type {
+  IAdminBrand,
+  IAdminBrandValues,
   IAdminChecklist,
   IAdminOrder,
   IAdminOrderCycle,
@@ -8,7 +10,7 @@ import type {
   IAdminUser,
   IAdminUserPage,
   DiscountKind,
-  ICategory,
+  ICategoryDetails,
   IChecklistExtraInput,
   IChecklistItem,
   IImportSummary,
@@ -41,15 +43,23 @@ export interface ICategoryInput {
   sortOrder?: number
   /** Раздел подкатегории. `null` в правке возвращает её на верхний уровень. */
   parentId?: string | null
+  /** Текст страницы категории; пустая строка стирает его, `null` бэкенд отклоняет. */
+  description?: string
 }
 
-export const createCategory = (input: ICategoryInput): Promise<ICategory> =>
+/**
+ * Категории вместе с текстами страниц - для админки. Публичный `GET /categories`
+ * текстов не отдаёт: он уходит в HTML каждой страницы.
+ */
+export const listAdminCategories = (): Promise<ICategoryDetails[]> => api.get('/admin/categories')
+
+export const createCategory = (input: ICategoryInput): Promise<ICategoryDetails> =>
   api.post('/admin/categories', { body: input })
 
 export const updateCategory = (
   categoryId: string,
   input: Partial<ICategoryInput>
-): Promise<ICategory> =>
+): Promise<ICategoryDetails> =>
   api.patch(`/admin/categories/${encodeURIComponent(categoryId)}`, { body: input })
 
 export const deleteCategory = (categoryId: string): Promise<void> =>
@@ -88,7 +98,10 @@ export const updateUserRole = (userId: string, role: Role): Promise<IAdminUser> 
 export interface IAdminProductListParams {
   /** Slug категории — как и в публичном списке. */
   category?: string
-  /** Название бренда целиком — как и в публичном списке (слага у бренда нет). */
+  /**
+   * Бренд — как и в публичном списке: имя, его прежнее или русское написание
+   * или слаг справочника; бэкенд сам найдёт бренд.
+   */
   brand?: string
   inStock?: boolean
   q?: string
@@ -125,6 +138,25 @@ export const ADMIN_PRODUCT_SORT_DEFAULT: IAdminProductSort = {
 export const listAdminBrands = (includeDeleted = false): Promise<string[]> =>
   api.get('/admin/brands', { query: { includeDeleted } })
 
+/**
+ * Справочник брендов с тем, что правит админка: написания и число товаров.
+ * Отдельно от `listAdminBrands` — тот остаётся списком имён для формы товара
+ * и фильтра.
+ */
+export const listBrandDirectory = (): Promise<IAdminBrand[]> => api.get('/admin/brands/directory')
+
+/**
+ * Правка бренда. Переименование само оставляет старое имя в прежних
+ * написаниях и переписывает бренд у всех его товаров. Занятое другим брендом
+ * написание — 409 `brand_name_taken`, занятый адрес — 409 `brand_slug_taken`.
+ */
+export const updateBrand = (brandId: string, values: IAdminBrandValues): Promise<IAdminBrand> =>
+  api.patch(`/admin/brands/${encodeURIComponent(brandId)}`, { body: values })
+
+/** Слить бренд `sourceId` в `targetId`; ответ — бренд, который остался. */
+export const mergeBrand = (sourceId: string, targetId: string): Promise<IAdminBrand> =>
+  api.post(`/admin/brands/${encodeURIComponent(sourceId)}/merge`, { body: { targetId } })
+
 /** Один вариант товара в запросе: список заменяет варианты целиком. */
 export interface IProductVariantInput {
   /**
@@ -138,6 +170,11 @@ export interface IProductVariantInput {
   shade?: string | null
   priceCents: number
   inStock: boolean
+  /**
+   * Штрихкод, только цифры. Не передан — у варианта остаётся прежний; `null`
+   * стирает. Неверный бэкенд отвергает с `gtin_invalid`.
+   */
+  gtin?: string | null
 }
 
 export interface IProductInput {
@@ -151,6 +188,10 @@ export interface IProductInput {
   descriptionHtml?: string | null
   /** Обязателен: бэкенд не примет ни создание, ни изменение товара без бренда. */
   brand: string
+  /** Короткое название для заголовка в поиске; `null` стирает его. */
+  searchName?: string | null
+  /** «Как ещё называют» — список целиком; пустой стирает. */
+  altNames?: string[]
   /**
    * Варианты товара. Присланный список заменяет прежний целиком: форма
    * показывает все варианты сразу, и список, который умеет только расти, не

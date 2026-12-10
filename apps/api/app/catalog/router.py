@@ -12,20 +12,38 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import JSONResponse
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, require_admin
+from app.catalog.brands import (
+    BrandMergeSelfError,
+    BrandNameTakenError,
+    BrandNotFoundError,
+    BrandService,
+    BrandSlugTakenError,
+)
+from app.catalog.gtin import InvalidGtinError, normalize_gtin
 from app.catalog.import_service import CatalogImportService
+from app.catalog.indexnow import product_urls, submit_urls
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
+    BrandAdminResponse,
+    BrandListItemResponse,
+    BrandMergeRequest,
+    BrandMovedResponse,
+    BrandPageResponse,
+    BrandUpdateRequest,
     CategoryCreateRequest,
+    CategoryDetailResponse,
     CategoryResponse,
     CategoryUpdateRequest,
     ImportSummaryResponse,
     ProductCreateRequest,
     ProductImageResponse,
     ProductImagesArrangeRequest,
+    ProductMovedResponse,
     ProductResponse,
     ProductUpdateRequest,
     ProductVariantRequest,
@@ -33,6 +51,10 @@ from app.catalog.schemas import (
     require_shade,
 )
 from app.catalog.serializers import (
+    brand_admin_response,
+    brand_list_item_response,
+    brand_page_response,
+    category_detail_response,
     category_response,
     image_response,
     product_response,
@@ -46,6 +68,8 @@ from app.catalog.service import (
     DuplicateVariantVolumeError,
     EmptyVariantsError,
     FeaturedLimitError,
+    GtinDuplicateError,
+    GtinTakenError,
     ImageArrangementError,
     ImageTagUnknownError,
     ProductHasVariantsError,
@@ -55,6 +79,7 @@ from app.catalog.service import (
     ShadeMissingError,
     ShadePricesDifferError,
     SlugAlreadyExistsError,
+    SlugInHistoryError,
     TooManyImagesError,
     TooManyVariantsError,
     clean_tags,
@@ -94,6 +119,8 @@ _VARIANT_ERRORS = (
     ProductHasVariantsError,
     ShadeMissingError,
     ShadePricesDifferError,
+    GtinDuplicateError,
+    GtinTakenError,
 )
 _VARIANT_ERROR_CODES = {
     EmptyVariantsError: "product_variants_empty",
@@ -102,23 +129,35 @@ _VARIANT_ERROR_CODES = {
     ProductHasVariantsError: "product_has_variants",
     ShadeMissingError: "variant_shade_missing",
     ShadePricesDifferError: "variant_shade_prices_differ",
+    GtinDuplicateError: "variant_gtin_duplicate",
+    GtinTakenError: "gtin_taken",
 }
 
 
 def _variant_specs(variants: list[ProductVariantRequest] | None) -> list[VariantSpec] | None:
-    """The request's variant rows as the service's own shape — None when it sent none."""
+    """The request's variant rows as the service's own shape — None when it sent none.
+
+    The barcode is checked here rather than by the schema, so that a wrong one reaches
+    the form as `gtin_invalid` (422) and not as pydantic's English. A row that does not
+    mention it keeps the variant's own (`gtin_given`).
+    """
     if variants is None:
         return None
-    return [
-        VariantSpec(
-            volume_ml=variant.volume_ml,
-            price_cents=variant.price_cents,
-            in_stock=variant.in_stock,
-            shade=variant.shade,
-            id=variant.id,
-        )
-        for variant in variants
-    ]
+    try:
+        return [
+            VariantSpec(
+                volume_ml=variant.volume_ml,
+                price_cents=variant.price_cents,
+                in_stock=variant.in_stock,
+                shade=variant.shade,
+                id=variant.id,
+                gtin=normalize_gtin(variant.gtin),
+                gtin_given="gtin" in variant.model_fields_set,
+            )
+            for variant in variants
+        ]
+    except InvalidGtinError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "gtin_invalid") from error
 
 
 def _variant_http_error(error: Exception) -> HTTPException:
@@ -131,17 +170,42 @@ async def list_categories(session: AsyncSession = Depends(get_session)) -> list[
     return [category_response(category) for category in categories]
 
 
+@router.get("/categories/{slug}", response_model=CategoryDetailResponse)
+async def get_category(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> CategoryDetailResponse:
+    """A category with the owner's text, for its page. No former slugs: a renamed category
+    is a plain 404, as its page has always been."""
+    try:
+        category = await CategoryService(session).get_by_slug(slug)
+    except CategoryNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
+    return category_detail_response(category)
+
+
+@router.get("/admin/categories", response_model=list[CategoryDetailResponse])
+async def list_admin_categories(
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> list[CategoryDetailResponse]:
+    """The public list plus each category's text, which the editor needs."""
+    categories = await CategoryService(session).list()
+    return [category_detail_response(category) for category in categories]
+
+
 @router.post(
-    "/admin/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED
+    "/admin/categories",
+    response_model=CategoryDetailResponse,
+    status_code=status.HTTP_201_CREATED,
 )
 async def create_category(
     body: CategoryCreateRequest,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
-) -> CategoryResponse:
+) -> CategoryDetailResponse:
     try:
         category = await CategoryService(session).create(
-            body.name, body.slug, body.sort_order, body.parent_id
+            body.name, body.slug, body.sort_order, body.parent_id, body.description
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
@@ -151,16 +215,16 @@ async def create_category(
         raise HTTPException(status.HTTP_409_CONFLICT, "category_nesting_too_deep") from error
 
     await session.commit()
-    return category_response(category)
+    return category_detail_response(category)
 
 
-@router.patch("/admin/categories/{category_id}", response_model=CategoryResponse)
+@router.patch("/admin/categories/{category_id}", response_model=CategoryDetailResponse)
 async def update_category(
     category_id: uuid.UUID,
     body: CategoryUpdateRequest,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
-) -> CategoryResponse:
+) -> CategoryDetailResponse:
     updates = body.model_dump(exclude_unset=True)
     try:
         category = await CategoryService(session).update(category_id, updates)
@@ -174,7 +238,7 @@ async def update_category(
         raise HTTPException(status.HTTP_409_CONFLICT, "category_nesting_too_deep") from error
 
     await session.commit()
-    return category_response(category)
+    return category_detail_response(category)
 
 
 @router.delete("/admin/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -194,6 +258,49 @@ async def delete_category(
 @router.get("/brands", response_model=list[str])
 async def list_brands(session: AsyncSession = Depends(get_session)) -> list[str]:
     return await ProductService(session).list_brands()
+
+
+@router.get("/brand-pages", response_model=list[BrandListItemResponse])
+async def list_brand_pages(
+    session: AsyncSession = Depends(get_session),
+) -> list[BrandListItemResponse]:
+    """The `/brands` hub: every brand with a live product, by name.
+
+    Not `GET /brands`: that one is the list of names the catalogue filter and the home
+    page read, and a previous release still reads it in that shape. The two answer
+    different screens and change for different reasons.
+    """
+    return [
+        brand_list_item_response(entry) for entry in await BrandService(session).public_directory()
+    ]
+
+
+@router.get(
+    "/brands/{slug}",
+    response_model=BrandPageResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": BrandMovedResponse}},
+)
+async def get_brand(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> BrandPageResponse | JSONResponse:
+    """A brand's page, or why this address has none.
+
+    The brand comes back even with no live products (`productCount` 0) — whether such a
+    page is worth showing is the site's call. A slug the brand used to have is a 404
+    `brand_moved` with the current slug beside the code, exactly like `product_moved`:
+    the site turns it into a permanent redirect. Anything else is `brand_not_found`.
+    """
+    service = BrandService(session)
+    entry = await service.by_slug(slug)
+    if entry is None:
+        moved = await service.moved_to(slug)
+        if moved is not None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=BrandMovedResponse(slug=moved.slug).model_dump(),
+            )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found")
+    return brand_page_response(entry)
 
 
 @router.get("/products", response_model=PageResponse[ProductResponse])
@@ -245,8 +352,14 @@ async def suggest_search(
     return suggest_response(await ProductService(session).suggest(q))
 
 
-@router.get("/products/{slug}", response_model=ProductResponse)
-async def get_product(slug: str, session: AsyncSession = Depends(get_session)) -> ProductResponse:
+@router.get(
+    "/products/{slug}",
+    response_model=ProductResponse,
+    responses={status.HTTP_404_NOT_FOUND: {"model": ProductMovedResponse}},
+)
+async def get_product(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> ProductResponse | JSONResponse:
     """A live product, or the reason this address has none.
 
     The two failures are answered apart on purpose. A slug the catalogue never had is a
@@ -256,9 +369,25 @@ async def get_product(slug: str, session: AsyncSession = Depends(get_session)) -
     signals is worth more than the row behind it (`docs/seo.md`). Withdrawal is *not*
     permanent here — the xlsx import revives a product it meets again — so the redirect
     the site sends is temporary, whatever 410 usually implies.
+
+    A slug the product *used to* have is a third answer: 404 `product_moved`, with the
+    current slug beside the code, and the site turns it into a permanent redirect — a
+    rename, unlike a withdrawal, is not undone by the next round. Not a 3xx from here:
+    `fetch` would follow it on its own, and the page would render the product under the
+    old address instead of redirecting to the new one. A withdrawn product behind an old
+    slug is `product_gone`, exactly as behind its current one.
     """
-    product = await ProductService(session).get_by_slug(slug, include_deleted=True)
+    service = ProductService(session)
+    product = await service.get_by_slug(slug, include_deleted=True)
     if product is None:
+        moved = await service.moved_to(slug)
+        if moved is not None and moved.deleted_at is not None:
+            raise HTTPException(status.HTTP_410_GONE, "product_gone")
+        if moved is not None:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=ProductMovedResponse(slug=moved.slug).model_dump(),
+            )
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
     if product.deleted_at is not None:
         raise HTTPException(status.HTTP_410_GONE, "product_gone")
@@ -277,6 +406,69 @@ async def list_brands_admin(
     deleted products would otherwise be unpickable there.
     """
     return await ProductService(session).list_brands(include_deleted)
+
+
+@router.get("/admin/brands/directory", response_model=list[BrandAdminResponse])
+async def list_brand_directory(
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> list[BrandAdminResponse]:
+    """The brand directory with what the admin panel edits: spellings and product counts.
+
+    Apart from `/admin/brands`, which stays a list of names for the product form and the
+    filter — the two answer different screens and change for different reasons.
+    """
+    return [brand_admin_response(stats) for stats in await BrandService(session).directory()]
+
+
+@router.patch("/admin/brands/{brand_id}", response_model=BrandAdminResponse)
+async def update_brand(
+    brand_id: uuid.UUID,
+    body: BrandUpdateRequest,
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> BrandAdminResponse:
+    service = BrandService(session)
+    try:
+        brand = await service.update(
+            brand_id,
+            name=body.name,
+            slug=body.slug,
+            alt_names=body.alt_names,
+            aliases=body.aliases,
+            description=body.description,
+        )
+    except BrandNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found") from error
+    except BrandNameTakenError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_name_taken") from error
+    except BrandSlugTakenError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_slug_taken") from error
+
+    response = brand_admin_response(await service.stats(brand))
+    await session.commit()
+    return response
+
+
+@router.post("/admin/brands/{brand_id}/merge", response_model=BrandAdminResponse)
+async def merge_brand(
+    brand_id: uuid.UUID,
+    body: BrandMergeRequest,
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> BrandAdminResponse:
+    """Fold the brand in the path into `targetId`, and answer with the brand that stays."""
+    service = BrandService(session)
+    try:
+        brand = await service.merge(brand_id, body.target_id)
+    except BrandNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "brand_not_found") from error
+    except BrandMergeSelfError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "brand_merge_self") from error
+
+    response = brand_admin_response(await service.stats(brand))
+    await session.commit()
+    return response
 
 
 @router.get("/admin/products", response_model=PageResponse[ProductResponse])
@@ -333,6 +525,7 @@ async def get_product_by_id(
 @router.post("/admin/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
     body: ProductCreateRequest,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> ProductResponse:
@@ -350,9 +543,13 @@ async def create_product(
             body.description_html,
             body.is_featured,
             body.shade_label,
+            body.search_name,
+            body.alt_names,
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
+    except SlugInHistoryError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "slug_in_history") from error
     except CategoryNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
     except FeaturedLimitError as error:
@@ -360,8 +557,10 @@ async def create_product(
     except _VARIANT_ERRORS as error:
         raise _variant_http_error(error) from error
 
+    response = product_response(product, include_hidden=True)
     await session.commit()
-    return product_response(product, include_hidden=True)
+    background_tasks.add_task(submit_urls, product_urls([product.slug]))
+    return response
 
 
 @router.patch("/admin/products/{product_id}", response_model=ProductResponse)
@@ -377,6 +576,12 @@ async def update_product(
     updates.pop("variants", None)
 
     service = ProductService(session)
+    try:
+        # The address the product had: a renamed one is announced at both, the old one
+        # now answering with a redirect to the new.
+        old_slug = (await service.get_by_id(product_id)).slug
+    except ProductNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
     # Read before the write, because "which prices moved" and "which volumes went" are
     # only answerable against the old lists — and after the update the rows hold the new
     # ones. Two cheap queries on a path the owner walks by hand.
@@ -389,6 +594,8 @@ async def update_product(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
+    except SlugInHistoryError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "slug_in_history") from error
     except CategoryNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
     except FeaturedLimitError as error:
@@ -429,6 +636,7 @@ async def update_product(
     await session.commit()
     background_tasks.add_task(notify_orders_repriced, changes)
     background_tasks.add_task(notify_orders_item_dropped, drops)
+    background_tasks.add_task(submit_urls, product_urls([product.slug, old_slug]))
     return response
 
 
@@ -440,7 +648,7 @@ async def delete_product(
     _admin: CurrentUser = Depends(require_admin),
 ) -> None:
     try:
-        await ProductService(session).soft_delete(product_id)
+        slug = (await ProductService(session).soft_delete(product_id)).slug
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
 
@@ -451,11 +659,13 @@ async def delete_product(
 
     await session.commit()
     background_tasks.add_task(notify_orders_item_dropped, drops)
+    background_tasks.add_task(submit_urls, product_urls([slug]))
 
 
 @router.post("/admin/products/{product_id}/restore", response_model=ProductResponse)
 async def restore_product(
     product_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> ProductResponse:
@@ -464,8 +674,10 @@ async def restore_product(
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
 
+    response = product_response(product, include_hidden=True)
     await session.commit()
-    return product_response(product, include_hidden=True)
+    background_tasks.add_task(submit_urls, product_urls([product.slug]))
+    return response
 
 
 @router.post(
@@ -602,9 +814,12 @@ async def import_catalog(
 ) -> ImportSummaryResponse:
     content = await read_within(file, MAX_IMPORT_BYTES, "import_file_too_large")
 
-    summary, changes = await CatalogImportService(session).import_file(file.filename or "", content)
+    summary, changes, slugs = await CatalogImportService(session).import_file(
+        file.filename or "", content
+    )
     await session.commit()
     # After the commit, exactly as the hand-edit path does it: a message telling somebody
     # their order now costs more must not go out ahead of the transaction that made it so.
     background_tasks.add_task(notify_orders_repriced, changes)
+    background_tasks.add_task(submit_urls, product_urls(slugs))
     return summary

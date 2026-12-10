@@ -8,6 +8,7 @@ from app.catalog.import_service import (
     ImportRowError,
     category_name_from_slug,
     normalize_header,
+    parse_alt_names,
     parse_csv_rows,
     parse_in_stock,
     parse_price_cents,
@@ -217,6 +218,13 @@ def test_normalize_header_accepts_the_camel_case_spelling_the_admin_panel_docume
     assert normalize_header("InStock") == "in_stock"
 
 
+def test_search_name_header_aliases_meet_at_one_column() -> None:
+    """The export writes `searchName`; a hand-made file may use the form's caption."""
+    assert normalize_header("searchName") == "search_name"
+    assert normalize_header("search_name") == "search_name"
+    assert normalize_header("Название для поиска") == "search_name"
+
+
 def test_xlsx_rows_carry_every_header_even_when_a_row_is_short() -> None:
     """Which columns the file has is what decides whether an absent value means "leave it
     alone" or "clear it", so a short row must not look like a file without the column."""
@@ -233,3 +241,25 @@ def test_xlsx_rows_carry_every_header_even_when_a_row_is_short() -> None:
     assert len(rows) == 1
     assert set(rows[0][1]) == {"name", "slug", "price", "brand"}
     assert rows[0][1]["brand"] == ""
+
+
+def test_alt_names_header_aliases_meet_at_one_column() -> None:
+    """The export writes `altNames`; a hand-made file may use the form's caption."""
+    assert normalize_header("altNames") == "alt_names"
+    assert normalize_header("alt_names") == "alt_names"
+    assert normalize_header("Как ещё называют") == "alt_names"
+    assert normalize_header("Как еще называют") == "alt_names"
+
+
+def test_alt_names_cell_splits_on_commas_and_semicolons() -> None:
+    assert parse_alt_names(" тонер 9:1 ;тонер  би лаб, ,") == ["тонер 9:1", "тонер би лаб"]
+    assert parse_alt_names("") == []
+    # One entry per spelling: case and punctuation do not make a second one.
+    assert parse_alt_names("Тонер 9:1, тонер 9-1") == ["Тонер 9:1"]
+
+
+def test_alt_names_cell_refuses_a_fourth_or_a_long_one() -> None:
+    with pytest.raises(ImportRowError):
+        parse_alt_names("a, b, c, d")
+    with pytest.raises(ImportRowError):
+        parse_alt_names("x" * 61)

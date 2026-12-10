@@ -32,17 +32,33 @@ export const row = style({
   justifyContent: 'space-between',
 })
 
-/** Строка в режиме правки: три поля, на узком экране им нужен столбец. */
+/**
+ * Строка в режиме правки: три коротких поля, под ними текст страницы во всю
+ * ширину и кнопки. Столбец на любой ширине - поле текста в ряд не встанет.
+ */
 export const editRow = style({
   ...rowBase,
   ...flexColumn(12),
+})
+
+/** Название, адрес и раздел: столбцом на телефоне, в ряд с `sm`. */
+export const editFields = style({
+  ...flexColumn(12),
   ...media({
     sm: {
-      ...flexRow(12),
-      alignItems: 'flex-end',
-      justifyContent: 'space-between',
+      display: 'grid',
+      gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+      gap: vars.space.md,
+      alignItems: 'start',
     },
   }),
+})
+
+/** Сохранить и отменить - под текстом, справа, как в строке списка. */
+export const editActions = style({
+  ...flexRow(8),
+  alignItems: 'center',
+  justifyContent: 'flex-end',
 })
 
 /**

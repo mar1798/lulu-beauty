@@ -3,7 +3,7 @@ import { color } from '../../styling/lib/color'
 import { font } from '../../styling/lib/font'
 import { rem } from '../../styling/lib/rem'
 import { media } from '../../styling/lib/media'
-import { flexColumn, flexRow } from '../../styling/mixin'
+import { flexColumn, flexRow, focusVisibleRing } from '../../styling/mixin'
 import { vars } from '../../styling/themes/contract.css'
 
 /**
@@ -30,6 +30,33 @@ export const info = style(flexColumn(16))
 export const tags = style({
   ...flexRow(6),
   flexWrap: 'wrap',
+})
+
+/**
+ * Метка бренда или категории ссылкой на их страницу: выглядит той же меткой,
+ * подчёркивание появляется только при наведении - иначе строка меток пестрила бы.
+ */
+export const tagLink = style([
+  {
+    display: 'inline-flex',
+    borderRadius: vars.radius.pill,
+    textDecoration: 'none',
+    color: 'inherit',
+    ...media({
+      hoverAnimatable: {
+        selectors: { '&:hover': { textDecoration: 'underline' } },
+      },
+    }),
+  },
+  focusVisibleRing(),
+])
+
+/**
+ * Русские написания под заголовком. Прижаты к нему (половина обычного шага
+ * колонки): это подпись к названию, а не отдельный блок карточки.
+ */
+export const altNames = style({
+  marginTop: rem(-8),
 })
 
 export const priceRow = style({
@@ -249,6 +276,11 @@ globalStyle(`${actionSecondary} button, ${actionSecondary} a`, {
  */
 export const note = style({
   marginTop: `calc(-1 * ${vars.space.sm})`,
+})
+
+/** Блок «коротко о покупке» отделён от строки действий чуть шире шага колонки. */
+export const purchaseFacts = style({
+  marginTop: vars.space.xs,
 })
 
 /**

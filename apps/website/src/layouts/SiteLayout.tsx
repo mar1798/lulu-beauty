@@ -11,7 +11,9 @@ import { useCart } from '@/contexts/CartContext'
 import { CartHat, HeaderGarland } from '@/seasonal/NewYear'
 import { usePrefetchRoutes } from '@/hooks/usePrefetchRoutes'
 import { useTelegramWebview } from '@/hooks/useTelegramWebview'
-import { INSTAGRAM_URL } from '@/utils/contacts'
+import { DeliveryNote } from '@/components/DeliveryNote'
+import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
+import { INFO_PAGES } from '@/utils/infoPages'
 import { useLoginHref } from '@/hooks/useLoginHref'
 
 /**
@@ -34,6 +36,9 @@ const SHOP_COLUMN: IFooterColumn = {
   title: 'Магазин',
   links: [
     { label: 'Каталог', link: { href: '/catalog' } },
+    // Оглавление брендов (`SEO_PLAN.md`, 3.2): в подвале, а не в шапке - шапка
+    // держит три главных раздела, а бренды ищут поиском и с карточки товара.
+    { label: 'Бренды', link: { href: '/brands' } },
     { label: 'Избранное', link: { href: '/wishlist' } },
     { label: 'Мои заявки', link: { href: '/orders' } },
     { label: 'Промокоды', link: { href: '/promocodes' } },
@@ -41,10 +46,23 @@ const SHOP_COLUMN: IFooterColumn = {
 }
 
 /**
- * Связаться с владельцем можно только вне сайта: своего мессенджера здесь нет,
- * и пока единственный публичный контакт — Instagram магазина. Ссылка внешняя,
- * поэтому открывается новой вкладкой (`rel` проставит адаптер `Link`).
+ * Справочные страницы (`SEO_PLAN.md`, фаза 5) — на каждой странице сайта:
+ * «как доставляете», «откуда товар», «как связаться» ищут именно в подвале.
+ * Подписи и адреса — из `INFO_PAGES`, тех же, что в крошках и карте сайта.
  */
+const BUYERS_COLUMN: IFooterColumn = {
+  title: 'Покупателям',
+  links: INFO_PAGES.map(page => ({ label: page.name, link: { href: page.path } })),
+}
+
+/**
+ * Связаться с владельцем можно только вне сайта: своего мессенджера здесь нет.
+ * Публичных каналов два — Instagram и Telegram-бот; ссылки внешние, поэтому
+ * открываются новой вкладкой (`rel` проставит адаптер `Link`). Бот — только
+ * когда его имя задано: ссылка в никуда хуже её отсутствия.
+ */
+const BOT_URL = telegramBotUrl()
+
 const CONTACTS_COLUMN: IFooterColumn = {
   title: 'Контакты',
   links: [
@@ -53,6 +71,9 @@ const CONTACTS_COLUMN: IFooterColumn = {
       icon: <IconInstagram />,
       link: { href: INSTAGRAM_URL, target: '_blank' },
     },
+    ...(BOT_URL === null
+      ? []
+      : [{ label: 'Telegram-бот', link: { href: BOT_URL, target: '_blank' as const } }]),
   ],
 }
 
@@ -153,7 +174,13 @@ export const SiteLayout: React.FC<ISiteLayoutProps> = ({ children, isCartCountSh
   const headerUser = user === null ? null : { name: user.name, link: { href: '/account' } }
 
   const footerColumns = useMemo<IFooterColumn[]>(
-    () => [SHOP_COLUMN, accountColumn(user !== null, loginHref), CONTACTS_COLUMN, LEGAL_COLUMN],
+    () => [
+      SHOP_COLUMN,
+      BUYERS_COLUMN,
+      accountColumn(user !== null, loginHref),
+      CONTACTS_COLUMN,
+      LEGAL_COLUMN,
+    ],
     [user, loginHref]
   )
 
@@ -208,7 +235,7 @@ export const SiteLayout: React.FC<ISiteLayoutProps> = ({ children, isCartCountSh
         <Footer
           columns={footerColumns}
           copyright={`© ${START_YEAR} Sululu`}
-          note="Оплата - переводом, чек отправляете боту. Доставка обсуждается лично"
+          note={<DeliveryNote />}
         />
       }
     >

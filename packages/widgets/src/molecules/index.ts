@@ -3,6 +3,7 @@
  */
 
 export * from './action-menu/index'
+export * from './brand-index/index'
 export * from './brand-marquee/index'
 export * from './breadcrumbs/index'
 export * from './category-filter/index'
@@ -26,6 +27,7 @@ export * from './promo-code-field/index'
 export * from './promotion-banner-field/index'
 export * from './promotion-lines/index'
 export * from './promotion-period-fields/index'
+export * from './purchase-facts/index'
 export * from './quantity-stepper/index'
 export * from './rich-text-editor/index'
 export * from './search-field/index'

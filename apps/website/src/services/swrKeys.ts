@@ -41,6 +41,9 @@ export const guestWishlistKey = (productIds: string) => ['wishlist', 'guest', pr
 
 export const categoriesKey = ['categories'] as const
 
+/** Категории с текстами страниц - список админки (`GET /admin/categories`). */
+export const adminCategoriesKey = ['admin-categories'] as const
+
 export const brandsKey = ['brands'] as const
 
 export const ADMIN_BRANDS_TAG = 'admin-brands'
@@ -59,6 +62,9 @@ export const adminBrandsKey = (includeDeleted: boolean) =>
  */
 export const isAdminBrandsKey = (key: unknown): boolean =>
   Array.isArray(key) && key[0] === ADMIN_BRANDS_TAG
+
+/** Справочник брендов для админки — с написаниями и числом товаров. */
+export const brandDirectoryKey = ['admin-brand-directory'] as const
 
 export const cyclesKey = ['cycles'] as const
 

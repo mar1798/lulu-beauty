@@ -29,6 +29,7 @@ import { HomeTemplate } from 'widgets/templates'
 import { pluralize, staggerDelay, topLevelCategories } from 'widgets/utils'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { AddToCartButton } from '@/components/AddToCartButton'
+import { DeliveryNote } from '@/components/DeliveryNote'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { WishlistButton } from '@/components/WishlistButton'
@@ -41,7 +42,8 @@ import { listBrands, listCategories, listProducts } from '@/services/endpoints/c
 import { listBannerFeed } from '@/services/endpoints/banners'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { toBannerSlides } from '@/utils/banners'
-import { INSTAGRAM_URL } from '@/utils/contacts'
+import { categoryPath } from '@/utils/categoryPages'
+import { HOME_FAQ } from '@/utils/homeFaq'
 import { faqLd } from '@/utils/jsonLd'
 import { SITE_DESCRIPTION, SITE_TITLE } from '@/utils/seo'
 import { publicConfig } from '@/сonfig'
@@ -132,63 +134,6 @@ const CTA_DECOR = (
     <Decor name="snowflake-white" size={72} className="ny-decor--corner ny-decor--hide-mobile" />
   </>
 )
-
-/** Все ответы опираются на факты о реальном поведении сайта — без обещаний. */
-const FAQ_ITEMS = [
-  {
-    question: 'Чем заявка отличается от заказа?',
-    answer:
-      'Заявка - это список того, что вы хотите взять в текущем сборе. Она уходит нам, а не в оплату: денег на сайте не списывают.',
-  },
-  {
-    question: 'Почему нельзя оплатить на сайте?',
-    answer:
-      'Онлайн-оплаты нет вовсе. Мы собираем общий заказ и подтверждаем заявки после закрытия сбора - тогда бот пришлёт в Telegram сумму и реквизиты для перевода, а чек об оплате можно отправить ему же.',
-  },
-  {
-    question: 'Что будет с ценой, если она изменится?',
-    answer:
-      'Пока заявка ждёт подтверждения, цена в ней идёт вслед за каталогом - если товар подорожает или подешевеет, бот пришлёт об этом уведомление. После подтверждения цены в заявке уже не меняются.',
-  },
-  {
-    question: 'Из чего складывается цена?',
-    answer:
-      'Из стоимости товара на момент сбора и доставки. И то и другое меняется от сбора к сбору, поэтому одна и та же позиция может стоить по-разному.',
-  },
-  {
-    question: 'Сколько дней обрабатывается заявка?',
-    answer:
-      'До 3-4 рабочих дней после закрытия сбора. За это время бот пришлёт в Telegram уведомление, что заявка подтверждена, вместе с суммой и реквизитами для оплаты.',
-  },
-  {
-    question: 'Как я узнаю, что заявку подтвердили?',
-    answer:
-      'Уведомление придёт в Telegram от бота. Звонить вам никто не будет: подтверждение приходит в чат, а о выдаче договариваются уже после него.',
-  },
-  {
-    // Сверено с `apps/api/app/orders/service.py`: правка — пока заявка PENDING
-    // и сбор открыт, возврат отменённой — пока сбор открыт.
-    question: 'Можно ли изменить или отменить заявку?',
-    answer:
-      'Пока сбор открыт и заявка ещё не подтверждена - да: в разделе «Мои заявки» можно поменять состав и отменить заявку. Отменённую, пока сбор открыт, можно вернуть обратно.',
-  },
-  {
-    question: 'Как связаться с магазином?',
-    answer:
-      'Через бота в Telegram: кнопка «✍️ Написать Sululu» в меню передаст ваше сообщение магазину, и ответ придёт туда же. Писать боту можно после первого входа на сайт. Или напишите напрямую в {link}.',
-    action: { label: 'Instagram магазина', link: { href: INSTAGRAM_URL, target: '_blank' } },
-  },
-  {
-    question: 'Как войти, если у меня нет пароля?',
-    answer:
-      'Пароля нет ни у кого. Вы открываете вход, подтверждаете его в чате бота - и возвращаетесь на сайт уже вошедшим. Аккаунт заводится там же, когда вы делитесь контактом с ботом.',
-  },
-  {
-    question: 'Сбора сейчас нет - что делать?',
-    answer:
-      'Каталог открыт всегда, но корзина работает только при открытом сборе. Добавляйте понравившееся в избранное: список сохранится, и когда откроется следующий сбор, товары из него можно будет добавить в корзину.',
-  },
-]
 
 /**
  * Фоновые декоративные пятна — PNG из `public/assets`, размеры файлов
@@ -593,7 +538,7 @@ const HomePage: React.FC<IHomePageProps> = ({
       <PageMeta title={SITE_TITLE} description={SITE_DESCRIPTION} path="/" />
 
       {/* Разметка секции «Что обычно спрашивают» — из того же массива, что и сама секция. */}
-      <JsonLd data={faqLd(FAQ_ITEMS)} />
+      <JsonLd data={faqLd(HOME_FAQ)} />
 
       <HomeTemplate
         hero={
@@ -751,9 +696,12 @@ const HomePage: React.FC<IHomePageProps> = ({
 
             {categories.length > 0 && (
               <CategoryTiles
-                /* Только разделы: подкатегории видны в фильтре каталога под ними. */
+                /*
+                  Только разделы, каждый - ссылкой на свою страницу (`SEO_PLAN.md`, 3.1);
+                  подкатегории - на странице раздела.
+                */
                 categories={topLevelCategories(categories)}
-                buildHref={category => `/catalog?category=${encodeURIComponent(category.slug)}`}
+                buildHref={category => categoryPath(encodeURIComponent(category.slug))}
               />
             )}
 
@@ -786,7 +734,7 @@ const HomePage: React.FC<IHomePageProps> = ({
             />
           </Reveal>
 
-          <FaqAccordion items={FAQ_ITEMS} />
+          <FaqAccordion items={HOME_FAQ} />
         </HomeSection>
 
         <HomeSection sectionRef={ctaRef}>
@@ -796,7 +744,7 @@ const HomePage: React.FC<IHomePageProps> = ({
                 background={CTA_DECOR}
                 title="Вход и подтверждение - в Telegram"
                 description="Бот заводит аккаунт, подтверждает вход, присылает счёт по заявке и принимает чек. Через него же можно написать магазину."
-                note="Оплата - переводом, чек отправляете боту. Доставка обсуждается лично"
+                note={<DeliveryNote />}
                 actions={
                   /*
                     Чистая ссылка на бота, без `?start=`. Без настроенного имени

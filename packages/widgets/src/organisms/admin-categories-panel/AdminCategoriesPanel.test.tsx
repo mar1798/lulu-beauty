@@ -120,4 +120,31 @@ describe('AdminCategoriesPanel', () => {
     const [editParent] = screen.getAllByRole('combobox', { name: 'Раздел' })
     expect(editParent).toBeDisabled()
   })
+  it('сохраняет текст страницы категории правкой строки', async () => {
+    const onUpdate = vi.fn()
+    const props = feedAdminCategoriesPanel()
+    const category = props.categories[1]
+
+    renderWidget(<AdminCategoriesPanel {...props} onUpdate={onUpdate} />)
+    await userEvent.click(screen.getByRole('button', { name: `Изменить «${category.name}»` }))
+    await userEvent.type(
+      screen.getByLabelText('Текст для страницы категории'),
+      '  Что это и как выбрать.  '
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить категорию' }))
+
+    expect(onUpdate).toHaveBeenCalledWith(category, {
+      name: category.name,
+      slug: category.slug,
+      parentId: category.parentId,
+      description: 'Что это и как выбрать.',
+    })
+  })
+
+  it('показывает в списке, есть ли у категории текст', () => {
+    renderWidget(<AdminCategoriesPanel {...feedAdminCategoriesPanel()} />)
+
+    expect(screen.getAllByText('Текст страницы: есть')).toHaveLength(1)
+    expect(screen.getAllByText('Текст страницы: нет').length).toBeGreaterThan(0)
+  })
 })

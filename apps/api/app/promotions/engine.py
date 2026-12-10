@@ -46,6 +46,10 @@ class Line:
     # What the caller calls this line — an order line's id, a cart line's variant id. The
     # engine only hands it back (`orders.py` turns the lines a target matched into scopes).
     key: uuid.UUID | None = None
+    # Every other spelling the product's brand is known by in the directory — its former
+    # names (a rename, a merge) and its Russian spellings — as `normalize_brand` keys. A
+    # promotion that named the brand before a rename or a merge keeps matching it.
+    brand_keys: frozenset[str] = frozenset()
 
     @property
     def subtotal_cents(self) -> int:
@@ -86,6 +90,13 @@ class Evaluation:
     shortfalls: list[Shortfall] = field(default_factory=list)
 
 
+def _line_brand_keys(line: Line) -> frozenset[str]:
+    """Every key the line's brand answers to: its stored name and the directory's others."""
+    if line.brand is None:
+        return line.brand_keys
+    return line.brand_keys | {normalize_brand(line.brand)}
+
+
 def line_matches(line: Line, target: Target | None) -> bool:
     """Whether the line is one the target is about. No target, or an empty one, is all."""
     if target is None or target.is_empty:
@@ -94,9 +105,8 @@ def line_matches(line: Line, target: Target | None) -> bool:
         return True
     if not line.category_ids.isdisjoint(target.category_ids):
         return True
-    return line.brand is not None and normalize_brand(line.brand) in {
-        normalize_brand(brand) for brand in target.brands
-    }
+    keys = _line_brand_keys(line)
+    return any(normalize_brand(brand) in keys for brand in target.brands)
 
 
 def matching_lines(lines: Iterable[Line], target: Target | None) -> list[Line]:
@@ -107,7 +117,7 @@ def _contains_all(lines: Sequence[Line], target: Target) -> bool:
     """Every entry of the target — each product, category, brand — has a line of its own."""
     products = {line.product_id for line in lines}
     categories = set().union(*(line.category_ids for line in lines)) if lines else set()
-    brands = {normalize_brand(line.brand) for line in lines if line.brand is not None}
+    brands = set().union(*(_line_brand_keys(line) for line in lines)) if lines else set()
     return (
         all(product_id in products for product_id in target.product_ids)
         and all(category_id in categories for category_id in target.category_ids)

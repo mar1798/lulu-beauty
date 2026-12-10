@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css'
-import { color } from 'widgets/styling/lib'
+import { color, rem } from 'widgets/styling/lib'
 
 /**
  * Залитое сердце в кнопке «в избранном» на странице товара.
@@ -11,4 +11,12 @@ import { color } from 'widgets/styling/lib'
  */
 export const savedHeart = style({
   color: color.brand('600'),
+})
+
+/**
+ * «Коротко о покупке» под полками - той же ширины, что на страницах бренда и
+ * категории: это справка, а не витрина.
+ */
+export const facts = style({
+  maxWidth: rem(720),
 })

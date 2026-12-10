@@ -90,8 +90,26 @@ export const formatShadeCount = (variants: IProductVariant[]): string | null => 
  * бэкенд выбирает фото для корзины и заявки, — держать их в шаге.
  */
 /** Тона фото в виде ключей сравнения (`shadeKey`) — как их сверяет сервер. */
-const imageShadeKeys = (image: IProductImage): string[] =>
+const imageShadeKeys = (image: Pick<IProductImage, 'shades'>): string[] =>
   (image.shades ?? []).map(shadeKey).filter((key): key is string => key !== null)
+
+/**
+ * Подходит ли фото варианту: у варианта есть один из объёмов фото и один из
+ * его тонов (пустой список — «любой»). Скрытость здесь не проверяется.
+ */
+export const imageFitsVariant = (
+  image: Pick<IProductImage, 'volumesMl' | 'shades'>,
+  variant: Pick<IProductVariant, 'volumeMl' | 'shade'>
+): boolean => {
+  const volumes = image.volumesMl ?? []
+  const keys = imageShadeKeys(image)
+  const key = shadeKey(variant.shade)
+
+  return (
+    (volumes.length === 0 || (variant.volumeMl !== null && volumes.includes(variant.volumeMl))) &&
+    (keys.length === 0 || (key !== null && keys.includes(key)))
+  )
+}
 
 export const imagesForVariant = (
   images: IProductImage[],
@@ -106,18 +124,8 @@ export const imagesForVariant = (
     return shown
   }
 
-  const key = shadeKey(variant.shade)
   const scored = shown
-    .filter(image => {
-      const volumes = image.volumesMl ?? []
-      const keys = imageShadeKeys(image)
-
-      return (
-        (volumes.length === 0 ||
-          (variant.volumeMl !== null && volumes.includes(variant.volumeMl))) &&
-        (keys.length === 0 || (key !== null && keys.includes(key)))
-      )
-    })
+    .filter(image => imageFitsVariant(image, variant))
     .map(image => ({
       image,
       score:

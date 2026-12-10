@@ -1141,7 +1141,9 @@ On GitHub, in the repository settings:
   workflow**, which `release-deploy.yml` already supports.
 - **Secrets and variables → Actions → Variables**: `SITE_DOMAIN` and
   `TELEGRAM_BOT_USERNAME` (required — a release fails without them), and
-  `NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET` if the widget is on (unset is `false`).
+  `NEXT_PUBLIC_TELEGRAM_LOGIN_WIDGET` if the widget is on (unset is `false`), and
+  `NEXT_PUBLIC_GA_MEASUREMENT_ID` once Google Analytics 4 is set up (unset is no
+  analytics; the owner's steps are under "Measurement" in [seo.md](seo.md#measurement)).
   The same values as in `.env.prod`.
 
 On the server, as `deploy`:
@@ -1245,7 +1247,7 @@ Otherwise `.git` ends up with root-owned objects, and the next run of
 moment.
 
 **Changing the frontend's public variables** (`NEXT_PUBLIC_*` — domain, bot
-username, the login-widget flag): Next bakes them into the bundle **at build
+username, the login-widget flag, the GA4 measurement ID): Next bakes them into the bundle **at build
 time**, so a restart isn't enough — it takes a rebuild. They live in two places
 that have to agree: the repository variables CI builds with, and `.env.prod`
 here. Change both, then make a release — the new bundle comes with it. Changing

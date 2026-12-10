@@ -88,6 +88,7 @@ export type ErrorScope =
   | 'admin.promoCode.delete'
   | 'admin.promoCode.participants'
   | 'admin.categories'
+  | 'admin.brands'
   | 'admin.cycles'
   | 'admin.import'
   | 'admin.orders'
@@ -141,8 +142,37 @@ const MESSAGES: Record<string, string> = {
     не доходит, она отвечает на 410 переадресацией в каталог (`pages/catalog/[slug].tsx`).
   */
   product_gone: 'Этот товар сняли с продажи - посмотрите, что есть в каталоге сейчас.',
+  /*
+    404 от `GET /products/{slug}` по прежнему адресу переименованного товара; рядом с
+    кодом приходит нынешний `slug`. Страница товара отвечает на него постоянной
+    переадресацией (`pages/catalog/[slug].tsx`) — текст на случай, если код всплывёт
+    где-то ещё.
+  */
+  product_moved: 'Товар переехал на новый адрес - найдите его в каталоге.',
+  /*
+    409 из формы товара: этот адрес раньше был у другого товара и ведёт на него.
+    Занять его нельзя, пока не пропадёт переадресация (`SlugInHistoryError`).
+  */
+  slug_in_history:
+    'Этот адрес (slug) раньше был у другого товара и теперь ведёт на него. Выберите другой slug.',
   product_image_not_found: 'Фотография не найдена - её уже удалили. Обновите страницу.',
   category_not_found: 'Категория не найдена - возможно, её удалили. Обновите страницу.',
+  // Справочник брендов (`BrandService`): бренд мог исчезнуть, если его слили в другой.
+  brand_not_found: 'Бренд не найден - возможно, его уже слили с другим. Обновите страницу.',
+  /*
+    409: название или написание уже означает другой бренд. Двух владельцев у
+    написания быть не может — импорт не понял бы, к какому бренду отнести товар.
+  */
+  brand_name_taken:
+    'Это название или написание уже есть у другого бренда. Если это один бренд - слейте их.',
+  brand_slug_taken: 'Этот адрес (slug) занят другим брендом сейчас или был у него раньше.',
+  brand_merge_self: 'Бренд нельзя слить с самим собой - выберите другой.',
+  /*
+    404 от `GET /brands/{slug}` по прежнему адресу бренда; рядом с кодом приходит
+    нынешний `slug`. Страница бренда отвечает постоянной переадресацией
+    (`pages/brands/[slug].tsx`) — текст на случай, если код всплывёт где-то ещё.
+  */
+  brand_moved: 'Страница бренда переехала на новый адрес - найдите бренд в списке брендов.',
   category_parent_not_found: 'Выбранного раздела больше нет - обновите страницу и выберите заново',
   // Вложенность одна: раздел → подкатегория (`CategoryService._check_parent`).
   category_nesting_too_deep:
@@ -160,6 +190,16 @@ const MESSAGES: Record<string, string> = {
     'У товара несколько вариантов: цену, объём и наличие задаёт таблица вариантов, а не общее поле',
   variant_shade_missing: 'Тон указан не у всех строк - либо у всех, либо ни у одной',
   variant_shade_prices_differ: 'У тонов одного объёма цена одна - выровняйте цены в строках',
+  // Штрихкод варианта (`app/catalog/gtin.py`): цифры, длина и контрольная цифра GS1.
+  gtin_invalid:
+    'Штрихкод не подходит - нужны 8, 12, 13 или 14 цифр под штрихами на упаковке, без опечаток',
+  variant_gtin_duplicate: 'Один и тот же штрихкод указан у двух вариантов - у каждого свой',
+  /*
+    Штрихкод уже у варианта другого товара — в том числе снятого с продажи:
+    снятый держит его, чтобы восстановление не столкнуло два товара с одним кодом.
+  */
+  gtin_taken:
+    'Этот штрихкод уже указан у другого товара (возможно, снятого с продажи). Один штрихкод - один товар: уберите его там или проверьте цифры.',
   /*
     Галерея товара. Расхождение — признак того, что её поменяли в другой
     вкладке: чинится перезагрузкой, а не правкой.
@@ -531,10 +571,14 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
 
   'admin.product.create': {
     slug_already_exists: 'Товар с таким адресом (slug) уже есть. Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него - новый товар его занять не может. Измените slug.',
     category_not_found: 'Выбранной категории больше нет - обновите страницу и выберите заново',
   },
   'admin.product.update': {
     slug_already_exists: 'Другой товар уже занял этот адрес (slug). Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него. Выберите другой slug.',
     product_not_found: 'Товар удалён - сохранять нечего. Вернитесь к списку.',
   },
   'admin.product.images': {
@@ -706,6 +750,7 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'admin.promoCode.delete': 'Не удалось удалить промокод',
   'admin.promoCode.participants': 'Не удалось загрузить использования промокода',
   'admin.categories': 'Не удалось изменить категории',
+  'admin.brands': 'Не удалось изменить справочник брендов',
   'admin.cycles': 'Не удалось изменить сбор',
   'admin.import': 'Не удалось импортировать файл',
   'admin.orders': 'Не удалось загрузить заявки',
@@ -745,6 +790,7 @@ const FIELD_LABELS: Record<string, string> = {
   volumeMl: 'Объём',
   variants: 'Варианты',
   shade: 'Тон',
+  gtin: 'Штрихкод (EAN)',
   inStock: 'Наличие',
   deadlineAt: 'Дата закрытия',
   label: 'Название сбора',
@@ -998,14 +1044,27 @@ export class ApiError extends Error {
   readonly code: string
   /** Разбор 422: имя поля → готовая подпись под инпут. Пусто для остальных ошибок. */
   readonly fields: Readonly<Record<string, string>>
+  /**
+   * Остальные поля тела рядом с `detail`. Почти всегда пусто; заполнено там, где
+   * коду нужен довесок, — `product_moved` и `brand_moved` несут `slug`, по которому
+   * товар или бренд живёт теперь (`movedProductSlug` и `movedBrandSlug` в
+   * `endpoints/catalog.ts`).
+   */
+  readonly extra: Readonly<Record<string, unknown>>
   /** Разбор 422 в исходном виде — из него собирается текст под нужную область. */
   private readonly issues: readonly IFieldIssue[]
 
-  constructor(status: number, code: string, issues: readonly IFieldIssue[] = []) {
+  constructor(
+    status: number,
+    code: string,
+    issues: readonly IFieldIssue[] = [],
+    extra: Readonly<Record<string, unknown>> = {}
+  ) {
     super(resolveMessage(code, status, issues))
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.extra = extra
     this.issues = issues
     this.fields = Object.fromEntries(
       issues
@@ -1033,19 +1092,23 @@ export const messageForError = (cause: unknown, scope: ErrorScope): string =>
 /** Превращает неуспешный ответ в `ApiError`, не бросая на пустом/нечитаемом теле. */
 export const toApiError = async (response: Response): Promise<ApiError> => {
   let detail: unknown = null
+  let extra: Record<string, unknown> = {}
 
   try {
     const payload: unknown = await response.json()
 
     if (typeof payload === 'object' && payload !== null && 'detail' in payload) {
-      detail = (payload as { detail: unknown }).detail
+      const { detail: code, ...rest } = payload as { detail: unknown } & Record<string, unknown>
+
+      detail = code
+      extra = rest
     }
   } catch {
     detail = null
   }
 
   if (typeof detail === 'string') {
-    return new ApiError(response.status, detail)
+    return new ApiError(response.status, detail, [], extra)
   }
 
   if (Array.isArray(detail)) {

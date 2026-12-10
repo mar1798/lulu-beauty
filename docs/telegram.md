@@ -153,8 +153,10 @@ until nobody can still have the old keyboard; it costs one filter.
 that send the customer to the owner — an order deleted and one the owner cancelled, both
 through `keyboards.owner_contact_actions`. The shop's account is the only place the owner
 speaks outside the bot. Its address is hardcoded in `keyboards.INSTAGRAM_URL`
-and duplicated by hand in `apps/website/src/utils/contacts.ts` (the footer and the FAQ use it
-there); change one and change the other. Unlike every link to the site it needs no
+and duplicated by hand in `apps/website/src/utils/contacts.ts` as `INSTAGRAM_URL` (the footer,
+the FAQ, `/contacts`, `/delivery`, `/privacy`, the login page and the `sameAs` of `storeLd`
+use it there), next to `INSTAGRAM_HANDLE` (`@sululu_kg`, the link's caption on `/contacts`);
+renaming the account means changing all three together. Unlike every link to the site it needs no
 `_is_public_url` check, so it survives on localhost, where the site button disarms itself.
 
 **Throttling** (`throttling.py`) is an _outer_ middleware registered before filters run: every

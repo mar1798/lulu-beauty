@@ -1,6 +1,7 @@
 import faker from './faker'
 import {
   IAccountTemplateProps,
+  IAdminBrandsPanelProps,
   IAdminCategoriesPanelProps,
   IAdminCycleCalendarProps,
   IAdminImportPanelProps,
@@ -42,6 +43,8 @@ import {
   IAlertProps,
   IAppearProps,
   IAuthTemplateProps,
+  IInfoTemplateProps,
+  IPurchaseFactsProps,
   ILegalTemplateProps,
   IAuthUser,
   ICart,
@@ -84,6 +87,7 @@ import {
   IFileInputProps,
   IFooterProps,
   IHeadingProps,
+  IBrandIndexProps,
   IBrandMarqueeProps,
   ICategoryTilesProps,
   IDecorFieldProps,
@@ -127,6 +131,7 @@ import {
   IVariantSelectorProps,
   IProductGalleryProps,
   IProductGridProps,
+  IProductShelfProps,
   IProductImage,
   IProductPickerProps,
   IProductTemplateProps,
@@ -398,7 +403,7 @@ export const feedHeaderSearch = (): IHeaderSearchProps => ({
   groups: [
     {
       title: 'Категории',
-      items: [{ id: 'c-toners', label: 'Тонеры', link: { href: '/catalog?category=toners' } }],
+      items: [{ id: 'c-toners', label: 'Тонеры', link: { href: '/catalog/category/toners' } }],
     },
     {
       title: 'Бренды',
@@ -468,7 +473,7 @@ export const feedFooter = (): IFooterProps => ({
     },
   ],
   copyright: '© 2026 Sululu',
-  note: 'Оплата - переводом, чек отправляете боту. Доставка обсуждается лично',
+  note: 'Оплата - переводом на карту, чек отправляете боту. Доставка - по Бишкеку, регионам и в Казахстан',
 })
 
 export const feedBaseLayout = (): IBaseLayoutProps => ({
@@ -593,12 +598,22 @@ export const feedCategoryTiles = (): ICategoryTilesProps => ({
     feedCategory('Сыворотки'),
     feedCategory('Солнцезащита'),
   ],
-  buildHref: category => `/catalog?category=${category.slug}`,
+  buildHref: category => `/catalog/category/${category.slug}`,
 })
 
 export const feedBrandMarquee = (): IBrandMarqueeProps => ({
   brands: ['Anua', 'Celimax', 'Manyo', 'Medicube', 'Round Lab', 'Dr. Althea'],
   buildHref: brand => `/catalog?brand=${encodeURIComponent(brand)}`,
+})
+
+export const feedBrandIndex = (): IBrandIndexProps => ({
+  brands: [
+    { name: 'Anua', slug: 'anua', altNames: ['Ануа'], productCount: 6 },
+    { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'], productCount: 3 },
+    { name: 'Celimax', slug: 'celimax', altNames: [], productCount: 1 },
+    { name: 'Dr.Althea', slug: 'dr-althea', altNames: ['Доктор Алтея'], productCount: 4 },
+  ],
+  buildHref: brand => `/brands/${brand.slug}`,
 })
 
 export const feedFaqAccordion = (): IFaqAccordionProps => ({
@@ -634,7 +649,7 @@ export const feedHomeCta = (): IHomeCtaProps => ({
   title: 'Вход и подтверждение - в Telegram',
   description: 'Бот заводит аккаунт, подтверждает вход, присылает счёт по заявке и принимает чек.',
   actions: 'Сюда встают кнопки',
-  note: 'Оплата - переводом, чек отправляете боту. Доставка обсуждается лично',
+  note: 'Оплата - переводом на карту, чек отправляете боту. Доставка - по Бишкеку, регионам и в Казахстан',
 })
 
 /* --- Витрина --- */
@@ -677,6 +692,9 @@ export const feedProduct = (overrides: Partial<IProduct> = {}): IProduct => {
     description: faker.commerce.productDescription(),
     descriptionHtml: null,
     brand: faker.company.name(),
+    searchName: null,
+    brandInfo: null,
+    altNames: [],
     priceCents,
     volumeMl,
     categoryId: faker.string.uuid(),
@@ -845,6 +863,13 @@ export const feedBreadcrumbs = (): IBreadcrumbsProps => ({
   current: faker.commerce.productName(),
 })
 
+/** Полка под карточкой товара: четыре товара бренда и ссылка на его страницу. */
+export const feedProductShelf = (): IProductShelfProps => ({
+  ...feedProductGrid(),
+  title: 'Другие товары Anua',
+  link: { label: 'Все товары Anua', href: '/brands/anua' },
+})
+
 export const feedProductGrid = (): IProductGridProps => {
   const category = feedCategory('Уход за кожей')
   const products = [
@@ -861,10 +886,16 @@ export const feedProductGrid = (): IProductGridProps => {
   }
 }
 
-export const feedProductDetails = (): IProductDetailsProps => ({
-  product: feedProduct(),
-  categoryName: 'Уход за кожей',
-})
+export const feedProductDetails = (): IProductDetailsProps => {
+  const product = feedProduct()
+
+  /* Предложение-факт собирает сайт (`utils/productSummary.ts`); здесь - его форма. */
+  return {
+    product,
+    categoryName: 'Уход за кожей',
+    summary: `${product.brand ?? ''} ${product.name} - уход за кожей, ${product.volumeMl ?? ''} мл. Цена в Sululu - ${product.priceCents / 100} сом, доставка по Бишкеку, регионам Кыргызстана и в Казахстан.`,
+  }
+}
 
 export const feedVariantSelector = (): IVariantSelectorProps => {
   const { variants } = feedProductWithVariants()
@@ -906,6 +937,62 @@ export const feedLegalTemplate = (): ILegalTemplateProps => ({
     {
       title: 'Как удалить аккаунт',
       body: ['Кнопка «Удалить аккаунт» в профиле стирает эти данные без обращения к нам.'],
+    },
+  ],
+})
+
+/**
+ * «Коротко о покупке» - те же факты, что сайт берёт из `utils/shopFacts.ts`
+ * (таблица фактов владельца в `SEO_PLAN.md`).
+ */
+export const feedPurchaseFacts = (): IPurchaseFactsProps => ({
+  facts: [
+    {
+      label: 'Доставка',
+      value:
+        'Бишкек, регионы Кыргызстана и Казахстан - до 5 рабочих дней от закрытия сбора, стоимость обговаривается отдельно',
+      link: { href: '/delivery' },
+    },
+    {
+      label: 'Оплата',
+      value:
+        'после подтверждения заявки - переводом на карту: О!Деньги, Бакай Банк, MBank, Simbank',
+      link: { href: '/delivery#payment' },
+    },
+    {
+      label: 'Как заказать',
+      value:
+        'заявка на сайте, пока открыт сбор; подтверждение и счёт - в Telegram, от бота магазина',
+      link: { href: '/about#cycle' },
+    },
+    {
+      label: 'Проверка',
+      value: 'по штрихкоду на упаковке можно проверить производителя и страну',
+      link: { href: '/about#barcode' },
+    },
+  ],
+})
+
+export const feedInfoTemplate = (): IInfoTemplateProps => ({
+  title: 'Доставка и оплата',
+  lead: 'Доставляем по Бишкеку, в регионы Кыргызстана и в Казахстан.',
+  facts: [
+    { label: 'Куда', value: 'Бишкек, регионы Кыргызстана, Казахстан' },
+    { label: 'Срок', value: 'до 5 рабочих дней от закрытия сбора' },
+  ],
+  sections: [
+    {
+      id: 'delivery',
+      title: 'Куда доставляем',
+      body: [
+        'В регионы и в Казахстан - через доставщиков-посредников.',
+        ['Бишкек', 'регионы Кыргызстана', 'Казахстан'],
+      ],
+    },
+    {
+      id: 'payment',
+      title: 'Оплата',
+      body: ['Переводом на карту после подтверждения заявки.'],
     },
   ],
 })
@@ -1473,10 +1560,51 @@ export const feedAdminProductGallery = (): IAdminProductGalleryProps => {
 }
 
 export const feedAdminCategoriesPanel = (): IAdminCategoriesPanelProps => ({
-  categories: feedCategorySet(),
+  // У одной категории текст есть, у остальных нет - так панель показывает оба случая.
+  categories: feedCategorySet().map((category, index) => ({
+    ...category,
+    description:
+      index === 0 ? 'Что это за раздел и как в нём выбрать - несколько предложений фактов.' : null,
+  })),
   onCreate: noop,
   onUpdate: noop,
   onDelete: noop,
+})
+
+/** Справочник брендов: опечатка рядом с правильным написанием — то, ради чего есть слияние. */
+export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
+  brands: [
+    {
+      id: 'brand-b-lab',
+      name: 'B:Lab',
+      slug: 'b-lab',
+      altNames: ['Б Лаб', 'Би Лаб'],
+      aliases: [],
+      description:
+        'Фактический текст владельца о бренде: два-четыре предложения для страницы бренда.',
+      productCount: 3,
+    },
+    {
+      id: 'brand-centelian',
+      name: 'Centelian24',
+      slug: 'centelian24',
+      altNames: [],
+      aliases: [],
+      description: null,
+      productCount: 1,
+    },
+    {
+      id: 'brand-centellian',
+      name: 'Centellian24',
+      slug: 'centellian24',
+      altNames: [],
+      aliases: ['CENTELLIAN 24'],
+      description: null,
+      productCount: 4,
+    },
+  ],
+  onUpdate: noop,
+  onMerge: noop,
 })
 
 export const feedAdminImportPanel = (): IAdminImportPanelProps => ({

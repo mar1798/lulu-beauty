@@ -31,7 +31,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 })
 
 /**
- * Источники, которые политика обязана пропускать, — все до одного из-за Telegram.
+ * Источники, которые политика обязана пропускать из-за Telegram.
  *
  * `telegram.org` — два чужих скрипта: SDK мини-приложения
  * (`utils/telegramMiniApp.ts`) и виджет входа (`components/TelegramLoginWidget.tsx`).
@@ -43,6 +43,24 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 const TELEGRAM_SCRIPTS = 'https://telegram.org'
 const TELEGRAM_WIDGET_FRAME = 'https://oauth.telegram.org'
 const TELEGRAM_HOSTS = 'https://web.telegram.org https://*.web.telegram.org https://telegram.org'
+
+/**
+ * Google Analytics 4 (`src/components/Analytics.tsx`, SEO_PLAN.md 9.6) - по списку
+ * Google для GA без рекламных функций
+ * (developers.google.com/tag-platform/security/guides/csp): `gtag.js` с
+ * `googletagmanager.com`, хиты - на `*.google-analytics.com` и региональные
+ * `*.analytics.google.com` (`region1.analytics.google.com/g/collect`). У Google в
+ * `connect-src` стоит весь `*.google.com`; здесь он сужен до аналитики, а если
+ * однажды понадобится шире - это покажет лог нарушений, политика ведь только отчётом.
+ *
+ * Хосты вписаны всегда, а не только при заданном `NEXT_PUBLIC_GA_MEASUREMENT_ID`:
+ * без идентификатора скрипт не грузится и разрешение просто не используется, а одна
+ * политика на все сборки проще двух.
+ */
+const GA_SCRIPTS = 'https://www.googletagmanager.com'
+const GA_IMAGES = 'https://www.googletagmanager.com https://*.google-analytics.com'
+const GA_CONNECT =
+  'https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com'
 
 /**
  * Куда браузер отправляет нарушения — своя же ручка
@@ -114,12 +132,12 @@ const ENFORCED_CSP = [
  */
 const REPORT_ONLY_CSP = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${TELEGRAM_SCRIPTS}`,
+  `script-src 'self' 'unsafe-inline' ${TELEGRAM_SCRIPTS} ${GA_SCRIPTS}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  `img-src 'self' data: blob: ${GA_IMAGES}`,
   "font-src 'self'",
-  // Весь обмен с API идёт через свой же `/api/proxy` — чужих адресов нет.
-  "connect-src 'self'",
+  // Весь обмен с API идёт через свой же `/api/proxy`; чужие адреса - только хиты GA4.
+  `connect-src 'self' ${GA_CONNECT}`,
   `frame-src ${TELEGRAM_WIDGET_FRAME}`,
   "worker-src 'self' blob:",
   "manifest-src 'self'",

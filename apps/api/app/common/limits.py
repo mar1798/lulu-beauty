@@ -101,3 +101,32 @@ MAX_NEWS_BANNERS = 20
 MAX_NEWS_TITLE_LENGTH = 120
 MAX_NEWS_TEXT_LENGTH = 300
 MAX_NEWS_CTA_LENGTH = 40
+
+# A product's short name for search results (`Product.search_name`) — "Тонер B:Lab 9:1
+# Perfect Balance". It is the head of the product page's `<title>`, which a search engine
+# shows up to about 60 characters, and the price has to fit after it: a name as long as the
+# whole budget defeats the field's only purpose. The column is wider (255), so a change
+# here never needs a migration.
+MAX_SEARCH_NAME_LENGTH = 60
+
+# "Как ещё называют": the Russian spellings people search a brand or a product by ("Б Лаб",
+# "тонер 9:1"; `SEO_PLAN.md`, 8.2). Each is shown on the product page under the heading and
+# goes into `alternateName`, so it is a short phrase, not a paragraph. A product carries a
+# few at most — the plan asks for one to three real ones, not every transliteration anyone
+# could think of. A brand may have a few more, because its list also absorbs whatever the
+# owner learns from Search Console over time. The columns are wider (255), so a change here
+# never needs a migration.
+MAX_ALT_NAME_LENGTH = 60
+MAX_PRODUCT_ALT_NAMES = 3
+MAX_BRAND_ALT_NAMES = 10
+# Other spellings of a brand the import recognises ("Centelian24" after a merge into
+# "Centellian24"). Never shown anywhere; they grow by one with every merge and rename.
+MAX_BRAND_ALIASES = 50
+
+# The owner's words about a brand on its page (`SEO_PLAN.md`, 3.2): two to four sentences of
+# facts now, the 150-250 words of 3.3 later. Plain text, paragraphs split by blank lines;
+# the same ceiling as a product description, which is the same kind of text.
+MAX_BRAND_DESCRIPTION_LENGTH = 2000
+# The owner's words about a category on its page (`SEO_PLAN.md`, 3.3): what it is and how
+# to choose. Same kind of text as a brand's, same ceiling.
+MAX_CATEGORY_DESCRIPTION_LENGTH = 2000

@@ -204,9 +204,10 @@ send: for a deadline nudge a duplicate is a nuisance and a miss is a lost order.
 
 ## Catalog
 
-`Category` → `Product` → `ProductImage`, and `Product` → `ProductVariant`. A product carries
-`name`, `slug` (unique), `brand`, `description`, a category and a gallery of images; a
-**variant** carries `volume_ml`, `shade`, `price_cents` and `in_stock`.
+`Category` → `Product` → `ProductImage`, and `Product` → `ProductVariant`; `Brand` → `Product`.
+A product carries `name`, `slug` (unique), a brand, `description`, a category and a gallery of
+images; a **variant** carries `volume_ml`, `shade`, `price_cents`, `in_stock` and an
+optional barcode (`gtin`).
 
 ### Categories nest one level deep
 
@@ -233,11 +234,69 @@ NULL`), the same way deleting any category leaves its products without one.
   the catalogue filter (storefront and admin alike, `CategoryFilter`), the category select
   on the product form, and the admin categories panel (`categoryTree` in
   `packages/widgets/src/utils/categories.ts`). The home page tiles show sections only.
+- **Every category has a page**, `/catalog/category/<slug>` (subcategories too, by their own
+  slug); a section's page shows its subcategories' products as well, the same rule as the
+  filter. Category slugs keep no history, so a renamed slug's old page is a 404
+  ([seo.md](seo.md#category-pages)).
 - **The import and export stay flat.** The `category` column names one category by slug,
   as before; a category the file invents is created at the top level, and the owner moves
   it into a section on the categories page.
 - The product's JSON-LD writes the category as a path, "Уход за лицом > Умывашки"; the
   card and the order tags show the subcategory alone.
+
+### Brands live in a directory
+
+A brand used to be a free string on the product, and the catalogue collected spellings of one
+brand (`RoundLab`/`Round Lab`, `Centelian24`/`Centellian24`). It is a row of the brand
+directory now (`brands`, `SEO_PLAN.md` 8.2), and the brand pages (`/brands/<slug>`, phase 3.2)
+are built on it.
+Storage, endpoints and the backwards-compatible string: [backend.md](backend.md#brand-directory).
+
+- **One brand per key.** Two spellings that differ only by case, spaces or punctuation are
+  one brand (`brand_key`: "B:Lab" = "B Lab" = "blab"). Anything else is the owner's call:
+  "Centelian24" and "Centellian24" stay two brands until the owner **merges** them in the admin
+  panel (`/admin/brands`). Nothing guesses at typos.
+- **A brand has three other lists of names.** `altNames` are the Russian spellings people
+  search by ("Б Лаб", "Би Лаб") — public, shown on the product page and in the markup, filled
+  by the owner only with spellings that really occur (`SEO_PLAN.md`, rule 2). `aliases` are
+  former names — a merged brand's name, the name before a rename — never shown, there so that
+  an old price list or an old `?brand=` link still means this brand. `formerSlugs` are former
+  addresses; the brand page redirects them permanently to the current one.
+- **A string is matched** by the brand's name, then its aliases, then its Russian spellings;
+  no key may belong to two brands (`brand_name_taken`), so the order never changes the answer.
+  The product form, the import and the catalogue's `?brand=` filter all match this way, and the
+  filter also takes the brand's slug. An unknown name in the form or the import **creates** a
+  brand, with a slug transliterated from its name.
+- **A rename keeps the old name** among the aliases and its old slug among the former slugs;
+  the products follow. **A merge** moves the products, makes the merged brand's name and aliases
+  aliases of the target, adds its Russian spellings to the target's, its slugs to the target's
+  former slugs, and deletes it. It cannot be undone.
+- Brands are not created or deleted by hand. A brand the import created for a row it then
+  refused (or whose product a later row of the file gave another brand) is dropped before the
+  import is saved. A brand still ends up without live products when its last one moves to
+  another brand by hand or is withdrawn; it shows "0 товаров" in the directory and is cleaned
+  up by merging it.
+- **A brand has an optional text** (`description`) — a few sentences of facts about the brand,
+  written by the owner on `/admin/brands`, plain paragraphs, at most 2000 characters. It is
+  shown on the brand page and never written by code (`SEO_PLAN.md`, rule 2). A brand page is
+  open to search engines only when the brand has that text **and** at least two live
+  products ([seo.md](seo.md#brand-pages)); a merge keeps the target's text, or the source's
+  when the target has none.
+- **A brand has a page only while it has live products.** The `/brands` hub lists brands with
+  at least one; a brand whose products are all withdrawn answers 404 on its page.
+- A promotion targets brands by **name**, compared like the directory compares them (case,
+  spaces and punctuation do not count), and a product's brand also answers to its aliases and
+  Russian spellings. So a promotion that named "RoundLab" still matches the products the
+  migration rewrote to "Round Lab", and one that named a brand before a rename or a merge
+  keeps matching it.
+
+### A product's other names
+
+`altNames` ("Как ещё называют") — up to three short Russian names a product is searched by,
+such as "тонер 9:1", each at most 60 characters. Optional, written by the owner in the form or
+the import; most products have none. They and the brand's Russian spellings are shown as one
+visible line under the product's heading ("Б Лаб / Би Лаб / тонер 9:1") and go into
+`alternateName` in the markup ([seo.md](seo.md#structured-data-json-ld)).
 
 ### A description has two forms
 
@@ -307,7 +366,10 @@ the same way, and a product sold in one variant has a single group. Each group h
 "Добавить" tile (several files at once, or dropped onto the group), and a photo added there
 gets the group's tag — nothing to pick. Everything rarer happens in the photo's dialog, opened
 by clicking the thumbnail: "Все тона" / "Только выбранные тона" (checkboxes) / "Скрыть", an
-opt-in volume limit for a shaded product, the alt text, "Главное фото" and delete. The arrows
+opt-in volume limit for a shaded product, the alt text, "Главное фото" and delete. (The alt
+text is optional: left empty, the storefront fills it with `productImageAlt` — brand and name,
+plus the shade or volume when the photo's tags meet in exactly one variant; see
+[seo.md](seo.md#photos-and-alt-text).) The arrows
 under a thumbnail swap it with its neighbour **within the group**: order between groups never
 matters, because photos of different groups differ in specificity and the storefront ranks by
 that first. Below the groups, "Как увидит покупатель" runs `imagesForVariant` for a chosen
@@ -378,9 +440,21 @@ several variants rather than several products. A variant is identified by the pa
   describes a product sold in two; a lipstick in ten shades of one size keeps its), and `in_stock` is "any of them is". They stay columns on the product
   because every bulk read uses them and none of those reads wants a join: the price sort and
   filter, the search, the stock filter, the xlsx export, the sitemap, the JSON-LD and the card.
+- **Every variant may carry its own barcode** (`gtin`, "Штрихкод (EAN)" in the variants
+  table): 30 ml and 50 ml, or two shades, are two items with two barcodes, so it is never a
+  product field. Optional and empty for the catalogue until the owner fills it in from the
+  packages; digits only, 8/12/13/14 of them with a valid check digit (`422 gtin_invalid`). One
+  barcode belongs to one live variant across the whole catalogue, a withdrawn product's
+  included (`409 variant_gtin_duplicate` within a product, `409 gtin_taken` across products).
+  Shown nowhere on the page; it goes into the structured data for Google Lens and merchant
+  listings ([seo.md](seo.md#structured-data-json-ld)). Storage and the uniqueness rule:
+  [backend.md](backend.md#variant-barcode).
 - **"от" means the variants cost different amounts**, not that there are several of them: a
   lipstick in ten shades has one price. The card, the search dropdown (`priceVaries`), the
-  admin table, the `<title>` and the JSON-LD all ask `hasPriceRange`, never `variants.length`.
+  admin table and the `<title>` all ask `hasPriceRange`, never `variants.length`. The JSON-LD
+  is the deliberate exception: it goes by the variant count (a `ProductGroup` for any product
+  with more than one variant, since each has its own barcode), see
+  [seo.md](seo.md#structured-data-json-ld).
 - **Variants are soft-deleted too** (`deleted_at`), for the same reason products are: a
   withdrawn variant is still quoted by orders that were already confirmed, and by carts that
   get it back if the owner puts it back. Taking one off and putting it back revives the same
@@ -429,12 +503,26 @@ several variants rather than several products. A variant is identified by the pa
   newest in-stock products, which is all the hero showed before the flag existed. A pick is
   shown out of stock too — taking it off the home page is the owner's call. Both product
   listings filter on it with `featured=true`; the admin list offers that as "Только на главной".
+- **A product may carry a short name for search** (`products.search_name`, `searchName` on
+  the wire), e.g. "Тонер B:Lab 9:1 Perfect Balance" for a product whose catalogue name is a
+  sixty-character supplier line. It is optional, written by the owner in the admin form or
+  the import, and shown **nowhere on the page**: it is the head of the product page's
+  `<title>`, so that the price fits after it (the formula is in
+  [seo.md](seo.md#metadata)). Empty is `null` and means "brand and name, as before". Trimmed
+  with inner spaces collapsed, at most `MAX_SEARCH_NAME_LENGTH = 60` characters — the whole
+  title budget; past it there would be no room for the price the field exists for. The
+  column itself is `String(255)`, so the cap moves without a migration.
+- **A renamed product keeps its old address.** Changing a slug in the admin form records the
+  old one, and the old URL redirects permanently to the new one; a former slug cannot be given
+  to another product (`slug_in_history`), nor created by the import. Details:
+  [backend.md](backend.md#product-slug-history).
 - Slugs are generated by a practical (not reversible) Cyrillic transliteration, implemented
-  twice on purpose: `app/catalog/import_service.py` for the importer and
+  twice on purpose: `app/catalog/slugs.py` for the importer and the brand directory, and
   `packages/widgets/src/utils/slug.ts` for the admin forms. **Keep them in sync.**
 - Import accepts xlsx and csv. Required headers: `name`, `slug`, `price`. Headers are
   normalized (lowercased, spaces/dashes → underscores) and aliased — `instock` → `in_stock`,
-  `volume_ml` / `объем` / `объём` → `volume`. The `slug` cell is lower-cased before it is
+  `volume_ml` / `объем` / `объём` → `volume`, `searchname` / `название для поиска` →
+  `search_name`, `altnames` / `как ещё называют` → `alt_names`. The `slug` cell is lower-cased before it is
   validated and before it is used as the upsert key, so `Krem-1` and `krem-1` are one
   product; anything still outside `SLUG_PATTERN` after that fails the row. Ceilings: `MAX_IMPORT_ROWS = 50 000`,
   `MAX_REPORTED_ERRORS = 200`, text columns 255 chars. A too-big file is refused as a file
@@ -456,6 +544,26 @@ several variants rather than several products. A variant is identified by the pa
   another file — and the summary reports that once per product rather than guessing; the
   admin form refuses to save the mix, which points the owner straight at it. A row that
   would add a variant past `MAX_PRODUCT_VARIANTS` is refused, as the form refuses it.
+- **The `searchName` column** sets the short name for search. Like `description` and
+  `brand`, **an empty cell clears it** (the export writes the column, so a blank is something
+  the owner erased) and a file without the column leaves it alone. Longer than 60 characters
+  is a row error.
+- **The `altNames` column** sets "как ещё называют": comma- or semicolon-separated, up to
+  three, each at most 60 characters (more is a row error). An empty cell clears it, a file
+  without the column leaves it alone.
+- **The `gtin` column** (aliases `штрихкод`, `штрих-код`, `ean`, `barcode`) sets the
+  barcode of the row's variant. Like stock, it belongs to one variant: in a file without a
+  `shade` column, a barcode for a product in several shades is a row error, and an empty cell
+  there clears nothing. Otherwise **an empty cell clears it** and a file without the column
+  leaves every barcode alone. A malformed barcode is a row error, and so is one that another
+  live variant holds — unless an earlier row of the same file gave it up, so a barcode can
+  move between variants in one file if the row that clears it comes first. A row that brings
+  back a withdrawn variant brings back its old barcode too, unless another live variant took
+  it meanwhile: then the variant returns without it and the row's report says so.
+- **The `brand` cell** is matched against the brand directory — by name ignoring case,
+  spaces and punctuation, by a former name, or by a Russian spelling — and the product is
+  pointed at that brand. An unknown brand is created, and later rows of the same file find it.
+  An empty cell leaves the product without a brand.
 - **The `shadeLabel` column** sets what the product calls its shades. The cell takes the
   Russian word ("Цвет", any case) or the code (`COLOR`); anything else is a row error naming
   the four words. **An empty cell leaves the label alone** rather than resetting it to "Тон":
@@ -931,10 +1039,11 @@ not in the xlsx export, and nobody is notified. Their tick key is `extra|<id>`.
 `GET /admin/export/products` dumps the live catalogue, and exists for the round trip:
 export → edit prices and stock in Excel → upload the same file back through
 `POST /admin/catalog/import`. So its headers are the **import's own column names**
-(`name`, `slug`, `brand`, `category`, `price`, `volume`, `shade`, `shadeLabel`, `inStock`), not Russian
+(`name`, `searchName`, `altNames`, `slug`, `brand`, `category`, `price`, `volume`, `shade`, `shadeLabel`, `inStock`), not Russian
 captions — a caption would break the file on the way back in. A product sold in several
 variants is **several rows with the same slug**, one per variant, which is exactly what the
 import reads. `shadeLabel` is written as the Russian word, and only on rows that have a shade.
+`brand` is the directory's name of the brand; `altNames` is the product's own, comma-separated.
 `inStock` is written `да`/`нет`, which
 the import reads as a boolean, and `category` carries the slug, which is the category's
 identity.
@@ -1012,7 +1121,9 @@ admin writes and again when a row is read, so the engine never sees an unknown s
 A **target** is `{productIds, categoryIds, brands}`; a line matches when it fits **any** of the
 three lists, and an empty target is the whole cart (`CONTAINS` must name something). A
 category entry also catches the subcategories (the line carries its category and the section
-above it). Brands are compared case-insensitively without edge spaces. Gifts are never lines,
+above it). Brands are compared by the directory's key (case, spaces and punctuation do not
+count), and a line's brand also answers to its former names and Russian spellings
+([brands](#brands-live-in-a-directory)). Gifts are never lines,
 so a gift cannot help its own order over a threshold.
 
 A reference to a product or category that has since gone does not break the promotion on read

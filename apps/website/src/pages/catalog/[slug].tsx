@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
+import { useRouter } from 'next/router'
 import type { GetStaticPaths, GetStaticProps } from 'next'
-import type { IProduct } from 'widgets/types'
+import type { ICategory, IProduct } from 'widgets/types'
 import { Text } from 'widgets/atoms'
-import { Breadcrumbs } from 'widgets/molecules'
-import { ProductDetails } from 'widgets/organisms'
+import { Breadcrumbs, PurchaseFacts } from 'widgets/molecules'
+import { productImageAlt } from 'widgets/utils'
+import { ProductDetails, ProductShelf } from 'widgets/organisms'
 import { ProductTemplate } from 'widgets/templates'
 import { useCart } from '@/contexts/CartContext'
 import { SiteLayout } from '@/layouts/SiteLayout'
@@ -14,11 +16,23 @@ import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { WishlistButton } from '@/components/WishlistButton'
 import { isApiError } from '@/services/apiErrors'
-import { getProduct, listProducts } from '@/services/endpoints/catalog'
+import { getProduct, listProducts, movedProductSlug } from '@/services/endpoints/catalog'
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
+import { brandPath } from '@/utils/brandPages'
+import { categoryPath, categorySection } from '@/utils/categoryPages'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
+import {
+  pickRelatedProducts,
+  productBreadcrumbs,
+  productPath,
+  RELATED_FETCH_SIZE,
+  shelfProduct,
+} from '@/utils/productPages'
+import { productSummary } from '@/utils/productSummary'
 import { productDescription, productTitle } from '@/utils/seo'
+import { PURCHASE_FACTS } from '@/utils/shopFacts'
+import * as styles from '@/styles/product.css'
 
 /**
  * Страница товара.
@@ -70,13 +84,22 @@ const GONE = 410
 
 interface IProductPageProps {
   product: IProduct
-  /** У товара приходит только `categoryId` — имя резолвится здесь, на сервере. */
-  categoryName: string | null
   /**
-   * Та же категория с разделом впереди — «Уход за лицом > Умывашки», в JSON-LD.
-   * Для категории верхнего уровня совпадает с `categoryName`.
+   * Категория товара. У товара приходит только `categoryId` — категория
+   * резолвится здесь, на сервере; `null` — категории нет или она не нашлась.
    */
-  categoryPath: string | null
+  category: ICategory | null
+  /** Раздел этой категории; `null` — категория сама раздел или её нет. */
+  section: ICategory | null
+  /**
+   * Полка «Другие товары {Бренд}» (`SEO_PLAN.md`, 3.4): до четырёх товаров
+   * бренда без этого. Пусто — полки нет.
+   */
+  brandShelf: IProduct[]
+  /** Полка «Похожие товары»: та же категория, без товаров полки бренда. */
+  similarShelf: IProduct[]
+  /** Имена категорий для карточек полок — только тех, что на них есть. */
+  shelfCategoryNames: Record<string, string>
   /** Состояние сбора для кеша SWR — см. `services/swrFallback.ts`. */
   fallback: ISwrFallback
 }
@@ -133,24 +156,71 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       sharedActiveCycle().catch(() => null),
     ])
 
-    const category = categories.find(item => item.id === product.categoryId)
-    const section = categories.find(item => item.id === category?.parentId)
+    const category = categories.find(item => item.id === product.categoryId) ?? null
+    const brandSlug = product.brandInfo?.slug ?? null
+
+    /*
+      Полки под товаром (`SEO_PLAN.md`, 3.4) - два запроса публичного списка,
+      параллельно друг другу и уже после товара: бренд и категорию знает только
+      он. Порядок выдачи - каталожный по умолчанию (новинки первыми), из неё
+      полка берёт сначала то, что в наличии (`shelfOrder`).
+
+      Полка - не товар: упавший запрос оставляет её пустой, а страницу живой.
+      ISR закеширует страницу без полки на свои 60 секунд - это дешевле, чем
+      отдать вместо товара ошибку. Товар без бренда из справочника полки бренда
+      не получает: ссылаться «все товары» некуда.
+    */
+    const [brandCandidates, categoryCandidates] = await Promise.all([
+      brandSlug === null
+        ? []
+        : listProducts({ brand: brandSlug, pageSize: RELATED_FETCH_SIZE })
+            .then(page => page.items)
+            .catch(() => []),
+      category === null
+        ? []
+        : listProducts({ category: category.slug, pageSize: RELATED_FETCH_SIZE })
+            .then(page => page.items)
+            .catch(() => []),
+    ])
+
+    const related = pickRelatedProducts(product.id, brandCandidates, categoryCandidates)
+    const shelfCategoryIds = new Set(
+      [...related.brand, ...related.similar].map(item => item.categoryId)
+    )
 
     return {
       props: {
         product,
-        categoryName: category?.name ?? null,
-        categoryPath:
-          category === undefined
-            ? null
-            : section === undefined
-              ? category.name
-              : `${section.name} > ${category.name}`,
+        category,
+        section: category === null ? null : categorySection(category, categories),
+        brandShelf: related.brand.map(shelfProduct),
+        similarShelf: related.similar.map(shelfProduct),
+        shelfCategoryNames: Object.fromEntries(
+          categories.filter(item => shelfCategoryIds.has(item.id)).map(item => [item.id, item.name])
+        ),
         fallback: activeCycleFallback(cycle),
       },
       revalidate: REVALIDATE_SECONDS,
     }
   } catch (error) {
+    /*
+      Товар переименовали: старый адрес навсегда ведёт на новый (`SEO_PLAN.md`,
+      задача 8.3). Здесь постоянная переадресация уместна, в отличие от снятия:
+      переименование - осознанный выбор владельца, следующий сбор его не отменит,
+      а накопленное адресом в поиске переходит к новому. Вернуть товару прежний
+      адрес сервер позволяет, но это редкий случай, которого лучше избегать:
+      браузеры запоминают 308 и могут уйти в петлю. Next отдаёт её как 308 — для
+      поисковиков то же, что 301.
+    */
+    const moved = movedProductSlug(error)
+
+    if (moved !== null) {
+      return {
+        redirect: { destination: `/catalog/${encodeURIComponent(moved)}`, permanent: true },
+        revalidate: REVALIDATE_SECONDS,
+      }
+    }
+
     /*
       Снятый товар уводит в каталог, а не упирается в 404: страница у него была,
       на неё ссылались, и обрывать эти ссылки незачем (`SEO_PLAN.md`, задача 2.4).
@@ -162,10 +232,10 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
       надолго — вернувшийся в следующем сборе товар открывался бы каталогом у
       всех, кто застал его снятым.
 
-      Цель у 301 в плане — категория или бренд товара. Таких маршрутов пока нет
-      (фаза 3), а выбирать между `?brand=` и `?category=` не из чего: тела у 410
-      нет, и это намеренно — цену и наличие снятого товара наружу отдавать
-      нечего. Когда маршруты появятся, адресом станет страница категории.
+      Цель у 301 в плане — категория или бренд товара. Страница бренда уже есть
+      (`/brands/<slug>`, 3.2), но бренда снятого товара здесь не узнать: тела у
+      410 нет, и это намеренно — цену и наличие снятого товара наружу отдавать
+      нечего. Когда появятся страницы категорий (3.1), решим, куда вести.
     */
     if (isApiError(error) && error.status === GONE) {
       return {
@@ -187,20 +257,59 @@ export const getStaticProps: GetStaticProps<IProductPageProps, { slug: string }>
  * Картинка превью — главная фотография товара, как её выбирает и карточка
  * каталога: помеченная `isPrimary`, иначе первая по порядку. Адрес берётся из
  * API как есть: там он уже абсолютный (`PUBLIC_FILES_BASE_URL`), а `og:image`
- * другого и не принимает.
+ * другого и не принимает. Подпись — та же, что у фото на странице
+ * (`productImageAlt`): марка и название, а не описание.
  */
 function previewImage(product: IProduct): { url: string; alt: string } | undefined {
   const image = product.images.find(candidate => candidate.isPrimary) ?? product.images[0]
 
-  return image === undefined ? undefined : { url: image.url, alt: image.alt ?? product.name }
+  return image === undefined ? undefined : { url: image.url, alt: productImageAlt(product, image) }
+}
+
+/**
+ * Карточки полки - те же, что в каталоге: ссылка на товар, «в корзину» у
+ * того, что есть в сборе, и сердце избранного.
+ */
+function shelfCards(
+  products: IProduct[],
+  categoryNames: Record<string, string>
+): Pick<
+  React.ComponentProps<typeof ProductShelf>,
+  'products' | 'buildHref' | 'categoryNames' | 'renderAction' | 'renderMediaAction'
+> {
+  return {
+    products,
+    categoryNames,
+    buildHref: item => productPath(item.slug),
+    renderAction: item =>
+      item.inStock ? <AddToCartButton product={item} isCompact={true} /> : null,
+    renderMediaAction: item => <WishlistButton productId={item.id} productName={item.name} />,
+  }
 }
 
 /*
   Пропсы всегда полные: `fallback: 'blocking'` не отдаёт кадр без данных —
   страница либо отрендерена с товаром, либо это уже 404.
 */
-const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categoryPath }) => {
-  const path = `/catalog/${product.slug}`
+const ProductPage: React.FC<IProductPageProps> = ({
+  product,
+  category,
+  section,
+  brandShelf,
+  similarShelf,
+  shelfCategoryNames,
+}) => {
+  const path = productPath(product.slug)
+  /*
+    Та же категория с разделом впереди — «Уход за лицом > Умывашки», в JSON-LD.
+    Для категории верхнего уровня - просто её имя.
+  */
+  const categoryTrail =
+    category === null
+      ? null
+      : section === null
+        ? category.name
+        : `${section.name} > ${category.name}`
   const { cart } = useCart()
 
   /*
@@ -219,12 +328,38 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
     товар недоступным, хотя он продаётся.
   */
   const [chosenVariantId, setChosenVariantId] = useState<string | null>(null)
+  /*
+    Вариант из адреса (`?variant=<id>`). Микроразметка даёт каждому варианту
+    свой адрес (`variantUrl` в `utils/jsonLd.ts`), и страница обязана по нему
+    открываться сразу на этом объёме и тоне — с его ценой, наличием и фото:
+    без этого Google не принимает варианты одной страницы. Страница
+    статическая, параметр виден только после гидратации (`router.query`
+    пустой на сервере), поэтому первый кадр - вариант по умолчанию, а не
+    расхождение разметки. Явный выбор человека важнее адреса.
+  */
+  const router = useRouter()
+  const queryVariantId = typeof router.query.variant === 'string' ? router.query.variant : null
   const selected =
     product.variants.find(variant => variant.id === chosenVariantId) ??
+    product.variants.find(variant => variant.id === queryVariantId) ??
     product.variants.find(variant => variant.inStock) ??
     product.variants[0] ??
     null
   const selectedVariantId = selected?.id ?? null
+
+  /*
+    Выбор варианта попадает и в адрес — `replace`, без новой записи в истории
+    и без перезапроса данных (`shallow`): ссылка, которой поделились, открывает
+    тот же тон. Канонический адрес страницы от этого не меняется.
+  */
+  const selectVariant = (variantId: string): void => {
+    setChosenVariantId(variantId)
+    void router.replace(
+      { pathname: router.pathname, query: { ...router.query, variant: variantId } },
+      undefined,
+      { shallow: true, scroll: false }
+    )
+  }
 
   /*
     Наличие выбранного объёма. `product.inStock` — запасной ответ для товара
@@ -244,14 +379,14 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
   /*
     Одна цепочка на видимые крошки и на разметку: список в `BreadcrumbList`
     обязан совпадать с нарисованным звено в звено, а два отдельных массива
-    рано или поздно разъезжаются. Уровня категории тут пока нет — своей
-    страницы у неё тоже нет (задача 3.1 плана).
+    рано или поздно разъезжаются. Звенья категорий ведут на их страницы;
+    бренда в цепочке нет намеренно - см. `productBreadcrumbs`.
   */
-  const breadcrumbs = [
-    { name: 'Главная', path: '/' },
-    { name: 'Каталог', path: '/catalog' },
-    { name: product.name, path },
-  ]
+  const breadcrumbs = productBreadcrumbs(product, category, section)
+  const brandHref =
+    product.brandInfo === undefined || product.brandInfo === null
+      ? undefined
+      : brandPath(product.brandInfo.slug)
 
   return (
     <SiteLayout>
@@ -262,7 +397,7 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
         image={previewImage(product)}
       />
 
-      <JsonLd data={productLd(product, categoryPath)} />
+      <JsonLd data={productLd(product, categoryTrail)} />
       <JsonLd data={breadcrumbsLd(breadcrumbs)} />
 
       <ProductTemplate
@@ -280,9 +415,31 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
 
         <ProductDetails
           product={product}
-          categoryName={categoryName}
+          categoryName={category?.name ?? null}
+          /*
+            Метка категории - явная ссылка на её страницу (`SEO_PLAN.md`, 3.4),
+            рядом с названием; крошки выше ведут туда же и ещё к разделу.
+          */
+          categoryHref={category === null ? undefined : categoryPath(category.slug)}
+          /*
+            Метка бренда ведёт на страницу бренда (`SEO_PLAN.md`, 3.2) - адрес
+            из справочника. Товар, сохранённый прошлым релизом без бренда из
+            справочника, остаётся с меткой без ссылки.
+          */
+          brandHref={brandHref}
+          /*
+            Предложение-факт под описанием (`SEO_PLAN.md`, 9.3): что за
+            товар, цена, куда доставят - одной фразой, которую можно
+            процитировать. Собрано из полей товара, а не из выбранного
+            варианта: оно в HTML с сервера и обязано совпадать с разметкой,
+            а выбор варианта появляется только после гидратации.
+          */
+          summary={productSummary(
+            product,
+            category === null ? null : { name: category.name, parentId: category.parentId }
+          )}
           selectedVariantId={selectedVariantId}
-          onSelectVariant={setChosenVariantId}
+          onSelectVariant={selectVariant}
           /*
             Объём в корзине — не товар: у товара с несколькими объёмами один
             может лежать в заявке, а показанный сейчас — нет, и строка
@@ -345,6 +502,46 @@ const ProductPage: React.FC<IProductPageProps> = ({ product, categoryName, categ
             )
           }
         />
+
+        {/*
+          Полки под товаром (`SEO_PLAN.md`, 3.4): ссылки на соседние товары,
+          бренд и категорию - в HTML с сервера, их видит и поисковик. Пустая
+          полка не рисуется (`ProductShelf`).
+        */}
+        {product.brandInfo !== undefined && product.brandInfo !== null && (
+          <ProductShelf
+            title={`Другие товары ${product.brandInfo.name}`}
+            link={
+              brandHref === undefined
+                ? undefined
+                : { label: `Все товары ${product.brandInfo.name}`, href: brandHref }
+            }
+            {...shelfCards(brandShelf, shelfCategoryNames)}
+          />
+        )}
+
+        {category !== null && (
+          <ProductShelf
+            title="Похожие товары"
+            link={{
+              label: `Все товары категории «${category.name}»`,
+              href: categoryPath(category.slug),
+            }}
+            {...shelfCards(similarShelf, shelfCategoryNames)}
+          />
+        )}
+
+        {/*
+          «Коротко о покупке» (`SEO_PLAN.md`, 8.5): доставка, оплата, как
+          заказать - одинаково для всех товаров, из `utils/shopFacts.ts`.
+          Стоит последним, под «Похожими товарами»: карточка и полки - то, ради
+          чего пришли, а справка о покупке - для тех, кто дочитал. Рендерится
+          вместе со страницей (ISR), то есть лежит в HTML: его читают и
+          поисковик, и тот, кто пришёл из поиска по фото.
+        */}
+        <div className={styles.facts}>
+          <PurchaseFacts facts={PURCHASE_FACTS} />
+        </div>
       </ProductTemplate>
     </SiteLayout>
   )

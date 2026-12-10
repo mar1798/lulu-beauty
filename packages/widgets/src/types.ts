@@ -156,6 +156,19 @@ export interface ICategory {
   parentId: string | null
 }
 
+/**
+ * Категория с текстом владельца - для её страницы и админки. В общем списке
+ * категорий текста нет: этот список уходит в HTML каждой страницы, а текст
+ * нужен одной.
+ */
+export interface ICategoryDetails extends ICategory {
+  /**
+   * Текст для страницы категории - простые абзацы через пустую строку; `null` -
+   * текста нет.
+   */
+  description: string | null
+}
+
 export interface IProductImage {
   id: string
   url: string
@@ -192,6 +205,22 @@ export interface IProductVariant {
   shade?: string | null
   priceCents: number
   inStock: boolean
+  /**
+   * Штрихкод с упаковки (EAN-13 и родня), только цифры; `null` — не заполнен.
+   * У каждого объёма и тона свой. Виден только в админке и в микроразметке.
+   */
+  gtin?: string | null
+}
+
+/**
+ * Бренд товара из справочника брендов: имя, адрес страницы бренда и
+ * русские написания, по которым его ищут («Б Лаб», «Би Лаб»).
+ */
+export interface IBrandSummary {
+  name: string
+  slug: string
+  /** Русские написания бренда. Показываются под заголовком товара и уходят в `alternateName`. */
+  altNames: string[]
 }
 
 export interface IProduct {
@@ -210,7 +239,26 @@ export interface IProduct {
    * HTML уже очищен бэкендом, а `RichText` ещё раз пропускает только свои теги.
    */
   descriptionHtml: string | null
+  /** Имя бренда строкой — то же, что `brandInfo.name`; оставлено для старых мест. */
   brand: string | null
+  /**
+   * Бренд из справочника. `null` — у товара нет бренда (или его сохранил
+   * прошлый релиз, не знавший справочника). Необязателен, чтобы ответы и
+   * фикстуры, собранные до справочника, читались как «без справочника».
+   */
+  brandInfo?: IBrandSummary | null
+  /**
+   * «Как ещё называют» — до трёх коротких русских названий товара («тонер
+   * 9:1»). Видны строкой под заголовком вместе с написаниями бренда и уходят
+   * в `alternateName` разметки. Пусто у большинства товаров.
+   */
+  altNames?: string[]
+  /**
+   * Короткое название для поиска («Тонер B:Lab 9:1 Perfect Balance») — голова
+   * `<title>` страницы товара, чтобы после него поместилась цена. `null` —
+   * заголовок собирается из марки и названия. Больше нигде не показывается.
+   */
+  searchName: string | null
   /**
    * Цена самого дешёвого объёма. У товара с несколькими это «от», а не цена:
    * поле производное от `variants`, и витрина подписывает его соответственно.
@@ -1152,7 +1200,8 @@ export interface IFooterColumn {
 export interface IFooterProps {
   columns: IFooterColumn[]
   copyright: string
-  note?: string
+  /** Служебная строка у копирайта. Может нести ссылку (`AppLink`) - она подчёркнута. */
+  note?: ReactNode
   /**
    * Сезонный декор подвала (ёлки и т. п.). Слой `absolute` на весь подвал, под
    * содержимым, без кликов и с `overflow: hidden`: места в потоке не занимает и
@@ -1339,7 +1388,7 @@ export interface IHomeSectionProps {
 
 export interface ICategoryTilesProps {
   categories: ICategory[]
-  /** Адрес плитки. Страница строит `/catalog?category=<slug>`. */
+  /** Адрес плитки. Сайт строит `/catalog/category/<slug>` - страницу категории. */
   buildHref: (category: ICategory) => string
 }
 
@@ -1349,6 +1398,23 @@ export interface IBrandMarqueeProps {
   buildHref: (brand: string) => string
   /** Полный оборот ленты. По умолчанию рассчитывается от числа брендов. */
   durationSeconds?: number
+}
+
+/** Бренд в оглавлении `/brands`: имя, адрес страницы, русские написания, число товаров. */
+export interface IBrandIndexItem {
+  name: string
+  slug: string
+  /** Русские написания («Б Лаб», «Би Лаб») - видны под именем, по ним бренд и ищут. */
+  altNames: string[]
+  /** Товаров бренда в каталоге сейчас (снятые не считаются). */
+  productCount: number
+}
+
+export interface IBrandIndexProps {
+  /** Уже отсортированы - порядок задаёт страница. */
+  brands: IBrandIndexItem[]
+  /** Страница строит `/brands/<slug>`. */
+  buildHref: (brand: IBrandIndexItem) => string
 }
 
 export interface IFaqItem {
@@ -1382,8 +1448,8 @@ export interface IHomeCtaProps {
   description?: string
   /** Кнопки. Адрес бота знает страница. */
   actions: ReactNode
-  /** Мелкая приписка под кнопками. */
-  note?: string
+  /** Мелкая приписка под кнопками. Может нести ссылку (`AppLink`) - она подчёркнута. */
+  note?: ReactNode
   /** Слот под `DecorField`. */
   background?: ReactNode
 }
@@ -1673,10 +1739,34 @@ export interface IProductGridProps {
   priorityCount?: number
 }
 
+/**
+ * Полка товаров под карточкой товара: заголовок, ссылка «все» и сетка
+ * каталога. Карточки и их слоты - те же, что у `ProductGrid`.
+ */
+export interface IProductShelfProps extends Pick<
+  IProductGridProps,
+  'products' | 'buildHref' | 'categoryNames' | 'renderAction' | 'renderMediaAction'
+> {
+  /** Заголовок секции (`h2`): «Другие товары Anua», «Похожие товары». */
+  title: string
+  /** Ссылка рядом с заголовком: «Все товары Anua» на страницу бренда. */
+  link?: { label: string; href: string }
+}
+
 export interface IProductDetailsProps {
   product: IProduct
   /** Название категории: у товара приходит только `categoryId`. */
   categoryName?: string | null
+  /**
+   * Адрес страницы категории (`/catalog/category/<slug>`). Задан - метка
+   * категории над заголовком становится ссылкой, как метка бренда с `brandHref`.
+   */
+  categoryHref?: string
+  /**
+   * Адрес страницы бренда (`/brands/<slug>`). Задан - метка бренда над
+   * заголовком становится ссылкой; адрес строит сайт, виджет маршрутов не знает.
+   */
+  brandHref?: string
   /**
    * Выбранный объём. Состояние держит `apps/website` — от него зависит и
    * кнопка «в корзину», которая приезжает слотом `action`, так что хранить его
@@ -1709,6 +1799,18 @@ export interface IProductDetailsProps {
    * а не карточке.
    */
   note?: ReactNode
+  /**
+   * Блок «коротко о покупке» (доставка, оплата, как заказать) под строкой
+   * действий. Слот: факты магазина и адреса справок принадлежат сайту.
+   */
+  purchaseFacts?: ReactNode
+  /**
+   * Предложение-факт под описанием: что за товар, цена, куда доставят
+   * (`SEO_PLAN.md`, 9.3). Строкой, а не слотом: собирает его сайт из полей
+   * товара и фактов магазина, а виджет решает только, как оно выглядит.
+   * Пустое или не переданное - строки нет.
+   */
+  summary?: string
 }
 
 export interface ICatalogTemplateProps {
@@ -2188,6 +2290,53 @@ export interface ILegalTemplateProps {
   footer?: ReactNode
 }
 
+/**
+ * Блок раздела справочной страницы: строка - абзац, массив строк - список,
+ * элемент - как есть (абзац со ссылкой внутри, который строкой не передать).
+ */
+export type IInfoBlock = string | string[] | React.ReactElement
+
+export interface IInfoSection {
+  /** Якорь раздела: на него ссылаются подвал и другие страницы (`/delivery#payment`). */
+  id: string
+  title: string
+  body: IInfoBlock[]
+}
+
+/** Строка сводки «коротко»: что и как, одной парой. */
+export interface IInfoFact {
+  label: string
+  value: string
+}
+
+/**
+ * Строка блока «Коротко о покупке» на карточке товара: тема, короткий факт и
+ * ссылка на справку, где он расписан подробно.
+ */
+export interface IPurchaseFact extends IInfoFact {
+  /** Подпись-ссылка ведёт сюда: `/delivery`, `/delivery#payment`, `/about#cycle`. */
+  link: ILink
+}
+
+export interface IPurchaseFactsProps {
+  /** Заголовок блока. По умолчанию - «Коротко о покупке». */
+  title?: string
+  facts: readonly IPurchaseFact[]
+}
+
+export interface IInfoTemplateProps {
+  /** Слот под `Breadcrumbs`: та же цепочка, что уходит в `BreadcrumbList`. */
+  breadcrumbs?: ReactNode
+  title: string
+  /** Вводный абзац под заголовком. */
+  lead?: string
+  /** Сводка главного над разделами - то, что человек должен понять за секунду. */
+  facts?: IInfoFact[]
+  sections: IInfoSection[]
+  /** Слот под приписку внизу: куда писать с вопросами. */
+  footer?: ReactNode
+}
+
 export interface IErrorTemplateProps {
   /**
    * Код ответа крупной цифрой. Необязателен: тем же шаблоном рисуется и
@@ -2582,6 +2731,8 @@ export interface IAdminProductVariantValues {
   shade: string | null
   priceCents: number
   inStock: boolean
+  /** Штрихкод, только цифры; `null` — пусто (стирает сохранённый). */
+  gtin: string | null
 }
 
 /**
@@ -2602,6 +2753,10 @@ export interface IAdminProductValues {
   /** HTML из редактора. Пустой редактор — пустая строка: бэкенд сохранит «без описания». */
   descriptionHtml: string
   brand: string
+  /** Короткое название для поиска; пустая строка — его нет (`IProduct.searchName`). */
+  searchName: string
+  /** «Как ещё называют» — до трёх вариантов (`IProduct.altNames`). */
+  altNames: string[]
   /**
    * Объёмы, в которых продаётся товар, — всегда хотя бы один. Товар без
    * объёма это одна строка с `volumeMl: null`, а не пустой список: цену
@@ -2642,9 +2797,10 @@ export interface IProductImageUpload {
 export interface IAdminProductFormProps {
   categories: ICategory[]
   /**
-   * Бренды, уже заведённые в каталоге, — подсказки для поля «Производитель».
-   * Своей таблицы у брендов нет, они набираются руками, поэтому единственное,
-   * что удерживает их от расползания по опечаткам и регистру, — этот список.
+   * Бренды справочника — подсказки для поля «Производитель». Набранное имя
+   * бэкенд сам сопоставит с брендом (без учёта регистра, пробелов и знаков,
+   * а также по прежним и русским написаниям), а незнакомое заведёт новым —
+   * список лишь показывает, какие бренды уже есть.
    */
   brands?: string[]
   /** Редактирование; `undefined` — создание нового товара. */
@@ -2678,18 +2834,65 @@ export interface IAdminCategoryValues {
   slug: string
   /** Раздел подкатегории; `null` — верхний уровень. */
   parentId: string | null
+  /**
+   * Текст страницы категории; пустая строка стирает его. Форма добавления его не
+   * спрашивает - текст пишется правкой уже заведённой категории.
+   */
+  description?: string
+}
+
+/** Бренд в админском справочнике брендов. */
+export interface IAdminBrand {
+  id: string
+  name: string
+  /** Адрес страницы бренда (`/brands/<slug>`), латиницей: `b-lab`. */
+  slug: string
+  /** Русские написания — видны покупателю на странице товара и в разметке. */
+  altNames: string[]
+  /**
+   * Прежние написания (имя слитого бренда, имя до переименования). Нигде не
+   * показываются: по ним импорт и ссылки `?brand=` находят этот бренд.
+   */
+  aliases: string[]
+  /**
+   * Текст владельца для страницы бренда - простые абзацы через пустую строку.
+   * `null` - текста нет, и страница бренда закрыта от индексации.
+   */
+  description: string | null
+  /** Живых товаров у бренда. */
+  productCount: number
+}
+
+export interface IAdminBrandValues {
+  name: string
+  slug: string
+  altNames: string[]
+  aliases: string[]
+  /** Пустая строка стирает текст. */
+  description: string
+}
+
+export interface IAdminBrandsPanelProps {
+  brands: IAdminBrand[]
+  /** Ответ `false` — не сохранилось: строка остаётся в режиме правки с набранным. */
+  onUpdate: (brand: IAdminBrand, values: IAdminBrandValues) => void | Promise<boolean>
+  /** Слить `source` в `target`: товары, написания и адрес переходят к `target`. */
+  onMerge: (source: IAdminBrand, target: IAdminBrand) => void | Promise<boolean>
+  isLoading?: boolean
+  isBusy?: boolean
+  error?: string | null
 }
 
 export interface IAdminCategoriesPanelProps {
-  categories: ICategory[]
+  categories: ICategoryDetails[]
   /**
    * Ответ `false` — не сохранилось: форма остаётся заполненной, а строка — в
    * режиме правки. Иначе набранное пропадало до ответа сервера, и после ошибки
    * (занятый slug) его приходилось вводить заново.
    */
   onCreate: (values: IAdminCategoryValues) => void | Promise<boolean>
-  onUpdate: (category: ICategory, values: IAdminCategoryValues) => void | Promise<boolean>
-  onDelete: (category: ICategory) => void
+  onUpdate: (category: ICategoryDetails, values: IAdminCategoryValues) => void | Promise<boolean>
+  onDelete: (category: ICategoryDetails) => void
   isLoading?: boolean
   /** Идёт запрос: контролы блокируются целиком, порядок строк может измениться. */
   isBusy?: boolean

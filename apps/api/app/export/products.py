@@ -48,6 +48,10 @@ SHEET_TITLE = "Каталог"
 
 HEADER = [
     "name",
+    # Beside the name it shortens, so the owner fills it in looking at what it shortens.
+    "searchName",
+    # "Как ещё называют", comma-separated — next to the two other names of the product.
+    "altNames",
     "slug",
     "brand",
     "category",
@@ -56,13 +60,21 @@ HEADER = [
     "shade",
     "shadeLabel",
     "inStock",
+    # The variant's barcode. Written as text, never as a number: Excel would print an
+    # EAN-13 as 4,00638E+12 and drop the leading zero of one that starts with 0.
+    "gtin",
 ]
 
 # Column indexes, by the header above. Named because both width and alignment are keyed
-# off them.
-TEXT_COLUMNS = (0, 1, 2, 3, 6, 7)
-PRICE_COLUMN = 4
-VOLUME_COLUMN = 5
+# off them; looked up by name so that a new column cannot shift them out of place.
+PRICE_COLUMN = HEADER.index("price")
+VOLUME_COLUMN = HEADER.index("volume")
+IN_STOCK_COLUMN = HEADER.index("inStock")
+TEXT_COLUMNS = tuple(
+    index
+    for index in range(len(HEADER))
+    if index not in (PRICE_COLUMN, VOLUME_COLUMN, IN_STOCK_COLUMN)
+)
 
 QUANTITY_FORMAT = "#,##0"
 
@@ -87,6 +99,13 @@ class ProductExportRow:
     # reads back, and only on a shaded row — on any other it would be a word about nothing.
     shade_label: ShadeLabel
     in_stock: bool
+    # Last, with a default, so that a row built without it reads as "no short name" —
+    # the column then goes out empty, which the import reads back as exactly that.
+    search_name: str | None = None
+    # The same: absent is "no other names", an empty cell the import reads as exactly that.
+    alt_names: tuple[str, ...] = ()
+    # The variant's barcode (`catalog/gtin.py`); absent is an empty cell, "no barcode".
+    gtin: str | None = None
 
 
 def export_filename() -> str:
@@ -104,6 +123,8 @@ def export_filename() -> str:
 def _cell_values(row: ProductExportRow) -> list[CellValue]:
     return [
         row.name,
+        row.search_name or "",
+        ", ".join(row.alt_names),
         row.slug,
         row.brand or "",
         row.category_slug or "",
@@ -112,6 +133,7 @@ def _cell_values(row: ProductExportRow) -> list[CellValue]:
         row.shade or "",
         SHADE_LABEL_NAMES[row.shade_label] if row.shade is not None else "",
         IN_STOCK_YES if row.in_stock else IN_STOCK_NO,
+        row.gtin or "",
     ]
 
 
@@ -243,8 +265,12 @@ class CatalogExportService:
         return [
             ProductExportRow(
                 name=product.name,
+                search_name=product.search_name,
+                alt_names=tuple(product.alt_names or ()),
                 slug=product.slug,
-                brand=product.brand,
+                # The directory's name; the string copy only for a product the previous
+                # release saved without a brand id.
+                brand=product.brand_entry.name if product.brand_entry else product.brand,
                 # The slug, not the name: the import reads either, but only the slug is
                 # the identity — two categories may read the same to a person.
                 category_slug=product.category.slug if product.category else None,
@@ -253,6 +279,7 @@ class CatalogExportService:
                 shade=variant.shade,
                 shade_label=product.shade_label,
                 in_stock=variant.in_stock,
+                gtin=variant.gtin,
             )
             for product in products
             # A row per volume, with the slug repeated — which is the shape the import

@@ -1,6 +1,14 @@
 import type { IFaqItem, IProduct } from 'widgets/types'
-import { formatVolume, hasPriceRange } from 'widgets/utils'
-import { INSTAGRAM_URL } from '@/utils/contacts'
+import {
+  formatVariant,
+  formatVolume,
+  gtinProperty,
+  imagesForVariant,
+  variantShades,
+  variantVolumes,
+} from 'widgets/utils'
+import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
+import { RETURN_DAYS } from '@/utils/shopFacts'
 import {
   absoluteUrl,
   productDescription,
@@ -8,7 +16,6 @@ import {
   SITE_DESCRIPTION,
   SITE_NAME,
 } from '@/utils/seo'
-import { publicConfig } from '@/сonfig'
 
 /**
  * Микроразметка `schema.org` — то же, что уже написано на странице, но в
@@ -19,7 +26,8 @@ import { publicConfig } from '@/сonfig'
  * посетитель видит на той же странице**. Разметка, обещающая больше страницы,
  * — прямой путь к ручным санкциям, а не к расширенному сниппету. Поэтому тут
  * нет ни `aggregateRating`, ни `review` (настоящих отзывов у магазина нет), ни
- * сроков доставки в `Offer` (их нет и в тексте сайта — это фаза 5 плана).
+ * `shippingDetails` (цены доставки у магазина нет, а без цены Google
+ * `OfferShippingDetails` не принимает — см. `returnPolicyLd`).
  *
  * Узлы собираются функциями, а рисует их `components/JsonLd.tsx`.
  */
@@ -45,6 +53,41 @@ const LOGO_PATH = '/logo.png'
  */
 const STORE_ID = `${absoluteUrl('/')}#store`
 
+/**
+ * Политика возврата магазина — одна на все товары, поэтому висит на
+ * `OnlineStore` (`hasMerchantReturnPolicy`), а не повторяется в каждом
+ * `Offer`: так Google и советует для политики, общей для магазина, а
+ * `MerchantReturnPolicy` внутри `Offer` оставляет для исключений. Узел
+ * магазина рисуется на каждой странице, карточка товара — не исключение.
+ *
+ * Здесь только то, что сказал владелец (`SEO_PLAN.md`, раздел 6): страны KG и
+ * KZ, окно 3 дня после получения, возврат только при браке. Последнего
+ * schema.org отдельным значением не выражает, поэтому условия целиком —
+ * по ссылке `merchantReturnLink` на раздел «Возврат» справки. Чего владелец не
+ * говорил, того нет: ни `returnFees` (бесплатный ли возврат — неизвестно), ни
+ * `refundType` (деньги или обмен), ни `returnMethod`, ни `itemCondition`
+ * (`DamagedCondition` — это «повреждён», а не «брак», и читался бы как условие
+ * о состоянии вещи), ни `returnPolicyCountry` (куда отправлять возврат, владелец
+ * не называл; при браке из Казахстана это может быть и возмещение без пересылки).
+ *
+ * Доставки в разметке нет вовсе. `OfferShippingDetails` у Google требует
+ * `shippingRate`, а цены доставки у владельца нет («обговаривается отдельно»);
+ * ноль значил бы «бесплатно». Политика доставки на уровне организации
+ * (`ShippingService`) цену формально не требует, но без цены она сказала бы
+ * только «доставляем в KG и KZ», а срок «до 5 рабочих дней» считается от
+ * закрытия сбора, не от заказа, — в `handlingTime`/`transitTime` его честно не
+ * уложить.
+ */
+function returnPolicyLd(): IJsonLdNode {
+  return {
+    '@type': 'MerchantReturnPolicy',
+    applicableCountry: ['KG', 'KZ'],
+    returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
+    merchantReturnDays: RETURN_DAYS,
+    merchantReturnLink: absoluteUrl('/delivery#returns'),
+  }
+}
+
 /** Цена в сомах: в базе и в API она целыми копейками (правило «деньги — `*_cents`»). */
 function priceUnits(priceCents: number): string {
   return (priceCents / CENTS_IN_UNIT).toFixed(priceCents % CENTS_IN_UNIT === 0 ? 0 : 2)
@@ -58,17 +101,16 @@ function priceUnits(priceCents: number): string {
  * (локальная сборка без переменной окружения) в список не попадает — ссылка в
  * никуда хуже её отсутствия.
  *
+ * `hasMerchantReturnPolicy` — политика возврата, общая для всех товаров,
+ * см. `returnPolicyLd`.
+ *
  * `logo` — тот же знак марки, что в значке вкладки, но отдельным файлом и
  * размером, который поисковик берёт в карточку организации (у Google порог —
  * 112×112). Значок рядом со ссылкой в выдаче он не заменяет: тот берётся из
  * `favicon.ico` при обходе главной, и разметка на него не влияет.
  */
 export function storeLd(): IJsonLdNode {
-  const botUsername = publicConfig('telegramBotUsername')
-
-  const sameAs = [INSTAGRAM_URL, botUsername === '' ? null : `https://t.me/${botUsername}`].filter(
-    (link): link is string => link !== null
-  )
+  const sameAs = [INSTAGRAM_URL, telegramBotUrl()].filter((link): link is string => link !== null)
 
   return {
     '@context': SCHEMA_CONTEXT,
@@ -82,11 +124,55 @@ export function storeLd(): IJsonLdNode {
     areaServed: COUNTRY,
     currenciesAccepted: CURRENCY,
     sameAs,
+    hasMerchantReturnPolicy: returnPolicyLd(),
   }
 }
 
+/** Наличие для `Offer`: вне сбора — `PreOrder`, см. `productLd`. */
+function availability(inStock: boolean): string {
+  return inStock ? 'https://schema.org/InStock' : 'https://schema.org/PreOrder'
+}
+
+/** Предложение по одной цене: магазин из `storeLd` продаёт по этому адресу. */
+function offerLd(url: string, priceCents: number, inStock: boolean): IJsonLdNode {
+  return {
+    '@type': 'Offer',
+    url,
+    priceCurrency: CURRENCY,
+    price: priceUnits(priceCents),
+    availability: availability(inStock),
+    areaServed: COUNTRY,
+    seller: { '@id': STORE_ID },
+  }
+}
+
+/** Штрихкод под своим свойством (`gtin13` для EAN-13); пустой не пишется вовсе. */
+function gtinLd(gtin: string | null | undefined): IJsonLdNode {
+  return gtin === null || gtin === undefined || gtin === '' ? {} : { [gtinProperty(gtin)]: gtin }
+}
+
 /**
- * Товар с предложением.
+ * Адрес страницы товара с выбранным вариантом. Страница по нему открывается
+ * сразу на этом объёме и тоне — с его ценой, наличием и фото (`?variant=` в
+ * `pages/catalog/[slug].tsx`); без этого Google не принимает варианты одной
+ * страницы. Канонический адрес у страницы один — без параметра.
+ */
+export function variantUrl(slug: string, variantId: string): string {
+  return `${absoluteUrl(`/catalog/${slug}`)}?variant=${encodeURIComponent(variantId)}`
+}
+
+/**
+ * Товар.
+ *
+ * Товар в одном варианте — `Product` с одним `Offer`, штрихкод на самом
+ * `Product`. Товар в нескольких объёмах или тонах — `ProductGroup` с
+ * `hasVariant`: каждый вариант — свой `Product` со своей ценой, наличием,
+ * штрихкодом, объёмом (`size`) и тоном (`color`), а `variesBy` называет, чем
+ * они различаются. Так Google описывает варианты в документации к торговым
+ * карточкам; прежний `AggregateOffer` с вилкой цен штрихкод нести не мог —
+ * у вилки нет одного товара, которому он принадлежит. Цена каждого варианта
+ * видна на странице: её показывает переключатель, а адрес варианта
+ * (`variantUrl`) открывает страницу сразу на нём.
  *
  * `availability` у товара вне наличия — `PreOrder`, а не `OutOfStock`: у
  * магазина это не «кончилось», а «не в текущем сборе», и страница прямо
@@ -94,22 +180,24 @@ export function storeLd(): IJsonLdNode {
  * его ещё не написал — то же самое, что стоит в `<meta name="description">`:
  * марка, название и цена. Ничего не выдумывается.
  *
- * У товара, который продаётся в нескольких объёмах по разной цене, одного
- * предложения нет: цен столько же, сколько объёмов. Тогда пишется
- * `AggregateOffer` с вилкой от дешёвого к дорогому — это ровно то, что
- * schema.org для такого и заводил, и единственный честный способ не объявить
- * цену 30 мл ценой товара. Тона одного объёма стоят одинаково, и помада в
- * десяти тонах — обычное `Offer` с одной ценой.
+ * Тон уходит в `color`, кроме ароматов (`shadeLabel: 'SCENT'`): аромат — не
+ * цвет, а своего свойства у schema.org для него нет. Такой вариант отличается
+ * названием («…, Rose»), и в `variesBy` аромат не попадает.
  *
  * `categoryPath` — категория с разделом впереди через « > »: так schema.org
  * записывает вложенную категорию.
+ *
+ * `alternateName` у товара — «как ещё называют», у `Brand` — русские
+ * написания бренда (SEO_PLAN.md, 8.2). Обе пачки видны строкой под заголовком
+ * (`ProductDetails`), поэтому разметка не обещает ничего, чего нет на
+ * странице; в `keywords` и в скрытый текст они не попадают.
  */
 export function productLd(product: IProduct, categoryPath: string | null): IJsonLdNode {
-  const path = `/catalog/${product.slug}`
-  const url = absoluteUrl(path)
-  const isPriceRange = hasPriceRange(product.variants)
-  const volume = formatVolume(product.volumeMl)
-  const prices = product.variants.map(variant => variant.priceCents)
+  const url = absoluteUrl(`/catalog/${product.slug}`)
+  const name = productFullName(product)
+  const brandName = product.brandInfo?.name ?? product.brand
+  const brandAltNames = product.brandInfo?.altNames ?? []
+  const productAltNames = product.altNames ?? []
   /*
     Главная фотография первой: из списка поисковик берёт первую пригодную, и
     это должна быть та же карточка, что уходит в `og:image` и в каталог.
@@ -117,42 +205,73 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
   const images = [...product.images]
     .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
     .map(image => image.url)
+  const isColor = product.shadeLabel !== 'SCENT'
+
+  const common: IJsonLdNode = {
+    name,
+    url,
+    description: product.description ?? productDescription(product),
+    // «Как ещё называют» — та же строка, что видна под заголовком страницы.
+    ...(productAltNames.length > 0 && { alternateName: productAltNames }),
+    ...(images.length > 0 && { image: images }),
+    ...(brandName !== null && {
+      brand: {
+        '@type': 'Brand',
+        name: brandName,
+        // Русские написания бренда из справочника — тоже видны под заголовком.
+        ...(brandAltNames.length > 0 && { alternateName: brandAltNames }),
+      },
+    }),
+    ...(categoryPath !== null && { category: categoryPath }),
+  }
+
+  if (product.variants.length <= 1) {
+    const [only] = product.variants
+    const volume = formatVolume(product.volumeMl)
+    const shade = only?.shade ?? null
+
+    return {
+      '@context': SCHEMA_CONTEXT,
+      '@type': 'Product',
+      ...common,
+      ...gtinLd(only?.gtin),
+      ...(volume !== null && { size: volume }),
+      ...(shade !== null && isColor && { color: shade }),
+      offers: offerLd(url, product.priceCents, product.inStock),
+    }
+  }
+
+  const variesBySize = variantVolumes(product.variants).length > 1
+  const variesByColor = isColor && variantShades(product.variants).length > 1
+  const variesBy = [
+    ...(variesBySize ? ['https://schema.org/size'] : []),
+    ...(variesByColor ? ['https://schema.org/color'] : []),
+  ]
 
   return {
     '@context': SCHEMA_CONTEXT,
-    '@type': 'Product',
-    name: productFullName(product),
-    url,
-    description: product.description ?? productDescription(product),
-    ...(images.length > 0 && { image: images }),
-    ...(product.brand !== null && { brand: { '@type': 'Brand', name: product.brand } }),
-    ...(volume !== null && { size: volume }),
-    ...(categoryPath !== null && { category: categoryPath }),
-    offers: isPriceRange
-      ? {
-          '@type': 'AggregateOffer',
-          url,
-          priceCurrency: CURRENCY,
-          lowPrice: priceUnits(Math.min(...prices)),
-          highPrice: priceUnits(Math.max(...prices)),
-          offerCount: product.variants.length,
-          availability: product.inStock
-            ? 'https://schema.org/InStock'
-            : 'https://schema.org/PreOrder',
-          areaServed: COUNTRY,
-          seller: { '@id': STORE_ID },
-        }
-      : {
-          '@type': 'Offer',
-          url,
-          priceCurrency: CURRENCY,
-          price: priceUnits(product.priceCents),
-          availability: product.inStock
-            ? 'https://schema.org/InStock'
-            : 'https://schema.org/PreOrder',
-          areaServed: COUNTRY,
-          seller: { '@id': STORE_ID },
-        },
+    '@type': 'ProductGroup',
+    ...common,
+    productGroupID: product.id,
+    ...(variesBy.length > 0 && { variesBy }),
+    hasVariant: product.variants.map(variant => {
+      const label = formatVariant(variant.volumeMl, variant.shade)
+      const volume = formatVolume(variant.volumeMl)
+      const shade = variant.shade ?? null
+      // Первое фото варианта — тем же правилом, что галерея на странице.
+      const [image] = imagesForVariant(product.images, variant)
+
+      return {
+        '@type': 'Product',
+        name: label === null ? name : `${name}, ${label}`,
+        sku: variant.id,
+        ...gtinLd(variant.gtin),
+        ...(image !== undefined && { image: image.url }),
+        ...(volume !== null && { size: volume }),
+        ...(shade !== null && isColor && { color: shade }),
+        offers: offerLd(variantUrl(product.slug, variant.id), variant.priceCents, variant.inStock),
+      }
+    }),
   }
 }
 

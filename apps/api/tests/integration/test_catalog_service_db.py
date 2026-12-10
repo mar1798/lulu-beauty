@@ -13,6 +13,7 @@ from app.catalog.search import NOISE, normalize_search
 from app.catalog.serializers import product_response
 from app.catalog.service import (
     CategoryNestingError,
+    CategoryNotFoundError,
     CategoryParentNotFoundError,
     CategoryService,
     ProductNotFoundError,
@@ -115,7 +116,7 @@ async def test_list_brands_returns_distinct_sorted_values(db_session: AsyncSessi
 
 
 async def test_list_filters_by_brand_ignoring_case(db_session: AsyncSession) -> None:
-    """Rows that predate canonical_brand() may still differ in case — both must match."""
+    """Two casings of one brand are one brand — the filter finds both products."""
     await make_product(db_session, name="Rose Serum", brand="Round Lab")
     await make_product(db_session, name="Toner", brand="round lab")
     await make_product(db_session, name="Lipstick", brand="Bloom")
@@ -271,7 +272,7 @@ async def test_import_upserts_by_slug_against_the_existing_catalogue(
         "Совсем новый,krem-3,10.00,COSRX\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
 
     assert (summary.created, summary.updated, summary.errors) == (1, 2, [])
     await db_session.refresh(existing)
@@ -297,7 +298,7 @@ async def test_import_folds_a_slug_repeated_inside_one_file(db_session: AsyncSes
         "Последний вариант,povtor,200.00,Round Lab\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (1, 0, [])
@@ -334,7 +335,7 @@ async def test_import_lower_cases_the_slug_column(db_session: AsyncSession) -> N
         "Совсем новый,Celimax-Dual-Barrier-Creamy-Toner,10.00\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (1, 1, [])
@@ -364,7 +365,7 @@ async def test_import_folds_brand_case_variants(db_session: AsyncSession) -> Non
         "Маска,maska,300.00,cosrx\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert summary.errors == []
@@ -387,7 +388,7 @@ async def test_import_accepts_a_row_without_a_brand(db_session: AsyncSession) ->
         "name,slug,price,brand\nТонер,toner,100.00,Round Lab\nБезымянный,bezymyannyj,200.00,   \n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (2, 0, [])
@@ -417,7 +418,7 @@ async def test_import_creates_categories_the_catalogue_does_not_have_yet(
         "Без категории,bez-kategorii,500.00,COSRX,\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (5, 0, [])
@@ -451,7 +452,7 @@ async def test_import_takes_a_category_written_as_a_name(db_session: AsyncSessio
         "Патчи,patchi,200.00,COSRX,Уход за глазами\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (2, 0, [])
@@ -478,7 +479,7 @@ async def test_import_leaves_columns_the_file_does_not_have_alone(
     await db_session.flush()
 
     content = "name,slug,price\nСыворотка,serum,150.00\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("prices.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("prices.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (0, 1, [])
@@ -494,7 +495,7 @@ async def test_import_reads_the_camel_case_in_stock_column(db_session: AsyncSess
     """ "inStock" is the spelling the admin panel documents, and it used to be ignored."""
     content = "name,slug,price,inStock\nСыворотка,serum,150.00,нет\n".encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.errors) == (1, [])
@@ -511,7 +512,7 @@ async def test_import_reports_an_overlong_name_as_one_bad_row(db_session: AsyncS
         f"name,slug,price\n{'я' * 300},too-long,100.00\nНормальная строка,fine,100.00\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert summary.created == 1
@@ -540,7 +541,7 @@ async def test_import_pulls_its_price_changes_through_pending_orders(
 
     content = ("name,slug,price\nКрем,krem-1,15.00\nТоник,krem-2,5.00\n").encode()
 
-    summary, changes = await CatalogImportService(db_session).import_file("prices.csv", content)
+    summary, changes, _ = await CatalogImportService(db_session).import_file("prices.csv", content)
     await db_session.flush()
 
     assert (summary.updated, summary.errors) == (2, [])
@@ -562,7 +563,7 @@ async def test_import_reports_no_price_changes_when_nothing_moved(
 
     content = "name,slug,price\nКрем,krem-1,10.00\n".encode()
 
-    _, changes = await CatalogImportService(db_session).import_file("prices.csv", content)
+    _, changes, _ = await CatalogImportService(db_session).import_file("prices.csv", content)
 
     assert changes == []
 
@@ -696,6 +697,21 @@ async def test_categories_nest_one_level_deep(db_session: AsyncSession) -> None:
     assert cleansers.parent_id is None
 
 
+async def test_category_text_is_stored_tidied_and_erased_by_an_empty_one(
+    db_session: AsyncSession,
+) -> None:
+    service = CategoryService(db_session)
+    toner = await service.create("Тонер", "toner", description="Первый абзац.  \r\n\r\n\r\nВторой.")
+    assert toner.description == "Первый абзац.\n\nВторой."
+
+    assert (await service.get_by_slug("toner")).id == toner.id
+    with pytest.raises(CategoryNotFoundError):
+        await service.get_by_slug("never-existed")
+
+    await service.update(toner.id, {"description": ""})
+    assert toner.description is None
+
+
 async def test_deleting_a_section_promotes_its_subcategories(db_session: AsyncSession) -> None:
     face = await make_category(db_session, name="Уход за лицом", slug="face")
     cleansers = await make_category(
@@ -755,7 +771,7 @@ async def test_import_reads_a_row_per_volume(db_session: AsyncSession) -> None:
         "Сыворотка Centella,centella,1800.00,50 мл\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("price.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("price.csv", content)
     await db_session.flush()
 
     assert (summary.created, summary.updated, summary.errors) == (1, 0, [])
@@ -784,7 +800,7 @@ async def test_import_reports_the_same_volume_twice_instead_of_dropping_a_price(
         "name,slug,price,volume\nСыворотка,centella,1000.00,30\nСыворотка,centella,1200.00,30\n"
     ).encode()
 
-    summary, _ = await CatalogImportService(db_session).import_file("price.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("price.csv", content)
 
     assert summary.created == 1
     assert [error.row for error in summary.errors] == [3]
@@ -800,7 +816,7 @@ async def test_a_price_only_file_still_moves_a_single_volume_product(
     await db_session.flush()
 
     content = "name,slug,price\nТоник,toner,1500.00\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("price.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("price.csv", content)
     await db_session.flush()
 
     assert summary.errors == []
@@ -818,7 +834,7 @@ async def test_a_price_only_file_refuses_a_product_sold_in_several_volumes(
     await db_session.flush()
 
     content = "name,slug,price\nСыворотка,centella,1200.00\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("price.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("price.csv", content)
 
     assert (summary.created, summary.updated) == (0, 0)
     assert [error.row for error in summary.errors] == [2]
@@ -845,7 +861,7 @@ async def test_import_reprices_only_the_volume_whose_price_moved(
     content = (
         "name,slug,price,volume\nСыворотка,centella,10.00,30\nСыворотка,centella,20.00,50\n"
     ).encode()
-    _, changes = await CatalogImportService(db_session).import_file("price.csv", content)
+    _, changes, _ = await CatalogImportService(db_session).import_file("price.csv", content)
 
     assert len(changes) == 1
     assert (changes[0].old_price_cents, changes[0].new_price_cents) == (1800, 2000)
@@ -1031,7 +1047,7 @@ async def test_a_plain_description_drops_the_html_it_replaces(db_session: AsyncS
     await service.update(product.id, {"description_html": "<p>Из редактора</p>"})
 
     content = "name,slug,price,brand,description\nToner,toner,10.00,Round Lab,Из файла\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
 
     assert summary.errors == []
     await db_session.refresh(product)

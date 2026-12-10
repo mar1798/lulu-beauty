@@ -103,9 +103,9 @@ status-based placeholder instead of an explanation.
 **Admin chunks are publicly fetchable.** The `/admin/*` gate is a client-side redirect for UX;
 authorization is on the API. Never put a secret in the admin UI.
 
-**No page a person opens uses `getServerSideProps`**, deliberately. The single exception is
-`sitemap.xml`, which is not a page and renders nothing — it writes XML into `res` for
-crawlers. Adding one to a real page changes what `next build` produces and what the
+**No page a person opens uses `getServerSideProps`**, deliberately. The only exceptions are
+`sitemap.xml` and `llms.txt`, which are not pages and render nothing — they write XML or text
+into `res` for crawlers. Adding one to a real page changes what `next build` produces and what the
 deployment has to run.
 
 ## `packages/widgets`

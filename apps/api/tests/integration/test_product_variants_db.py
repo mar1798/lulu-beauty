@@ -385,7 +385,7 @@ async def test_import_refuses_an_empty_volume_cell_for_a_product_that_has_volume
     await db_session.flush()
 
     content = "name,slug,price,volume\nСыворотка Centella,centella-serum,500.00,\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert [error.message for error in summary.errors] == [
@@ -413,7 +413,7 @@ async def test_import_still_prices_a_product_whose_only_variant_has_no_volume(
     await db_session.flush()
 
     content = "name,slug,price,volume\nПатчи,patchi,7.00,\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
     await db_session.flush()
 
     assert summary.errors == []

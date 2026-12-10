@@ -28,7 +28,7 @@ describe('HeaderSearch', () => {
     expect(screen.getByText('Категории')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Тонеры/ })).toHaveAttribute(
       'href',
-      '/catalog?category=toners'
+      '/catalog/category/toners'
     )
   })
 

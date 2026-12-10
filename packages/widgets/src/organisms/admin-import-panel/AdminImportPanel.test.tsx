@@ -25,6 +25,12 @@ describe('AdminImportPanel', () => {
     expect(onExport).toHaveBeenCalled()
   })
 
+  it('подсказка о колонках называет штрихкод', () => {
+    renderWidget(<AdminImportPanel {...feedAdminImportPanel()} />)
+
+    expect(screen.getByText('gtin', { selector: 'code' })).not.toBeNull()
+  })
+
   it('без onExport блока выгрузки нет - панель остаётся только импортом', () => {
     renderWidget(<AdminImportPanel {...feedAdminImportPanel()} onExport={undefined} />)
 

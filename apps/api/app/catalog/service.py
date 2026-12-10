@@ -9,8 +9,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
+from app.catalog.brands import BrandService, normalize_description
+from app.catalog.gtin import gtin_key
 from app.catalog.images import image_shade_keys
-from app.catalog.models import Category, Product, ProductImage, ProductVariant
+from app.catalog.models import (
+    Category,
+    Product,
+    ProductImage,
+    ProductSlugHistory,
+    ProductVariant,
+)
 from app.catalog.results import CatalogSuggestions, ImageArrangement, VariantSpec
 from app.catalog.rich_text import Description, description_from_html
 from app.catalog.search import normalize_search
@@ -26,6 +34,16 @@ from app.orders.models import OrderItem
 
 class SlugAlreadyExistsError(Exception):
     pass
+
+
+class SlugInHistoryError(Exception):
+    """The slug is a former address of another product, and redirects to it.
+
+    Refused rather than taken over: the redirect is what keeps the old URL's search
+    signals, and the likeliest way to hit this is a price list still carrying the slug
+    from before a rename — which would otherwise quietly create a twin of the renamed
+    product and kill its redirect. The product the slug belongs to can take it back.
+    """
 
 
 # Postgres' SQLSTATE for a unique-constraint violation.
@@ -157,6 +175,21 @@ class TooManyVariantsError(Exception):
     """Past `MAX_PRODUCT_VARIANTS` variants on one product."""
 
 
+class GtinDuplicateError(Exception):
+    """One barcode on two variants of the same product — in practice a copied cell."""
+
+
+class GtinTakenError(Exception):
+    """The barcode already belongs to a live variant of another product.
+
+    A barcode identifies one trade item, so two catalogue rows carrying it are one item
+    listed twice — and two pages telling a search engine they are the same product.
+    Withdrawn products count: their variants keep the barcode, so restoring one never
+    has to choose between two owners of it. Refused rather than moved, because which
+    of the two products is the right one is the owner's call.
+    """
+
+
 class ShadeMissingError(Exception):
     """Some of a product's variants name a shade and some do not.
 
@@ -218,19 +251,32 @@ class CategoryService:
         )
         return list(result.scalars().all())
 
+    async def get_by_slug(self, slug: str) -> Category:
+        category = await self._session.scalar(select(Category).where(Category.slug == slug))
+        if category is None:
+            raise CategoryNotFoundError
+        return category
+
     async def create(
         self,
         name: str,
         slug: str,
         sort_order: int | None = None,
         parent_id: uuid.UUID | None = None,
+        description: str | None = None,
     ) -> Category:
         if await self._slug_taken(slug):
             raise SlugAlreadyExistsError
         await self._check_parent(None, parent_id)
         if sort_order is None:
             sort_order = await self._next_sort_order()
-        category = Category(name=name, slug=slug, sort_order=sort_order, parent_id=parent_id)
+        category = Category(
+            name=name,
+            slug=slug,
+            sort_order=sort_order,
+            parent_id=parent_id,
+            description=None if description is None else normalize_description(description),
+        )
         async with _slug_conflict_as_error(self._session):
             self._session.add(category)
         return category
@@ -246,6 +292,10 @@ class CategoryService:
 
         if "parent_id" in updates:
             await self._check_parent(category, updates["parent_id"])
+
+        # The text is stored tidied, and an empty one as NULL — the same as a brand's.
+        if "description" in updates:
+            updates = {**updates, "description": normalize_description(updates["description"])}
 
         for field, value in updates.items():
             setattr(category, field, value)
@@ -371,6 +421,7 @@ class ProductService:
         brand: str | None = None,
         search_category_ids: Sequence[uuid.UUID] = (),
         featured: bool | None = None,
+        brand_ids: Sequence[uuid.UUID] = (),
     ) -> Select[tuple[Product]]:
         query = select(Product)
         if not include_deleted:
@@ -388,11 +439,16 @@ class ProductService:
                 )
             )
         if brand is not None:
-            # Case-insensitive, like everything else brand-related: writes go
-            # through canonical_brand(), but rows imported before that (or by a
-            # sloppy xlsx) can still hold "round lab" next to "Round Lab", and a
-            # filter that split them would show half the brand's products.
-            query = query.where(func.lower(Product.brand) == brand.lower())
+            # The brand the directory resolved the value to (`brand_ids`: by slug, name,
+            # former name or Russian spelling), so a link that names a merged or renamed
+            # brand still lists its products. The plain string comparison stays beside
+            # it, case-insensitive as it always was: a product the previous release saved
+            # carries only the string, and an old `?brand=Round Lab` link must keep
+            # finding it.
+            by_name = func.lower(Product.brand) == brand.lower()
+            query = query.where(
+                or_(Product.brand_id.in_(brand_ids), by_name) if brand_ids else by_name
+            )
         if in_stock is not None:
             query = query.where(Product.in_stock.is_(in_stock))
         if featured is not None:
@@ -448,6 +504,7 @@ class ProductService:
             brand=brand,
             search_category_ids=await self._search_category_ids(search) if search else (),
             featured=featured,
+            brand_ids=await BrandService(self._session).ids_for_filter(brand) if brand else (),
         )
         return await self._paginate(query, page, page_size, order)
 
@@ -472,39 +529,17 @@ class ProductService:
             brand,
             search_category_ids=await self._search_category_ids(search) if search else (),
             featured=featured,
+            brand_ids=await BrandService(self._session).ids_for_filter(brand) if brand else (),
         )
         return await self._paginate(query, page, page_size, order)
 
     async def list_brands(self, include_deleted: bool = False) -> list[str]:
-        """Distinct brands actually present in the catalog.
+        """Brands of the catalogue, by name — the filter dropdown and the form's suggestions.
 
-        Feeds both the filter dropdown and the autocomplete on the product form.
-
-        Brands are a free-text column rather than their own table (they arrive
-        with the xlsx import), so the option list has to be derived from the
-        products themselves. Blank strings are dropped alongside NULLs — the
-        import writes None for an empty cell, but hand-edited rows may not.
-
-        Case only ever differs by accident, so variants collapse into one entry
-        (the first spelling in alphabetical order wins). Without that the filter
-        and the autocomplete would offer "Round Lab" and "round lab" as two
-        separate brands, which is exactly the confusion this list is meant to
-        prevent.
+        From the directory now (`BrandService.names`), so there is one entry per brand by
+        construction; live products only unless `include_deleted`.
         """
-        query = select(Product.brand).where(Product.brand.is_not(None), Product.brand != "")
-        if not include_deleted:
-            query = query.where(Product.deleted_at.is_(None))
-
-        result = await self._session.execute(query.distinct().order_by(Product.brand))
-
-        brands: list[str] = []
-        seen: set[str] = set()
-        for brand in result.scalars().all():
-            if brand is None or brand.lower() in seen:
-                continue
-            seen.add(brand.lower())
-            brands.append(brand)
-        return brands
+        return await BrandService(self._session).names(include_deleted)
 
     async def suggest(
         self, search: str, product_limit: int = 5, group_limit: int = 5
@@ -601,32 +636,6 @@ class ProductService:
             products=list(product_result.scalars().all()),
         )
 
-    async def canonical_brand(self, brand: str) -> str:
-        """The spelling the catalog already uses for this brand, if it knows one.
-
-        "round lab" typed into the product form must not become a second brand
-        next to "Round Lab": brands have no table of their own, so the stored
-        string *is* the identity, and two casings of it split the catalog filter
-        in two. Soft-deleted products count as known spellings — a brand whose
-        products were all deleted still shouldn't come back re-cased.
-
-        An unknown brand is kept exactly as typed: this normalizes case, it does
-        not police it. Emptiness is not this method's problem — the request
-        schema rejects a blank brand before it gets here.
-        """
-        brand = brand.strip()
-
-        result = await self._session.execute(
-            select(Product.brand)
-            .where(func.lower(Product.brand) == brand.lower())
-            # Ordered only so that legacy rows holding several casings of the same
-            # brand resolve to the same one every time, instead of to whichever
-            # row the planner happened to reach first.
-            .order_by(Product.brand)
-            .limit(1)
-        )
-        return result.scalar_one_or_none() or brand
-
     async def get_by_slug(self, slug: str, include_deleted: bool = False) -> Product | None:
         """The product at this address, optionally including a withdrawn one.
 
@@ -646,6 +655,46 @@ class ProductService:
             .options(selectinload(Product.images), selectinload(Product.variants))
         )
         return result.scalar_one_or_none()
+
+    async def moved_to(self, slug: str) -> Product | None:
+        """The product that used to live at this slug, withdrawn or not.
+
+        `ProductSlugHistory` points at the product rather than at the next slug, so the
+        answer is always the product's *current* address, however many renames ago this
+        one was. The caller tells a withdrawn product apart (`deleted_at`).
+        """
+        result = await self._session.execute(
+            select(Product)
+            .join(ProductSlugHistory, ProductSlugHistory.product_id == Product.id)
+            .where(ProductSlugHistory.slug == slug)
+        )
+        return result.scalar_one_or_none()
+
+    async def slug_history_owner(self, slug: str) -> uuid.UUID | None:
+        """The product this slug is a former address of, if it is one."""
+        result = await self._session.execute(
+            select(ProductSlugHistory.product_id).where(ProductSlugHistory.slug == slug)
+        )
+        return result.scalar_one_or_none()
+
+    async def _record_rename(self, product: Product, new_slug: str) -> None:
+        """Keep the slug the product is leaving, and forget the one it is taking.
+
+        Same transaction as the rename itself — the caller commits both or neither. The
+        new slug can only be in history as this product's own former address (`update`
+        refused any other); a live slug must never redirect, so that row goes.
+        """
+        reclaimed = await self._session.get(ProductSlugHistory, new_slug)
+        if reclaimed is not None:
+            await self._session.delete(reclaimed)
+
+        # A current slug is never in history, so normally there is nothing here; a row
+        # left by a race (or added by hand) is repointed rather than duplicated.
+        leaving = await self._session.get(ProductSlugHistory, product.slug)
+        if leaving is None:
+            self._session.add(ProductSlugHistory(slug=product.slug, product_id=product.id))
+        else:
+            leaving.product_id = product.id
 
     async def get_by_id(self, product_id: uuid.UUID) -> Product:
         result = await self._session.execute(
@@ -672,6 +721,8 @@ class ProductService:
         description_html: str | None = None,
         is_featured: bool = False,
         shade_label: ShadeLabel = ShadeLabel.TONE,
+        search_name: str | None = None,
+        alt_names: Sequence[str] = (),
     ) -> Product:
         """A new product, with at least one variant — always.
 
@@ -685,6 +736,8 @@ class ProductService:
         """
         if await self._slug_taken(slug):
             raise SlugAlreadyExistsError
+        if await self.slug_history_owner(slug) is not None:
+            raise SlugInHistoryError
         await self._require_category(category_id)
         if is_featured:
             await self._require_featured_slot()
@@ -698,12 +751,18 @@ class ProductService:
             if description_html is not None
             else Description(html=None, text=description)
         )
+        # "round lab" typed into the form is the "Round Lab" the directory already has,
+        # and an unknown name becomes a brand of its own — see `BrandService`.
+        brand_entry = await BrandService(self._session).find_or_create(brand)
         product = Product(
             name=name,
             slug=slug,
             description=rich.text,
             description_html=rich.html,
-            brand=await self.canonical_brand(brand),
+            brand=brand_entry.name,
+            brand_entry=brand_entry,
+            alt_names=list(alt_names),
+            search_name=search_name,
             price_cents=price_cents,
             volume_ml=volume_ml,
             category_id=category_id,
@@ -739,12 +798,21 @@ class ProductService:
         """
         product = await self.get_by_id(product_id)
 
-        new_slug = updates.get("slug")
-        if new_slug is not None and new_slug != product.slug and await self._slug_taken(new_slug):
-            raise SlugAlreadyExistsError
+        new_slug: str | None = updates.get("slug")
+        if new_slug == product.slug:
+            new_slug = None
+        if new_slug is not None:
+            if await self._slug_taken(new_slug):
+                raise SlugAlreadyExistsError
+            history_owner = await self.slug_history_owner(new_slug)
+            if history_owner is not None and history_owner != product.id:
+                raise SlugInHistoryError
 
         if "brand" in updates:
-            updates["brand"] = await self.canonical_brand(updates["brand"])
+            # The directory's brand, and its name as the string the previous release reads.
+            brand_entry = await BrandService(self._session).find_or_create(updates["brand"])
+            updates["brand"] = brand_entry.name
+            updates["brand_entry"] = brand_entry
 
         # The two descriptions move together. The editor's HTML rewrites the plain text; a
         # plain text arriving alone — the catalogue import — drops the HTML, which would
@@ -769,6 +837,9 @@ class ProductService:
         }
         if variants is None and single_fields and len(product.live_variants) > 1:
             raise ProductHasVariantsError
+
+        if new_slug is not None:
+            await self._record_rename(product, new_slug)
 
         for field, value in updates.items():
             setattr(product, field, value)
@@ -863,7 +934,36 @@ class ProductService:
         for spec in specs:
             if prices.setdefault(spec.volume_ml, spec.price_cents) != spec.price_cents:
                 raise ShadePricesDifferError
+        # One barcode per variant — see `GtinDuplicateError`. Only the barcodes the list
+        # states; one a line leaves unsaid is checked on the final rows, in `_apply_specs`.
+        gtins = [gtin_key(spec.gtin) for spec in specs if spec.gtin_given and spec.gtin]
+        if len(set(gtins)) != len(gtins):
+            raise GtinDuplicateError
         return specs
+
+    async def _require_unique_gtins(self, product: Product) -> None:
+        """Every barcode of the product's live variants is theirs alone, catalogue-wide.
+
+        Checked on the rows as the reconcile leaves them, not on the request: a line that
+        says nothing about its barcode keeps the one its variant has, and a revived
+        variant brings its own back. Without autoflush, because the product's own edits
+        are still pending and a flush here would carry them out of the slug guard.
+        """
+        keys = [gtin_key(variant.gtin) for variant in product.live_variants if variant.gtin]
+        if len(set(keys)) != len(keys):
+            raise GtinDuplicateError
+        if not keys:
+            return
+        query = select(ProductVariant.id).where(
+            func.lpad(ProductVariant.gtin, 14, "0").in_(keys),
+            ProductVariant.deleted_at.is_(None),
+        )
+        if product.id is not None:
+            query = query.where(ProductVariant.product_id != product.id)
+        with self._session.no_autoflush:
+            taken = (await self._session.execute(query.limit(1))).first()
+        if taken is not None:
+            raise GtinTakenError
 
     async def _apply_specs(self, product: Product, specs: Sequence[VariantSpec]) -> None:
         """Reconcile a product's variants against the list the owner submitted.
@@ -946,7 +1046,10 @@ class ProductService:
             variant.price_cents = spec.price_cents
             variant.in_stock = spec.in_stock
             variant.sort_order = sort_order
+            if spec.gtin_given:
+                variant.gtin = spec.gtin
 
+        await self._require_unique_gtins(product)
         self._retag_images(product, before)
         self.refresh_display_fields(product)
 
@@ -1092,7 +1195,7 @@ class ProductService:
         if await self._session.get(Category, category_id) is None:
             raise CategoryNotFoundError
 
-    async def soft_delete(self, product_id: uuid.UUID) -> None:
+    async def soft_delete(self, product_id: uuid.UUID) -> Product:
         product = await self.get_by_id(product_id)
         product.deleted_at = datetime.now(UTC)
         # A withdrawn product leaves the home page with the catalogue, and gives its slot
@@ -1100,6 +1203,7 @@ class ProductService:
         # owner would be refused a new pick with no visible reason. A restore does not
         # pin it again — that is a choice to make afresh.
         product.is_featured = False
+        return product
 
     async def restore(self, product_id: uuid.UUID) -> Product:
         """Undo a soft-delete. Mirrors what a catalog re-import already does by slug."""

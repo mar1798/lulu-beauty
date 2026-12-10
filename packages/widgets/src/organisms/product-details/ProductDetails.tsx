@@ -2,6 +2,7 @@ import clsx from 'clsx'
 import { type FC, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, m, useReducedMotion } from 'motion/react'
 import type { IBasicStyling, IProductDetailsProps } from '../../types'
+import { AppLink } from '../../atoms/app-link'
 import { Badge } from '../../atoms/badge'
 import { Heading } from '../../atoms/heading'
 import { Price } from '../../atoms/price'
@@ -9,8 +10,10 @@ import { RichText } from '../../atoms/rich-text'
 import { Text } from '../../atoms/text'
 import { ProductGallery } from '../../molecules/product-gallery'
 import { VariantSelector } from '../../molecules/variant-selector'
+import { productAltNamesLine } from '../../utils/altNames'
 import { CART_ACTION_TRANSITION } from '../../utils/motion'
 import { formatVariant, imagesForVariant, shadeKey } from '../../utils/variants'
+import { productImageAlt } from '../../utils/imageAlt'
 import * as styles from './ProductDetails.css'
 
 /**
@@ -49,12 +52,16 @@ const COMPACT_ACTION_WIDTH = 52
  * оба обещали бы не то, что покупатель сейчас положит в корзину. Строка с
  * ценой и меткой наличия — единственное место, где они названы: на самих
  * кнопках объёма их нет, и меняются они в ответ на выбор.
+ * Под кнопками - слот `purchaseFacts` для блока «коротко о покупке», над
+ * описанием - строка `summary` с предложением-фактом о товаре.
  * Описание выводится с `white-space: pre-line`: в импорте из xlsx переносы
  * строк осмысленные, и схлопывать их нельзя.
  */
 export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   product,
   categoryName,
+  categoryHref,
+  brandHref,
   selectedVariantId,
   onSelectVariant,
   quantity,
@@ -62,6 +69,8 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
   action,
   secondaryAction,
   note,
+  purchaseFacts,
+  summary,
   className,
 }) => {
   const isReduced = useReducedMotion() ?? false
@@ -261,7 +270,16 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
     тон», то есть то, от чего зависит набор фото: фото бывают привязаны и к
     объёму, поэтому смена объёма тоже открывает галерею с начала.
   */
-  const images = imagesForVariant(product.images, selected)
+  const altNamesLine = productAltNamesLine(product)
+  /*
+    Подпись каждого фото — марка и название, с тоном или объёмом, если фото
+    привязано к одному варианту (`productImageAlt`, SEO_PLAN.md 8.4): поиск по
+    фото знает о товаре ровно то, что написано рядом со снимком.
+  */
+  const images = imagesForVariant(product.images, selected).map(image => ({
+    ...image,
+    alt: productImageAlt(product, image),
+  }))
   const galleryKey = `${selected?.volumeMl ?? ''}|${shadeKey(selected?.shade) ?? ''}`
 
   return (
@@ -278,10 +296,33 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
               цветной акцент над заголовком, и в сером они читались как
               служебная подпись, а не как часть карточки товара.
             */}
-            {product.brand !== null && <Badge tone="brand">{product.brand}</Badge>}
-            {categoryName !== undefined && categoryName !== null && (
-              <Badge tone="brand">{categoryName}</Badge>
-            )}
+            {/*
+              С адресом страницы бренда метка - ссылка: «все товары B:Lab» ищут
+              именно с карточки, а странице бренда эта ссылка даёт вес
+              (SEO_PLAN.md, 3.2). Подпись ссылки - имя бренда, как и было.
+            */}
+            {product.brand !== null &&
+              (brandHref === undefined ? (
+                <Badge tone="brand">{product.brand}</Badge>
+              ) : (
+                <AppLink href={brandHref} className={styles.tagLink}>
+                  <Badge tone="brand">{product.brand}</Badge>
+                </AppLink>
+              ))}
+            {/*
+              Метка категории - так же ссылкой на её страницу (SEO_PLAN.md, 3.4):
+              крошки над карточкой ведут туда же, но метка стоит у названия, где
+              её и ищут глазами.
+            */}
+            {categoryName !== undefined &&
+              categoryName !== null &&
+              (categoryHref === undefined ? (
+                <Badge tone="brand">{categoryName}</Badge>
+              ) : (
+                <AppLink href={categoryHref} className={styles.tagLink}>
+                  <Badge tone="brand">{categoryName}</Badge>
+                </AppLink>
+              ))}
             {/* Вариант — такая же справочная метка, как марка и категория, и стоит с ними. */}
             {volume !== null && <Badge tone="brand">{volume}</Badge>}
           </span>
@@ -290,6 +331,17 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
         <Heading level={1} size="lg">
           {product.name}
         </Heading>
+
+        {/*
+          Русские написания бренда и товара («Б Лаб / тонер 9:1») — видимой
+          строкой, а не в мета-тегах: так их ищут, и поисковик верит только
+          тому, что стоит на странице. Нет написаний — нет и строки.
+        */}
+        {altNamesLine !== null && (
+          <Text className={styles.altNames} tone="secondary" size="sm">
+            {altNamesLine}
+          </Text>
+        )}
 
         <div className={styles.priceRow}>
           <Price priceCents={priceCents} size="lg" />
@@ -328,6 +380,19 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
               {product.description}
             </Text>
           )
+        )}
+
+        {/*
+          Предложение-факт (`summary`) - под описанием, самым мелким кеглем и
+          приглушённым цветом: глазу это повтор названия и цены, стоящих выше,
+          а поисковику и ИИ-ответу - одна фраза, которую можно процитировать
+          целиком. Скрывать его нельзя: текст, который не видит посетитель,
+          поисковик считает уловкой.
+        */}
+        {summary !== undefined && summary !== '' && (
+          <Text tone="muted" size="xs">
+            {summary}
+          </Text>
         )}
 
         {(quantity !== undefined || action !== undefined || secondaryAction !== undefined) && (
@@ -394,6 +459,15 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
           говорит, что нельзя, и ничего — почему.
         */}
         {note !== undefined && <div className={styles.note}>{note}</div>}
+
+        {/*
+          «Коротко о покупке» - под кнопками, а не сразу под ценой. Между ценой
+          и кнопками уже стоят выбор объёма и описание товара, и ещё четыре
+          строки там отодвинули бы «в корзину» за первый экран телефона. Здесь
+          блок отвечает на вопрос «а как это купить» тому, кто дочитал до
+          кнопки, и никого от неё не отгораживает.
+        */}
+        {purchaseFacts !== undefined && <div className={styles.purchaseFacts}>{purchaseFacts}</div>}
       </div>
     </div>
   )

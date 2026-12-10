@@ -5,10 +5,16 @@ whole products, and a second hand-written copy of this mapping is exactly how a 
 added to ProductResponse ends up populated on one endpoint and missing on the other.
 """
 
+from app.catalog.brands import BrandStats, PublicBrand
 from app.catalog.images import primary_image
-from app.catalog.models import Category, Product, ProductImage
+from app.catalog.models import Brand, Category, Product, ProductImage
 from app.catalog.results import CatalogSuggestions
 from app.catalog.schemas import (
+    BrandAdminResponse,
+    BrandListItemResponse,
+    BrandPageResponse,
+    BrandSummaryResponse,
+    CategoryDetailResponse,
     CategoryResponse,
     ProductImageResponse,
     ProductResponse,
@@ -29,6 +35,17 @@ def category_response(category: Category) -> CategoryResponse:
     )
 
 
+def category_detail_response(category: Category) -> CategoryDetailResponse:
+    return CategoryDetailResponse(
+        id=category.id,
+        name=category.name,
+        slug=category.slug,
+        sort_order=category.sort_order,
+        parent_id=category.parent_id,
+        description=category.description,
+    )
+
+
 def image_response(image: ProductImage) -> ProductImageResponse:
     return ProductImageResponse(
         id=image.id,
@@ -39,6 +56,49 @@ def image_response(image: ProductImage) -> ProductImageResponse:
         volumes_ml=list(image.volumes_ml or []),
         shades=list(image.shades or []),
         hidden=image.hidden,
+    )
+
+
+def brand_summary(brand: Brand | None) -> BrandSummaryResponse | None:
+    if brand is None:
+        return None
+    return BrandSummaryResponse(
+        name=brand.name, slug=brand.slug, alt_names=list(brand.alt_names or [])
+    )
+
+
+def brand_admin_response(stats: BrandStats) -> BrandAdminResponse:
+    brand = stats.brand
+    return BrandAdminResponse(
+        id=brand.id,
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        aliases=list(brand.aliases or []),
+        description=brand.description,
+        product_count=stats.product_count,
+    )
+
+
+def brand_list_item_response(entry: PublicBrand) -> BrandListItemResponse:
+    brand = entry.brand
+    return BrandListItemResponse(
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        product_count=entry.product_count,
+        has_description=bool(brand.description),
+    )
+
+
+def brand_page_response(entry: PublicBrand) -> BrandPageResponse:
+    brand = entry.brand
+    return BrandPageResponse(
+        name=brand.name,
+        slug=brand.slug,
+        alt_names=list(brand.alt_names or []),
+        description=brand.description,
+        product_count=entry.product_count,
     )
 
 
@@ -65,6 +125,9 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
         description=product.description,
         description_html=product.description_html,
         brand=product.brand,
+        brand_info=brand_summary(product.brand_entry),
+        alt_names=list(product.alt_names or []),
+        search_name=product.search_name,
         price_cents=product.price_cents,
         volume_ml=product.volume_ml,
         category_id=product.category_id,
@@ -80,6 +143,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
                 shade=variant.shade,
                 price_cents=variant.price_cents,
                 in_stock=variant.in_stock,
+                gtin=variant.gtin,
             )
             for variant in product.live_variants
         ],

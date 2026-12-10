@@ -333,7 +333,7 @@ async def test_an_order_line_snapshots_the_shade(db_session: AsyncSession) -> No
 
 
 async def _import(session: AsyncSession, csv: str) -> list[str]:
-    summary, _ = await CatalogImportService(session).import_file("x.csv", csv.encode())
+    summary, _, _ = await CatalogImportService(session).import_file("x.csv", csv.encode())
     return [error.message for error in summary.errors]
 
 
@@ -501,7 +501,7 @@ async def test_a_price_notice_quotes_the_shade_as_the_import_respells_it(
     await CartService(db_session).add_item(user.id, _by_shade(product)["05 Rose"].id, 1)
     await OrdersService(db_session).checkout(user.id, None)
 
-    summary, changes = await CatalogImportService(db_session).import_file(
+    summary, changes, _ = await CatalogImportService(db_session).import_file(
         "x.csv", "name,slug,price,shade\nПомада Velvet,pomada-velvet,800,05 ROSE\n".encode()
     )
 
@@ -514,7 +514,7 @@ async def test_a_half_shaded_product_is_reported_against_its_row(
 ) -> None:
     await make_product(db_session, slug="tint", variants=[(30, 1000, True), (50, 2000, True)])
 
-    summary, _ = await CatalogImportService(db_session).import_file(
+    summary, _, _ = await CatalogImportService(db_session).import_file(
         "x.csv", "name,slug,price,volume,shade\nТинт,tint,1000,30,01\n".encode()
     )
 
