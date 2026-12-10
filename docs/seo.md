@@ -231,11 +231,11 @@ to the section that explains it —
 There is deliberately **no origin line**. «Напрямую из Кореи» is true only of Korean brands,
 and the catalogue does not know a brand's country, so on a Bioderma page such a line would
 read as a claim about Bioderma; the barcode line is true for every product and sits one screen
-above «Откуда товар» on `/about`. The block is the `PurchaseFacts` molecule in the
-`ProductDetails` slot `purchaseFacts`, rendered with the page (ISR), so it is in the HTML. It
-sits **under the buy buttons**, not straight under the price: the variant selector and the
-product description already stand between the price and the buttons, and four more lines there
-would push «В корзину» below the first screen on a phone.
+above «Откуда товар» on `/about`. The block is the `PurchaseFacts` molecule, rendered with the page (ISR), so it is in the HTML. It
+sits **last on the page, under the «Похожие товары» shelf** (since 10.12.2026; before that it
+was under the buy buttons): the product and the shelves are what the visitor came for, the
+purchase facts are reference for whoever reads on. `ProductDetails` still has the
+`purchaseFacts` slot, but the site no longer fills it.
 
 The returns clause rides on the delivery line (`RETURN_POLICY`, 8.6) rather than a fifth line:
 the block stays at four, `/delivery` explains returns under `#returns`, and without it the

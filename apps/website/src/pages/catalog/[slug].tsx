@@ -32,6 +32,7 @@ import {
 import { productSummary } from '@/utils/productSummary'
 import { productDescription, productTitle } from '@/utils/seo'
 import { PURCHASE_FACTS } from '@/utils/shopFacts'
+import * as styles from '@/styles/product.css'
 
 /**
  * Страница товара.
@@ -500,13 +501,6 @@ const ProductPage: React.FC<IProductPageProps> = ({
               </Text>
             )
           }
-          /*
-            «Коротко о покупке» (`SEO_PLAN.md`, 8.5): доставка, оплата, как
-            заказать - одинаково для всех товаров, из `utils/shopFacts.ts`.
-            Рендерится вместе со страницей (ISR), то есть лежит в HTML: его
-            читают и поисковик, и тот, кто пришёл из поиска по фото.
-          */
-          purchaseFacts={<PurchaseFacts facts={PURCHASE_FACTS} />}
         />
 
         {/*
@@ -536,6 +530,18 @@ const ProductPage: React.FC<IProductPageProps> = ({
             {...shelfCards(similarShelf, shelfCategoryNames)}
           />
         )}
+
+        {/*
+          «Коротко о покупке» (`SEO_PLAN.md`, 8.5): доставка, оплата, как
+          заказать - одинаково для всех товаров, из `utils/shopFacts.ts`.
+          Стоит последним, под «Похожими товарами»: карточка и полки - то, ради
+          чего пришли, а справка о покупке - для тех, кто дочитал. Рендерится
+          вместе со страницей (ISR), то есть лежит в HTML: его читают и
+          поисковик, и тот, кто пришёл из поиска по фото.
+        */}
+        <div className={styles.facts}>
+          <PurchaseFacts facts={PURCHASE_FACTS} />
+        </div>
       </ProductTemplate>
     </SiteLayout>
   )
