@@ -13,6 +13,7 @@ from app.catalog.search import NOISE, normalize_search
 from app.catalog.serializers import product_response
 from app.catalog.service import (
     CategoryNestingError,
+    CategoryNotFoundError,
     CategoryParentNotFoundError,
     CategoryService,
     ProductNotFoundError,
@@ -694,6 +695,21 @@ async def test_categories_nest_one_level_deep(db_session: AsyncSession) -> None:
     # `null` moves a subcategory back to the top.
     await service.update(cleansers.id, {"parent_id": None})
     assert cleansers.parent_id is None
+
+
+async def test_category_text_is_stored_tidied_and_erased_by_an_empty_one(
+    db_session: AsyncSession,
+) -> None:
+    service = CategoryService(db_session)
+    toner = await service.create("Тонер", "toner", description="Первый абзац.  \r\n\r\n\r\nВторой.")
+    assert toner.description == "Первый абзац.\n\nВторой."
+
+    assert (await service.get_by_slug("toner")).id == toner.id
+    with pytest.raises(CategoryNotFoundError):
+        await service.get_by_slug("never-existed")
+
+    await service.update(toner.id, {"description": ""})
+    assert toner.description is None
 
 
 async def test_deleting_a_section_promotes_its_subcategories(db_session: AsyncSession) -> None:

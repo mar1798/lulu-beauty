@@ -564,8 +564,14 @@ What a page shows:
 - «Коротко о покупке» (`CATEGORY_PURCHASE_FACTS`, the same lines as `BRAND_PURCHASE_FACTS`):
   ordering by buying round, «выгодные» prices without comparison, delivery including
   Kazakhstan, payment. No origin line — a category mixes Korean and other brands;
-- no category text: there is none from the owner (3.3), and code does not write one. When the
-  owner writes texts, a `categories.description` column like the brands' one is the way in.
+- the owner's text (3.3), when there is one: `categories.description`, written in
+  `/admin/categories` (edit a row, «Текст для страницы категории», up to 2000 characters),
+  plain paragraphs split by a blank line, tidied like a brand's (`normalize_description`).
+  It sits above the grid as paragraphs, like a brand's, and comes from
+  `GET /categories/{slug}` — the public `GET /categories` list does not carry texts, since
+  the home page and the catalogue put that list in their HTML. A 404 from that call (the
+  site deployed a minute ahead of the API) renders the page without text, not a 404. The
+  text does not affect indexing or the meta description; code never writes one.
 
 The page takes no filters: any query string is ignored and the canonical is the clean path.
 

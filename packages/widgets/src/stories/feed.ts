@@ -1560,7 +1560,12 @@ export const feedAdminProductGallery = (): IAdminProductGalleryProps => {
 }
 
 export const feedAdminCategoriesPanel = (): IAdminCategoriesPanelProps => ({
-  categories: feedCategorySet(),
+  // У одной категории текст есть, у остальных нет - так панель показывает оба случая.
+  categories: feedCategorySet().map((category, index) => ({
+    ...category,
+    description:
+      index === 0 ? 'Что это за раздел и как в нём выбрать - несколько предложений фактов.' : null,
+  })),
   onCreate: noop,
   onUpdate: noop,
   onDelete: noop,

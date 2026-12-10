@@ -1,8 +1,11 @@
 import type { ICategory, ISelectOption } from '../types'
 
-/** Категория и её место в дереве: раздел или подкатегория под ним. */
-export interface ICategoryTreeEntry {
-  category: ICategory
+/**
+ * Категория и её место в дереве: раздел или подкатегория под ним. Тип категории
+ * сохраняется: админка кладёт в дерево категории с текстами страниц.
+ */
+export interface ICategoryTreeEntry<T extends ICategory = ICategory> {
+  category: T
   isNested: boolean
 }
 
@@ -17,7 +20,7 @@ export interface ICategoryTreeEntry {
  * не допускает, но если она всё же окажется в базе, раскрыть её некому — а без
  * строки в списке её не исправить и из админки.
  */
-export const categoryTree = (categories: ICategory[]): ICategoryTreeEntry[] => {
+export const categoryTree = <T extends ICategory>(categories: T[]): ICategoryTreeEntry<T>[] => {
   const byId = new Map(categories.map(category => [category.id, category]))
   const isTopLevel = (category: ICategory): boolean => {
     const parent = category.parentId === null ? undefined : byId.get(category.parentId)

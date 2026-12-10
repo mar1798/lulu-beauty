@@ -11,7 +11,7 @@ from app.auth.models import Role
 from app.catalog.brands import PublicBrand
 from app.catalog.models import Brand, Category, Product, ProductImage, ProductVariant
 from app.catalog.results import CatalogSuggestions
-from app.catalog.service import FeaturedLimitError, SlugInHistoryError
+from app.catalog.service import CategoryNotFoundError, FeaturedLimitError, SlugInHistoryError
 from app.catalog.shades import ShadeLabel
 from app.catalog.sorting import DEFAULT_ORDER, ProductOrder, SortDirection, SortField
 from app.db import get_session
@@ -449,3 +449,83 @@ async def test_brand_names_list_keeps_its_shape(client: AsyncClient) -> None:
         response = await client.get("/brands")
 
     assert response.json() == ["Anua", "B:Lab"]
+
+
+def _category(description: str | None = "Тонер - второй шаг.") -> Category:
+    return Category(
+        id=uuid.uuid4(),
+        name="Тонер",
+        slug="toner",
+        sort_order=0,
+        parent_id=None,
+        description=description,
+    )
+
+
+async def test_category_list_leaves_the_text_out(client: AsyncClient) -> None:
+    """Every page carries `GET /categories` in its HTML; the text belongs to one page."""
+    with patch("app.catalog.router.CategoryService") as mock_service_cls:
+        mock_service_cls.return_value.list = AsyncMock(return_value=[_category()])
+        response = await client.get("/categories")
+
+    assert response.status_code == 200
+    assert "description" not in response.json()[0]
+
+
+async def test_category_page_carries_the_description(client: AsyncClient) -> None:
+    category = _category()
+    with patch("app.catalog.router.CategoryService") as mock_service_cls:
+        mock_service_cls.return_value.get_by_slug = AsyncMock(return_value=category)
+        response = await client.get("/categories/toner")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": str(category.id),
+        "name": "Тонер",
+        "slug": "toner",
+        "sortOrder": 0,
+        "parentId": None,
+        "description": "Тонер - второй шаг.",
+    }
+
+
+async def test_unknown_category_slug_is_not_found(client: AsyncClient) -> None:
+    with patch("app.catalog.router.CategoryService") as mock_service_cls:
+        mock_service_cls.return_value.get_by_slug = AsyncMock(side_effect=CategoryNotFoundError)
+        response = await client.get("/categories/never-existed")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "category_not_found"
+
+
+async def test_admin_category_list_requires_an_admin(client: AsyncClient) -> None:
+    response = await client.get("/admin/categories")
+
+    assert response.status_code == 401
+
+
+async def test_category_text_update_passes_an_empty_text_through(client: AsyncClient) -> None:
+    """ "" erases the text; the service turns it into NULL."""
+    app.dependency_overrides[require_admin] = lambda: CurrentUser(id=uuid.uuid4(), role=Role.ADMIN)
+    app.dependency_overrides[get_session] = lambda: MagicMock(commit=AsyncMock())
+    with patch("app.catalog.router.CategoryService") as mock_service_cls:
+        update = AsyncMock(return_value=_category(None))
+        mock_service_cls.return_value.update = update
+        response = await client.patch(
+            f"/admin/categories/{uuid.uuid4()}", json={"description": "  \n\n "}
+        )
+
+    assert response.status_code == 200
+    assert update.await_args is not None
+    assert update.await_args.args[1] == {"description": ""}
+    assert response.json()["description"] is None
+
+
+@pytest.mark.parametrize("body", [{"description": None}, {"description": "а" * 2001}])
+async def test_category_text_update_refuses_null_and_overlong(
+    client: AsyncClient, body: dict[str, object]
+) -> None:
+    app.dependency_overrides[require_admin] = lambda: CurrentUser(id=uuid.uuid4(), role=Role.ADMIN)
+    response = await client.patch(f"/admin/categories/{uuid.uuid4()}", json=body)
+
+    assert response.status_code == 422

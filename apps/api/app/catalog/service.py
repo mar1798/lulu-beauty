@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
 
-from app.catalog.brands import BrandService
+from app.catalog.brands import BrandService, normalize_description
 from app.catalog.gtin import gtin_key
 from app.catalog.images import image_shade_keys
 from app.catalog.models import (
@@ -251,19 +251,32 @@ class CategoryService:
         )
         return list(result.scalars().all())
 
+    async def get_by_slug(self, slug: str) -> Category:
+        category = await self._session.scalar(select(Category).where(Category.slug == slug))
+        if category is None:
+            raise CategoryNotFoundError
+        return category
+
     async def create(
         self,
         name: str,
         slug: str,
         sort_order: int | None = None,
         parent_id: uuid.UUID | None = None,
+        description: str | None = None,
     ) -> Category:
         if await self._slug_taken(slug):
             raise SlugAlreadyExistsError
         await self._check_parent(None, parent_id)
         if sort_order is None:
             sort_order = await self._next_sort_order()
-        category = Category(name=name, slug=slug, sort_order=sort_order, parent_id=parent_id)
+        category = Category(
+            name=name,
+            slug=slug,
+            sort_order=sort_order,
+            parent_id=parent_id,
+            description=None if description is None else normalize_description(description),
+        )
         async with _slug_conflict_as_error(self._session):
             self._session.add(category)
         return category
@@ -279,6 +292,10 @@ class CategoryService:
 
         if "parent_id" in updates:
             await self._check_parent(category, updates["parent_id"])
+
+        # The text is stored tidied, and an empty one as NULL — the same as a brand's.
+        if "description" in updates:
+            updates = {**updates, "description": normalize_description(updates["description"])}
 
         for field, value in updates.items():
             setattr(category, field, value)

@@ -10,7 +10,7 @@ import type {
   IAdminUser,
   IAdminUserPage,
   DiscountKind,
-  ICategory,
+  ICategoryDetails,
   IChecklistExtraInput,
   IChecklistItem,
   IImportSummary,
@@ -43,15 +43,23 @@ export interface ICategoryInput {
   sortOrder?: number
   /** Раздел подкатегории. `null` в правке возвращает её на верхний уровень. */
   parentId?: string | null
+  /** Текст страницы категории; пустая строка стирает его, `null` бэкенд отклоняет. */
+  description?: string
 }
 
-export const createCategory = (input: ICategoryInput): Promise<ICategory> =>
+/**
+ * Категории вместе с текстами страниц - для админки. Публичный `GET /categories`
+ * текстов не отдаёт: он уходит в HTML каждой страницы.
+ */
+export const listAdminCategories = (): Promise<ICategoryDetails[]> => api.get('/admin/categories')
+
+export const createCategory = (input: ICategoryInput): Promise<ICategoryDetails> =>
   api.post('/admin/categories', { body: input })
 
 export const updateCategory = (
   categoryId: string,
   input: Partial<ICategoryInput>
-): Promise<ICategory> =>
+): Promise<ICategoryDetails> =>
   api.patch(`/admin/categories/${encodeURIComponent(categoryId)}`, { body: input })
 
 export const deleteCategory = (categoryId: string): Promise<void> =>

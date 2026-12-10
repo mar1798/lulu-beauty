@@ -35,6 +35,7 @@ from app.catalog.schemas import (
     BrandPageResponse,
     BrandUpdateRequest,
     CategoryCreateRequest,
+    CategoryDetailResponse,
     CategoryResponse,
     CategoryUpdateRequest,
     ImportSummaryResponse,
@@ -52,6 +53,7 @@ from app.catalog.serializers import (
     brand_admin_response,
     brand_list_item_response,
     brand_page_response,
+    category_detail_response,
     category_response,
     image_response,
     product_response,
@@ -167,17 +169,42 @@ async def list_categories(session: AsyncSession = Depends(get_session)) -> list[
     return [category_response(category) for category in categories]
 
 
+@router.get("/categories/{slug}", response_model=CategoryDetailResponse)
+async def get_category(
+    slug: str, session: AsyncSession = Depends(get_session)
+) -> CategoryDetailResponse:
+    """A category with the owner's text, for its page. No former slugs: a renamed category
+    is a plain 404, as its page has always been."""
+    try:
+        category = await CategoryService(session).get_by_slug(slug)
+    except CategoryNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
+    return category_detail_response(category)
+
+
+@router.get("/admin/categories", response_model=list[CategoryDetailResponse])
+async def list_admin_categories(
+    session: AsyncSession = Depends(get_session),
+    _admin: CurrentUser = Depends(require_admin),
+) -> list[CategoryDetailResponse]:
+    """The public list plus each category's text, which the editor needs."""
+    categories = await CategoryService(session).list()
+    return [category_detail_response(category) for category in categories]
+
+
 @router.post(
-    "/admin/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED
+    "/admin/categories",
+    response_model=CategoryDetailResponse,
+    status_code=status.HTTP_201_CREATED,
 )
 async def create_category(
     body: CategoryCreateRequest,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
-) -> CategoryResponse:
+) -> CategoryDetailResponse:
     try:
         category = await CategoryService(session).create(
-            body.name, body.slug, body.sort_order, body.parent_id
+            body.name, body.slug, body.sort_order, body.parent_id, body.description
         )
     except SlugAlreadyExistsError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "slug_already_exists") from error
@@ -187,16 +214,16 @@ async def create_category(
         raise HTTPException(status.HTTP_409_CONFLICT, "category_nesting_too_deep") from error
 
     await session.commit()
-    return category_response(category)
+    return category_detail_response(category)
 
 
-@router.patch("/admin/categories/{category_id}", response_model=CategoryResponse)
+@router.patch("/admin/categories/{category_id}", response_model=CategoryDetailResponse)
 async def update_category(
     category_id: uuid.UUID,
     body: CategoryUpdateRequest,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
-) -> CategoryResponse:
+) -> CategoryDetailResponse:
     updates = body.model_dump(exclude_unset=True)
     try:
         category = await CategoryService(session).update(category_id, updates)
@@ -210,7 +237,7 @@ async def update_category(
         raise HTTPException(status.HTTP_409_CONFLICT, "category_nesting_too_deep") from error
 
     await session.commit()
-    return category_response(category)
+    return category_detail_response(category)
 
 
 @router.delete("/admin/categories/{category_id}", status_code=status.HTTP_204_NO_CONTENT)

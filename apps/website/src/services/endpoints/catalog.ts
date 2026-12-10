@@ -1,4 +1,4 @@
-import type { ICategory, IPage, IProduct } from 'widgets/types'
+import type { ICategory, ICategoryDetails, IPage, IProduct } from 'widgets/types'
 import { api } from '../api'
 import { isApiError } from '../apiErrors'
 
@@ -42,6 +42,13 @@ export type ICatalogSort = (typeof CATALOG_SORTS)[number]
 export const CATALOG_SORT_DEFAULT: ICatalogSort = 'new'
 
 export const listCategories = (): Promise<ICategory[]> => api.get('/categories')
+
+/**
+ * Категория с текстом владельца - для её страницы. 404 `category_not_found`,
+ * если такого слага нет: прежних слагов у категорий не бывает.
+ */
+export const getCategory = (slug: string): Promise<ICategoryDetails> =>
+  api.get(`/categories/${encodeURIComponent(slug)}`)
 
 /** Бренды, реально встречающиеся в каталоге, — варианты для фильтра. */
 export const listBrands = (): Promise<string[]> => api.get('/brands')

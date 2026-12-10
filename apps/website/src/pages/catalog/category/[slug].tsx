@@ -1,6 +1,7 @@
 import React from 'react'
 import type { GetStaticPaths, GetStaticProps } from 'next'
 import type { ICategory, IProduct } from 'widgets/types'
+import { Text } from 'widgets/atoms'
 import { Breadcrumbs, CategoryTiles, PurchaseFacts } from 'widgets/molecules'
 import { ProductGrid } from 'widgets/organisms'
 import { CatalogTemplate } from 'widgets/templates'
@@ -11,10 +12,11 @@ import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { WantedProductPrompt } from '@/components/WantedProductPrompt'
 import { WishlistButton } from '@/components/WishlistButton'
-import { listCategories, listProducts } from '@/services/endpoints/catalog'
+import { isApiError } from '@/services/apiErrors'
+import { getCategory, listCategories, listProducts } from '@/services/endpoints/catalog'
 import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
-import { productCountLabel } from '@/utils/brandPages'
+import { descriptionParagraphs, productCountLabel } from '@/utils/brandPages'
 import {
   categoryBreadcrumbs,
   categoryMetaDescription,
@@ -47,6 +49,12 @@ import * as styles from '@/styles/brands.css'
  * связан ссылкой прямо из HTML, а вариантов адреса, которым нужен
  * канонический, нет вовсе. Предохранитель - как у бренда, триста товаров.
  *
+ * Текст владельца (`SEO_PLAN.md`, 3.3) - абзацами над сеткой, как на странице
+ * бренда; приходит отдельным `GET /categories/{slug}`, потому что в общем
+ * списке категорий, который несёт каждая страница, текстов нет. Индексацию
+ * текст не меняет: у категории, в отличие от бренда, без него есть что
+ * показать - подкатегории и товары одного типа.
+ *
  * Индексируется с двух видимых товаров (`isCategoryIndexable`), иначе
  * `noindex, follow`. Пустая категория отвечает 200 с пожеланием к следующему
  * сбору, а не 404: на неё ведёт плитка раздела на главной.
@@ -63,8 +71,12 @@ const MAX_PAGES = 3
 /** Сколько карточек грузят фото сразу - как на витрине (`pages/catalog/index.tsx`). */
 const PRIORITY_CARDS = 4
 
+const NOT_FOUND = 404
+
 interface ICategoryPageProps {
   category: ICategory
+  /** Текст владельца для страницы; `null` - текста нет. */
+  description: string | null
   /** Раздел подкатегории - для крошек и `<title>`; `null` - категория сама раздел. */
   section: ICategory | null
   /** Подкатегории раздела, в которых есть товары. */
@@ -136,12 +148,30 @@ export const getStaticProps: GetStaticProps<ICategoryPageProps, { slug: string }
     return { notFound: true, revalidate: REVALIDATE_SECONDS }
   }
 
-  const products = await collectProducts(slug)
+  const [products, description] = await Promise.all([
+    collectProducts(slug),
+    /*
+      404 здесь - категория есть в списке, а ручки текста нет: сайт новее API
+      на минуту выкладки. Страница тогда выходит без текста, а не 404. Прочие
+      ошибки роняют перестройку - ISR оставит прежнюю страницу с текстом.
+    */
+    getCategory(slug).then(
+      details => details.description,
+      (error: unknown) => {
+        if (isApiError(error) && error.status === NOT_FOUND) {
+          return null
+        }
+
+        throw error
+      }
+    ),
+  ])
   const counts = categoryProductCounts(categories, products)
 
   return {
     props: {
       category,
+      description,
       section: categorySection(category, categories),
       subcategories: subcategoriesOf(category, categories).filter(
         item => (counts.get(item.slug) ?? 0) > 0
@@ -156,12 +186,14 @@ export const getStaticProps: GetStaticProps<ICategoryPageProps, { slug: string }
 
 const CategoryPage: React.FC<ICategoryPageProps> = ({
   category,
+  description,
   section,
   subcategories,
   products,
   categoryNames,
 }) => {
   const breadcrumbs = categoryBreadcrumbs(category, section)
+  const paragraphs = descriptionParagraphs(description)
 
   return (
     <SiteLayout>
@@ -205,6 +237,19 @@ const CategoryPage: React.FC<ICategoryPageProps> = ({
           ) : undefined
         }
       >
+        {/*
+          Текст владельца - простыми абзацами, как у бренда. Строка выводится
+          как текст: React экранирует её, разметка из админки не исполнится.
+        */}
+        {paragraphs.length > 0 && (
+          <div className={styles.about}>
+            {paragraphs.map((paragraph, index) => (
+              // Абзацы статичны и могут повторяться - ключ по позиции.
+              <Text key={index}>{paragraph}</Text>
+            ))}
+          </div>
+        )}
+
         <ProductGrid
           products={products}
           buildHref={product => `/catalog/${product.slug}`}

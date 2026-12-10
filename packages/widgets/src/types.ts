@@ -156,6 +156,19 @@ export interface ICategory {
   parentId: string | null
 }
 
+/**
+ * Категория с текстом владельца - для её страницы и админки. В общем списке
+ * категорий текста нет: этот список уходит в HTML каждой страницы, а текст
+ * нужен одной.
+ */
+export interface ICategoryDetails extends ICategory {
+  /**
+   * Текст для страницы категории - простые абзацы через пустую строку; `null` -
+   * текста нет.
+   */
+  description: string | null
+}
+
 export interface IProductImage {
   id: string
   url: string
@@ -2821,6 +2834,11 @@ export interface IAdminCategoryValues {
   slug: string
   /** Раздел подкатегории; `null` — верхний уровень. */
   parentId: string | null
+  /**
+   * Текст страницы категории; пустая строка стирает его. Форма добавления его не
+   * спрашивает - текст пишется правкой уже заведённой категории.
+   */
+  description?: string
 }
 
 /** Бренд в админском справочнике брендов. */

@@ -12,6 +12,7 @@ from app.common.limits import (
     MAX_BRAND_ALIASES,
     MAX_BRAND_ALT_NAMES,
     MAX_BRAND_DESCRIPTION_LENGTH,
+    MAX_CATEGORY_DESCRIPTION_LENGTH,
     MAX_DESCRIPTION_HTML_LENGTH,
     MAX_DESCRIPTION_LENGTH,
     MAX_IMAGE_ALT_LENGTH,
@@ -200,6 +201,24 @@ class CategoryResponse(CamelModel):
     parent_id: uuid.UUID | None
 
 
+class CategoryDetailResponse(CategoryResponse):
+    """A category with the owner's text: its own page and the admin list.
+
+    The public list (`CategoryResponse`) leaves the text out on purpose — the home page
+    and the catalogue carry that list in their HTML, and none of them shows a category's
+    text.
+    """
+
+    # Plain text, paragraphs split by a blank line; None until the owner writes it.
+    description: str | None
+
+
+def _category_description(value: str) -> str:
+    # Validated here, stored tidied by `CategoryService`; "" stays "" so an update can
+    # tell an erase from an omitted field.
+    return require_description(value, MAX_CATEGORY_DESCRIPTION_LENGTH) or ""
+
+
 class CategoryCreateRequest(CamelModel):
     name: str = Field(min_length=1, max_length=255)
     slug: str = Field(min_length=1, max_length=255, pattern=SLUG_PATTERN)
@@ -209,10 +228,19 @@ class CategoryCreateRequest(CamelModel):
     # category created without one goes last, exactly as the xlsx import does it.
     sort_order: int | None = None
     parent_id: uuid.UUID | None = None
+    # The category page's text; omitted, `null` and "" all mean "none yet". The raw
+    # ceiling only stops a pasted novel before it is parsed; the real limit is checked
+    # after tidying.
+    description: str | None = Field(default=None, max_length=MAX_CATEGORY_DESCRIPTION_LENGTH * 2)
+
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str | None) -> str | None:
+        return None if value is None else _category_description(value)
 
 
 class CategoryUpdateRequest(CamelModel):
-    # All three default to None to mean "omitted, leave it alone"; all three sit on NOT
+    # These three default to None to mean "omitted, leave it alone"; all three sit on NOT
     # NULL columns, so an explicit `null` is refused rather than assigned (see
     # `require_not_null`).
     name: str | None = Field(default=None, min_length=1, max_length=255)
@@ -221,8 +249,16 @@ class CategoryUpdateRequest(CamelModel):
     # Unlike the three above, `null` is a value here: it moves a subcategory back to the
     # top level. Omitted still means "leave it alone".
     parent_id: uuid.UUID | None = None
+    # The category page's text. An empty string clears it; `null` is refused, as on a
+    # brand, so "leave alone" and "erase" stay two different requests.
+    description: str | None = Field(default=None, max_length=MAX_CATEGORY_DESCRIPTION_LENGTH * 2)
 
-    @field_validator("name", "slug", "sort_order", mode="before")
+    @field_validator("description")
+    @classmethod
+    def _validate_description(cls, value: str) -> str:
+        return _category_description(value)
+
+    @field_validator("name", "slug", "sort_order", "description", mode="before")
     @classmethod
     def _reject_null(cls, value: object) -> object:
         return require_not_null(value)

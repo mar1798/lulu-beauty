@@ -102,7 +102,7 @@ def require_names(values: Sequence[str], limit: int, *, what: str) -> list[str]:
 
 
 def normalize_description(value: str) -> str | None:
-    """A brand's text as it is stored: plain paragraphs, None when there is nothing.
+    """A brand's or a category's text as stored: plain paragraphs, None when there is none.
 
     Line endings become `\n`, trailing spaces go, and runs of blank lines shrink to one —
     the page splits paragraphs on a blank line, so three empty lines are one break, not
@@ -124,11 +124,14 @@ def normalize_description(value: str) -> str | None:
     return text or None
 
 
-def require_description(value: str) -> str | None:
-    """`normalize_description`, refused past `MAX_BRAND_DESCRIPTION_LENGTH` characters."""
+def require_description(value: str, limit: int = MAX_BRAND_DESCRIPTION_LENGTH) -> str | None:
+    """`normalize_description`, refused past `limit` characters.
+
+    Category texts go through the same tidying (`CategoryService`), with their own limit.
+    """
     text = normalize_description(value)
-    if text is not None and len(text) > MAX_BRAND_DESCRIPTION_LENGTH:
-        raise ValueError(f"description: at most {MAX_BRAND_DESCRIPTION_LENGTH} characters")
+    if text is not None and len(text) > limit:
+        raise ValueError(f"description: at most {limit} characters")
     return text
 
 

@@ -41,6 +41,9 @@ export const guestWishlistKey = (productIds: string) => ['wishlist', 'guest', pr
 
 export const categoriesKey = ['categories'] as const
 
+/** Категории с текстами страниц - список админки (`GET /admin/categories`). */
+export const adminCategoriesKey = ['admin-categories'] as const
+
 export const brandsKey = ['brands'] as const
 
 export const ADMIN_BRANDS_TAG = 'admin-brands'

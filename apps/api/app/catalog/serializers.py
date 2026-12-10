@@ -14,6 +14,7 @@ from app.catalog.schemas import (
     BrandListItemResponse,
     BrandPageResponse,
     BrandSummaryResponse,
+    CategoryDetailResponse,
     CategoryResponse,
     ProductImageResponse,
     ProductResponse,
@@ -31,6 +32,17 @@ def category_response(category: Category) -> CategoryResponse:
         slug=category.slug,
         sort_order=category.sort_order,
         parent_id=category.parent_id,
+    )
+
+
+def category_detail_response(category: Category) -> CategoryDetailResponse:
+    return CategoryDetailResponse(
+        id=category.id,
+        name=category.name,
+        slug=category.slug,
+        sort_order=category.sort_order,
+        parent_id=category.parent_id,
+        description=category.description,
     )
 
 

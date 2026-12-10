@@ -127,4 +127,6 @@ MAX_BRAND_ALIASES = 50
 # facts now, the 150-250 words of 3.3 later. Plain text, paragraphs split by blank lines;
 # the same ceiling as a product description, which is the same kind of text.
 MAX_BRAND_DESCRIPTION_LENGTH = 2000
-
+# The owner's words about a category on its page (`SEO_PLAN.md`, 3.3): what it is and how
+# to choose. Same kind of text as a brand's, same ceiling.
+MAX_CATEGORY_DESCRIPTION_LENGTH = 2000

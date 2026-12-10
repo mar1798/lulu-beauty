@@ -4,7 +4,7 @@ import type {
   IAdminCategoriesPanelProps,
   IAdminCategoryValues,
   IBasicStyling,
-  ICategory,
+  ICategoryDetails,
   ISelectOption,
 } from '../../types'
 import { IconCheck, IconClose, IconPencil, IconTrash } from '../../svg/icons'
@@ -15,6 +15,7 @@ import { Input } from '../../atoms/input'
 import { Select } from '../../atoms/select'
 import { Skeleton } from '../../atoms/skeleton'
 import { Text } from '../../atoms/text'
+import { Textarea } from '../../atoms/textarea'
 import { SearchField } from '../../molecules/search-field'
 import { categoryTree } from '../../utils/categories'
 import { slugify } from '../../utils/slug'
@@ -23,8 +24,10 @@ import * as styles from './AdminCategoriesPanel.css'
 /**
  * Категории: список с правкой по месту и форма добавления.
  *
- * Правка по месту, а не отдельной страницей: у категории три коротких поля,
- * и ради них уводить владельца с экрана и обратно — лишний путь.
+ * Правка по месту, а не отдельной страницей: у категории три коротких поля и
+ * текст для её страницы, и ради них уводить владельца с экрана и обратно —
+ * лишний путь. Текст спрашивает только правка: форма добавления остаётся
+ * короткой, а пишут его к категории, в которой уже есть товары.
  *
  * Порядок в списке задаёт `sortOrder`, но задаётся он сам: новая категория
  * встаёт в конец (бэкенд, `CategoryService.create`). Поля для него нет — руками
@@ -48,6 +51,8 @@ const DEFAULT_SKELETON_ROWS = 4
 /** Столько же, сколько отводят колонки на бэкенде (`CategoryCreateRequest`). */
 const NAME_MAX_LENGTH = 255
 const SLUG_MAX_LENGTH = 255
+/** `MAX_CATEGORY_DESCRIPTION_LENGTH` бэкенда. */
+const DESCRIPTION_MAX_LENGTH = 2000
 
 const emptyValues: IAdminCategoryValues = { name: '', slug: '', parentId: null }
 
@@ -55,7 +60,7 @@ const emptyValues: IAdminCategoryValues = { name: '', slug: '', parentId: null }
 const NO_PARENT_LABEL = 'Без раздела'
 
 /** Совпадение по названию или слагу, без учёта регистра и краевых пробелов. */
-const matches = (category: ICategory, query: string): boolean => {
+const matches = (category: ICategoryDetails, query: string): boolean => {
   const needle = query.trim().toLowerCase()
 
   return (
@@ -72,7 +77,9 @@ const matches = (category: ICategory, query: string): boolean => {
  * приходилось догадываться, какое из них не нравится: чаще всего слаг, куда
  * попала кириллица из названия (`slugify` отдаёт её как есть).
  */
-const validate = (values: IAdminCategoryValues): Record<'name' | 'slug', string | null> => ({
+const validate = (
+  values: IAdminCategoryValues
+): Record<'name' | 'slug' | 'description', string | null> => ({
   name:
     values.name.trim() === ''
       ? 'Укажите название'
@@ -87,6 +94,10 @@ const validate = (values: IAdminCategoryValues): Record<'name' | 'slug', string 
         : values.slug.length > SLUG_MAX_LENGTH
           ? `Адрес длиннее ${SLUG_MAX_LENGTH} символов`
           : null,
+  description:
+    (values.description ?? '').trim().length > DESCRIPTION_MAX_LENGTH
+      ? `Текст длиннее ${DESCRIPTION_MAX_LENGTH} символов`
+      : null,
 })
 
 const isValid = (values: IAdminCategoryValues): boolean =>
@@ -118,12 +129,17 @@ export const AdminCategoriesPanel: FC<IAdminCategoriesPanelProps & IBasicStyling
       .filter(category => category.parentId === null && category.id !== except)
       .map(category => ({ value: category.id, label: category.name }))
 
-  const hasChildren = (category: ICategory): boolean =>
+  const hasChildren = (category: ICategoryDetails): boolean =>
     categories.some(other => other.parentId === category.id)
 
-  const startEditing = (category: ICategory): void => {
+  const startEditing = (category: ICategoryDetails): void => {
     setEditingId(category.id)
-    setDraft({ name: category.name, slug: category.slug, parentId: category.parentId })
+    setDraft({
+      name: category.name,
+      slug: category.slug,
+      parentId: category.parentId,
+      description: category.description ?? '',
+    })
   }
 
   const submitCreate = async (event: FormEvent): Promise<void> => {
@@ -144,8 +160,12 @@ export const AdminCategoriesPanel: FC<IAdminCategoriesPanelProps & IBasicStyling
     }
   }
 
-  const submitUpdate = async (category: ICategory): Promise<void> => {
-    const isSaved = await onUpdate(category, { ...draft, name: draft.name.trim() })
+  const submitUpdate = async (category: ICategoryDetails): Promise<void> => {
+    const isSaved = await onUpdate(category, {
+      ...draft,
+      name: draft.name.trim(),
+      description: (draft.description ?? '').trim(),
+    })
 
     if (isSaved !== false) {
       setEditingId(null)
@@ -196,38 +216,52 @@ export const AdminCategoriesPanel: FC<IAdminCategoriesPanelProps & IBasicStyling
                   с уже верными значениями, и всё негодное в ней — то, что человек
                   только что стёр или переписал сам.
                 */}
-                <Input
-                  label="Название"
-                  value={draft.name}
-                  maxLength={NAME_MAX_LENGTH}
-                  required={true}
-                  error={draftErrors.name}
+                <div className={styles.editFields}>
+                  <Input
+                    label="Название"
+                    value={draft.name}
+                    maxLength={NAME_MAX_LENGTH}
+                    required={true}
+                    error={draftErrors.name}
+                    onChange={next => {
+                      setDraft(current => ({ ...current, name: next }))
+                    }}
+                  />
+                  <Input
+                    label="Адрес (slug)"
+                    value={draft.slug}
+                    maxLength={SLUG_MAX_LENGTH}
+                    required={true}
+                    error={draftErrors.slug}
+                    onChange={next => {
+                      setDraft(current => ({ ...current, slug: next }))
+                    }}
+                  />
+                  <Select
+                    label="Раздел"
+                    value={draft.parentId ?? ''}
+                    placeholder={NO_PARENT_LABEL}
+                    options={parentOptions(category.id)}
+                    disabled={hasChildren(category)}
+                    hint={hasChildren(category) ? 'Это раздел: в нём есть подкатегории' : undefined}
+                    onChange={next => {
+                      setDraft(current => ({ ...current, parentId: next === '' ? null : next }))
+                    }}
+                  />
+                </div>
+                <Textarea
+                  label="Текст для страницы категории"
+                  value={draft.description ?? ''}
+                  rows={5}
+                  maxLength={DESCRIPTION_MAX_LENGTH}
+                  placeholder="Что это и как выбрать - несколько предложений фактов"
+                  hint="Виден на странице категории над товарами. Абзацы - через пустую строку. Как заказать и почему цены выгодные, страница показывает сама."
+                  error={draftErrors.description}
                   onChange={next => {
-                    setDraft(current => ({ ...current, name: next }))
+                    setDraft(current => ({ ...current, description: next }))
                   }}
                 />
-                <Input
-                  label="Адрес (slug)"
-                  value={draft.slug}
-                  maxLength={SLUG_MAX_LENGTH}
-                  required={true}
-                  error={draftErrors.slug}
-                  onChange={next => {
-                    setDraft(current => ({ ...current, slug: next }))
-                  }}
-                />
-                <Select
-                  label="Раздел"
-                  value={draft.parentId ?? ''}
-                  placeholder={NO_PARENT_LABEL}
-                  options={parentOptions(category.id)}
-                  disabled={hasChildren(category)}
-                  hint={hasChildren(category) ? 'Это раздел: в нём есть подкатегории' : undefined}
-                  onChange={next => {
-                    setDraft(current => ({ ...current, parentId: next === '' ? null : next }))
-                  }}
-                />
-                <div className={styles.rowActions}>
+                <div className={styles.editActions}>
                   <IconButton
                     icon={<IconCheck />}
                     label="Сохранить категорию"
@@ -254,6 +288,9 @@ export const AdminCategoriesPanel: FC<IAdminCategoriesPanelProps & IBasicStyling
                 <div className={styles.info}>
                   <span className={styles.name}>{category.name}</span>
                   <span className={styles.slug}>/{category.slug}</span>
+                  <span className={styles.slug}>
+                    {category.description === null ? 'Текст страницы: нет' : 'Текст страницы: есть'}
+                  </span>
                 </div>
 
                 <div className={styles.rowActions}>

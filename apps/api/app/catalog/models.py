@@ -52,6 +52,12 @@ class Category(UUIDPrimaryKeyMixin, Base):
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("categories.id", ondelete="SET NULL"), index=True
     )
+    # The owner's text for the category page (`SEO_PLAN.md`, 3.3): what the category is and
+    # how to choose in it. Plain text, paragraphs split by a blank line, tidied like a
+    # brand's (`normalize_description`); None until written. Not in the public
+    # `GET /categories` list — every page carries that list, the text only its own page.
+    # `MAX_CATEGORY_DESCRIPTION_LENGTH` is enforced by the request schema, not the column.
+    description: Mapped[str | None] = mapped_column(Text)
 
     products: Mapped[list["Product"]] = relationship(back_populates="category")
 
