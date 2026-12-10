@@ -354,27 +354,38 @@ class CatalogImportService:
 
     async def import_file(
         self, filename: str, content: bytes
-    ) -> tuple[ImportSummaryResponse, list[OrderPriceChange]]:
+    ) -> tuple[ImportSummaryResponse, list[OrderPriceChange], list[str]]:
         """Applies a price list, and reports the orders its prices moved.
 
         The price changes come back rather than being announced here: the customers are
         told over Telegram, which must not happen until the transaction the caller owns
-        has actually committed.
+        has actually committed. So do the slugs of the products the file created or
+        updated, for IndexNow, after that same commit.
         """
         try:
             # Off the event loop: openpyxl parsing a multi-megabyte upload is seconds of
             # blocking CPU, and the API is single-threaded — see export/service.py.
             rows = await anyio.to_thread.run_sync(parse_rows, filename, content)
         except ImportFileError as error:
-            return ImportSummaryResponse(
-                created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=str(error))]
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=str(error))]
+                ),
+                [],
+                [],
+            )
 
         header_error = validate_headers(rows)
         if header_error is not None:
-            return ImportSummaryResponse(
-                created=0, updated=0, errors=[ImportRowErrorResponse(row=0, message=header_error)]
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0,
+                    updated=0,
+                    errors=[ImportRowErrorResponse(row=0, message=header_error)],
+                ),
+                [],
+                [],
+            )
 
         categories = CategoryIndex(self._session, await self._load_categories())
         brands = BrandIndex(self._session, await self._load_brands())
@@ -590,19 +601,23 @@ class CatalogImportService:
             # queued is still pending in the session — the router's commit would simply
             # replay the same conflict. A savepoint would not help for the same reason.
             await self._session.rollback()
-            return ImportSummaryResponse(
-                created=0,
-                updated=0,
-                errors=[
-                    ImportRowErrorResponse(
-                        row=0,
-                        message=(
-                            "во время импорта кто-то создал товар или категорию с таким же "
-                            "slug - повторите импорт"
-                        ),
-                    )
-                ],
-            ), []
+            return (
+                ImportSummaryResponse(
+                    created=0,
+                    updated=0,
+                    errors=[
+                        ImportRowErrorResponse(
+                            row=0,
+                            message=(
+                                "во время импорта кто-то создал товар или категорию с таким же "
+                                "slug - повторите импорт"
+                            ),
+                        )
+                    ],
+                ),
+                [],
+                [],
+            )
 
         # A price list is not only a catalog edit. Orders still awaiting confirmation
         # quote these volumes, and until this ran, the mass path silently left them on
@@ -633,7 +648,11 @@ class CatalogImportService:
         )
         changes = await orders.reprice_variants(moved)
 
-        return ImportSummaryResponse(created=created, updated=updated, errors=errors), changes
+        return (
+            ImportSummaryResponse(created=created, updated=updated, errors=errors),
+            changes,
+            list(touched),
+        )
 
     def _validate_rows(
         self,

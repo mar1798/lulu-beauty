@@ -730,6 +730,32 @@ What `SEO_PLAN.md` asks for here and the shop cannot honestly do yet:
   (`notify_cycle_opened`), and the wishlist sitting next to the button — which is what the
   page now says, in those words.
 
+## IndexNow
+
+`apps/api/app/catalog/indexnow.py` (`SEO_PLAN.md` 9.2). When a product is created, edited,
+withdrawn or restored in the admin, or a price list touches it, the API tells IndexNow its
+address — one POST to `api.indexnow.org`, which passes it on to every participating engine
+(Bing, Yandex, Seznam, Naver). Bing is the one that matters: ChatGPT search and Copilot answer
+from its index, and without a ping a new product waits weeks for the next crawl.
+
+- **What is sent.** Absolute `https://<site>/catalog/<slug>` URLs. A renamed product goes at
+  both addresses (the old one now answers with the 301, see "URLs that survive a buying
+  round"); a withdrawn one too, since the protocol is for removed pages as well. An import
+  sends every product the file created or updated, once each. Brands, categories and photos
+  send nothing.
+- **When.** A background task after the commit, like the Telegram notices: the page must
+  already say the new thing when the engine comes to look. A failure (engine down, `403`,
+  `429`) is a warning in the API log and nothing else — the owner's save never fails over it.
+- **Where from.** Only `ENVIRONMENT=production` with a public `https://` `WEBSITE_BASE_URL`;
+  development and tests never submit. `INDEXNOW_ENABLED=false` turns it off there too.
+- **The key.** `INDEXNOW_KEY` in the module, served by the site as
+  `apps/website/public/<key>.txt` holding exactly the key; the engines fetch it to confirm the
+  site is ours. It is not a secret. Changing it means renaming the file in the same release —
+  `tests/test_indexnow.py` fails while the two disagree.
+- **Checking it works.** After a release, save any product, then look for
+  `IndexNow accepted 1 URL(s) (HTTP 200)` (or `202`) in the API log. In Bing Webmaster Tools,
+  **IndexNow** lists the URLs received. `https://<site>/<key>.txt` must open as plain text.
+
 ## Measurement
 
 Google Analytics 4 (`SEO_PLAN.md` 9.6; the owner chose it over Yandex Metrica). The code

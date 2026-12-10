@@ -1195,7 +1195,7 @@ class ProductService:
         if await self._session.get(Category, category_id) is None:
             raise CategoryNotFoundError
 
-    async def soft_delete(self, product_id: uuid.UUID) -> None:
+    async def soft_delete(self, product_id: uuid.UUID) -> Product:
         product = await self.get_by_id(product_id)
         product.deleted_at = datetime.now(UTC)
         # A withdrawn product leaves the home page with the catalogue, and gives its slot
@@ -1203,6 +1203,7 @@ class ProductService:
         # owner would be refused a new pick with no visible reason. A restore does not
         # pin it again — that is a choice to make afresh.
         product.is_featured = False
+        return product
 
     async def restore(self, product_id: uuid.UUID) -> Product:
         """Undo a soft-delete. Mirrors what a catalog re-import already does by slug."""

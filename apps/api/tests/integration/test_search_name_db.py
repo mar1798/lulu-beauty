@@ -59,7 +59,7 @@ async def test_import_sets_it_and_an_empty_cell_clears_it(db_session: AsyncSessi
     content = (
         "name,slug,price,searchName\nToner,toner,100,  Тонер   B:Lab  \nCream,cream,200,\n"
     ).encode()
-    summary, _ = await service.import_file("catalog.csv", content)
+    summary, _, _ = await service.import_file("catalog.csv", content)
 
     assert summary.errors == []
     assert product.search_name == "Тонер B:Lab"
@@ -69,7 +69,7 @@ async def test_import_sets_it_and_an_empty_cell_clears_it(db_session: AsyncSessi
 async def test_a_file_without_the_column_leaves_it_alone(db_session: AsyncSession) -> None:
     product = await make_product(db_session, slug="toner", search_name="Тонер B:Lab")
 
-    summary, _ = await CatalogImportService(db_session).import_file(
+    summary, _, _ = await CatalogImportService(db_session).import_file(
         "catalog.csv", b"name,slug,price\nToner,toner,150\n"
     )
 
@@ -81,7 +81,7 @@ async def test_import_reports_a_name_past_the_title_budget(db_session: AsyncSess
     product = await make_product(db_session, slug="toner", search_name="Тонер B:Lab")
 
     content = f"name,slug,price,search_name\nToner,toner,150,{'x' * 61}\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
 
     assert [(error.row, error.message) for error in summary.errors] == [
         (2, "название для поиска длиннее 60 символов")
@@ -95,7 +95,7 @@ async def test_the_export_round_trip_keeps_it(db_session: AsyncSession) -> None:
     )
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
 
     assert (summary.updated, summary.errors) == (1, [])
     assert product.search_name == "Тонер B:Lab 9:1"

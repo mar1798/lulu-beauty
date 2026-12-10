@@ -167,7 +167,7 @@ def test_the_router_tells_an_omitted_barcode_from_a_cleared_one() -> None:
 
 
 async def _import(session: AsyncSession, csv: str) -> list[tuple[int, str]]:
-    summary, _ = await CatalogImportService(session).import_file("x.csv", csv.encode())
+    summary, _, _ = await CatalogImportService(session).import_file("x.csv", csv.encode())
     return [(error.row, error.message) for error in summary.errors]
 
 
@@ -304,7 +304,7 @@ async def test_export_writes_it_and_the_import_reads_it_back(db_session: AsyncSe
     await db_session.flush()
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
 
     assert summary.errors == []
     assert _gtins(await _reload(db_session, "serum")) == {30: EAN_A, 50: None}

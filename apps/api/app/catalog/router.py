@@ -26,6 +26,7 @@ from app.catalog.brands import (
 )
 from app.catalog.gtin import InvalidGtinError, normalize_gtin
 from app.catalog.import_service import CatalogImportService
+from app.catalog.indexnow import product_urls, submit_urls
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
     BrandAdminResponse,
@@ -524,6 +525,7 @@ async def get_product_by_id(
 @router.post("/admin/products", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
     body: ProductCreateRequest,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> ProductResponse:
@@ -555,8 +557,10 @@ async def create_product(
     except _VARIANT_ERRORS as error:
         raise _variant_http_error(error) from error
 
+    response = product_response(product, include_hidden=True)
     await session.commit()
-    return product_response(product, include_hidden=True)
+    background_tasks.add_task(submit_urls, product_urls([product.slug]))
+    return response
 
 
 @router.patch("/admin/products/{product_id}", response_model=ProductResponse)
@@ -572,6 +576,12 @@ async def update_product(
     updates.pop("variants", None)
 
     service = ProductService(session)
+    try:
+        # The address the product had: a renamed one is announced at both, the old one
+        # now answering with a redirect to the new.
+        old_slug = (await service.get_by_id(product_id)).slug
+    except ProductNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
     # Read before the write, because "which prices moved" and "which volumes went" are
     # only answerable against the old lists — and after the update the rows hold the new
     # ones. Two cheap queries on a path the owner walks by hand.
@@ -626,6 +636,7 @@ async def update_product(
     await session.commit()
     background_tasks.add_task(notify_orders_repriced, changes)
     background_tasks.add_task(notify_orders_item_dropped, drops)
+    background_tasks.add_task(submit_urls, product_urls([product.slug, old_slug]))
     return response
 
 
@@ -637,7 +648,7 @@ async def delete_product(
     _admin: CurrentUser = Depends(require_admin),
 ) -> None:
     try:
-        await ProductService(session).soft_delete(product_id)
+        slug = (await ProductService(session).soft_delete(product_id)).slug
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
 
@@ -648,11 +659,13 @@ async def delete_product(
 
     await session.commit()
     background_tasks.add_task(notify_orders_item_dropped, drops)
+    background_tasks.add_task(submit_urls, product_urls([slug]))
 
 
 @router.post("/admin/products/{product_id}/restore", response_model=ProductResponse)
 async def restore_product(
     product_id: uuid.UUID,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> ProductResponse:
@@ -661,8 +674,10 @@ async def restore_product(
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
 
+    response = product_response(product, include_hidden=True)
     await session.commit()
-    return product_response(product, include_hidden=True)
+    background_tasks.add_task(submit_urls, product_urls([product.slug]))
+    return response
 
 
 @router.post(
@@ -799,9 +814,12 @@ async def import_catalog(
 ) -> ImportSummaryResponse:
     content = await read_within(file, MAX_IMPORT_BYTES, "import_file_too_large")
 
-    summary, changes = await CatalogImportService(session).import_file(file.filename or "", content)
+    summary, changes, slugs = await CatalogImportService(session).import_file(
+        file.filename or "", content
+    )
     await session.commit()
     # After the commit, exactly as the hand-edit path does it: a message telling somebody
     # their order now costs more must not go out ahead of the transaction that made it so.
     background_tasks.add_task(notify_orders_repriced, changes)
+    background_tasks.add_task(submit_urls, product_urls(slugs))
     return summary

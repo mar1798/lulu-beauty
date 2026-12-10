@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # profile is verified — Google hands out the link only then — and while empty the
     # thanks after pickup simply carries no review button.
     google_review_url: str = ""
+    # IndexNow submissions after a product is saved (app/catalog/indexnow.py). On by
+    # default, but they only ever go out from ENVIRONMENT=production on a public https
+    # WEBSITE_BASE_URL; this is the switch for turning them off there.
+    indexnow_enabled: bool = True
 
     @field_validator("google_review_url")
     @classmethod

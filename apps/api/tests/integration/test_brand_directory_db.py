@@ -50,7 +50,7 @@ async def _brands(session: AsyncSession) -> dict[str, Brand]:
 
 
 async def _import(session: AsyncSession, content: str) -> None:
-    summary, _ = await CatalogImportService(session).import_file("catalog.csv", content.encode())
+    summary, _, _ = await CatalogImportService(session).import_file("catalog.csv", content.encode())
     assert summary.errors == []
 
 
@@ -339,7 +339,7 @@ async def test_the_import_matches_a_russian_spelling(db_session: AsyncSession) -
 async def test_a_refused_row_leaves_no_brand_behind(db_session: AsyncSession) -> None:
     await make_product(db_session, slug="kept", brand="COSRX")
 
-    summary, _ = await CatalogImportService(db_session).import_file(
+    summary, _, _ = await CatalogImportService(db_session).import_file(
         "catalog.csv",
         (
             "name,slug,price,brand,volume,category\n"
@@ -377,7 +377,7 @@ async def test_the_import_sets_and_clears_alt_names(db_session: AsyncSession) ->
 async def test_the_import_reports_too_many_alt_names(db_session: AsyncSession) -> None:
     product = await make_product(db_session, slug="toner", alt_names=["тонер"])
 
-    summary, _ = await CatalogImportService(db_session).import_file(
+    summary, _, _ = await CatalogImportService(db_session).import_file(
         "catalog.csv", b'name,slug,price,altNames\nToner,toner,100,"a, b, c, d"\n'
     )
 
@@ -393,7 +393,7 @@ async def test_the_export_round_trip_keeps_brand_and_alt_names(db_session: Async
     )
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
 
     assert (summary.updated, summary.errors) == (1, [])
     assert product.alt_names == ["тонер 9:1", "тонер би лаб"]

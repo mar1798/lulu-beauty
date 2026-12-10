@@ -248,6 +248,7 @@ async def test_a_pin_past_the_limit_is_a_conflict(client: AsyncClient) -> None:
         service.variant_prices = AsyncMock(return_value={})
         service.variant_shades = AsyncMock(return_value={})
         service.live_variant_ids = AsyncMock(return_value=set())
+        service.get_by_id = AsyncMock(return_value=_product())
         service.update = AsyncMock(side_effect=FeaturedLimitError)
         response = await client.patch(f"/admin/products/{uuid.uuid4()}", json={"isFeatured": True})
 
@@ -356,6 +357,7 @@ async def test_a_former_slug_of_another_product_is_a_conflict(client: AsyncClien
         service.variant_prices = AsyncMock(return_value={})
         service.variant_shades = AsyncMock(return_value={})
         service.live_variant_ids = AsyncMock(return_value=set())
+        service.get_by_id = AsyncMock(return_value=_product())
         service.update = AsyncMock(side_effect=SlugInHistoryError)
         response = await client.patch(f"/admin/products/{uuid.uuid4()}", json={"slug": "old-one"})
 

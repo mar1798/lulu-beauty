@@ -74,7 +74,7 @@ async def test_the_round_trip_keeps_descriptions_and_photos(db_session: AsyncSes
     await make_product_image(db_session, product, url="http://localhost:3001/files/krem.jpg")
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
 
     # `images` is a lazy relationship, and the import never touches it — loaded explicitly
     # rather than off the instance, where an await would land outside the greenlet.
@@ -106,7 +106,7 @@ async def test_the_round_trip_keeps_brand_category_volume_and_stock(
     )
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.xlsx", content)
 
     assert (summary.created, summary.errors) == (0, [])
     assert (product.brand, product.category_id) == ("Round Lab", category.id)
@@ -140,7 +140,7 @@ async def test_a_price_edited_in_the_sheet_comes_back_as_an_update(
     )
 
     content, _ = await CatalogExportService(db_session).export_products()
-    summary, _ = await CatalogImportService(db_session).import_file(
+    summary, _, _ = await CatalogImportService(db_session).import_file(
         "catalog.xlsx", _with_price(content, 175.5)
     )
 

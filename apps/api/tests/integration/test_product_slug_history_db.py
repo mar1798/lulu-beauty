@@ -128,7 +128,7 @@ async def test_import_refuses_to_create_a_product_on_a_former_slug(
         "Старый адрес,centelian24-cream,150.00,Centellian24\n"
         "Новый адрес,centellian24-cream,120.00,Centellian24\n"
     ).encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
 
     assert (summary.created, summary.updated) == (0, 1)
     assert len(summary.errors) == 1
@@ -147,7 +147,7 @@ async def test_import_updates_by_current_slug_without_touching_history(
     product = await make_product(db_session, slug="krem", deleted_at=datetime.now(UTC))
 
     content = "name,slug,price,brand\nКрем,krem,99.00,COSRX\n".encode()
-    summary, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
+    summary, _, _ = await CatalogImportService(db_session).import_file("catalog.csv", content)
 
     assert (summary.created, summary.updated, summary.errors) == (0, 1, [])
     await db_session.refresh(product)
