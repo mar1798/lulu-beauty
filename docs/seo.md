@@ -245,8 +245,10 @@ does not show. `RETURN_DAYS` is the one number both the text and the markup read
 **reports** the defect within the window («сообщите о нём в течение 3 дней»), as the owner put it.
 
 **A quotable sentence on every product page** (`SEO_PLAN.md`, 9.3). Search snippets and AI
-answers lift one or two sentences from a page, so the top of the description area carries one
-that stands on its own: «{brand} {name} ({Russian spellings}) - {category}, {volume}. Цена в
+answers lift one or two sentences from a page, so the product page carries one that stands on
+its own, right under the description, in the smallest muted type (to the eye it repeats the
+name and price above; it stays visible, since text hidden from visitors reads as spam to search
+engines): «{brand} {name} ({Russian spellings}) - {category}, {volume}. Цена в
 Sululu - {price}, доставка по Бишкеку, регионам Кыргызстана и в Казахстан.»
 `productSummary` in `src/utils/productSummary.ts` (pure, tested in `productSummary.test.ts`)
 builds it from fields only, and every part without data is left out rather than filled in:

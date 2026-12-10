@@ -5,7 +5,7 @@ import { productFullName, SITE_NAME } from '@/utils/seo'
 import { DELIVERY_ROUTE } from '@/utils/shopFacts'
 
 /**
- * Предложение-факт вверху описания товара (`SEO_PLAN.md`, 9.3):
+ * Предложение-факт под описанием товара (`SEO_PLAN.md`, 9.3):
  *
  * «B:Lab Perfect Balance Toner (Б Лаб / тонер 9:1) - тонер, 150 мл. Цена в
  * Sululu - 2 240 сом, доставка по Бишкеку, регионам Кыргызстана и в Казахстан.»

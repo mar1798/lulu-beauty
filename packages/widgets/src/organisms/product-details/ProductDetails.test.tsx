@@ -71,7 +71,7 @@ describe('ProductDetails', () => {
     )
   })
 
-  it('предложение-факт видно текстом и стоит перед описанием', () => {
+  it('предложение-факт видно текстом и стоит после описания', () => {
     const props = feedProductDetails()
     const summary = 'Марка Товар - тонер, 150 мл. Цена в Sululu - 2 240 сом.'
 
@@ -81,7 +81,7 @@ describe('ProductDetails', () => {
     expect(line).toBeVisible()
     const description = screen.getByText(props.product.description ?? '')
     expect(
-      line.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING
+      line.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_PRECEDING
     ).toBeTruthy()
   })
 
