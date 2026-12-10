@@ -36,8 +36,7 @@ import { rejectCrossOrigin } from '@/server/sameOrigin'
  * Больше шести не называет никто, и шесть - у правки категории: витрина (два
  * адреса), страница категории, её прежний адрес и страницы разделов, старого и
  * нового. Правка товара добавляет к витрине его страницу и, если переписали
- * slug, прежнюю; правка бренда - оглавление `/brands`, его страницу и прежний адрес;
- * правка статьи - оглавление `/guides`, её страницу и прежний адрес.
+ * slug, прежнюю; правка бренда - оглавление `/brands`, его страницу и прежний адрес.
  */
 const MAX_PATHS = 8
 
@@ -62,17 +61,14 @@ const PROMOTION_PATH = /^\/promotions\/[a-z0-9]+(?:-[a-z0-9]+)*$/
 const BRAND_PATH = /^\/brands\/[a-z0-9]+(?:-[a-z0-9]+)*$/
 /** Страница категории (`/catalog/category/<slug>`, `SEO_PLAN.md` 3.1): тот же `SLUG_PATTERN`. */
 const CATEGORY_PATH = /^\/catalog\/category\/[a-z0-9]+(?:-[a-z0-9]+)*$/
-/** Статья (`/guides/<slug>`, фаза 7): тот же `SLUG_PATTERN`. */
-const ARTICLE_PATH = /^\/guides\/[a-z0-9]+(?:-[a-z0-9]+)*$/
-const STATIC_PATHS = new Set(['/', '/catalog', '/brands', '/guides'])
+const STATIC_PATHS = new Set(['/', '/catalog', '/brands'])
 
 const isPublicPath = (path: string): boolean =>
   STATIC_PATHS.has(path) ||
   PRODUCT_PATH.test(path) ||
   PROMOTION_PATH.test(path) ||
   BRAND_PATH.test(path) ||
-  CATEGORY_PATH.test(path) ||
-  ARTICLE_PATH.test(path)
+  CATEGORY_PATH.test(path)
 
 /** Адреса из тела запроса — или `null`, если пришло не то. */
 const readPaths = (body: unknown): string[] | null => {

@@ -104,34 +104,6 @@ Rules: [domain.md](domain.md#brands-live-in-a-directory); site side:
   backend's 2000 characters; an empty field sends `""`, which erases it) and says on each row
   whether the text exists.
 
-## Articles
-
-Rules: [domain.md](domain.md#articles); site side: [frontend.md](frontend.md#pages) and
-[seo.md](seo.md#articles). All three scaffolded with `npm run generate` (the same templates,
-driven non-interactively).
-
-- `parseArticleBody` (`src/utils/articleBody.ts`, pure, tested in `articleBody.test.ts`) turns
-  the owner's plain text into `IArticleBlock`s: a blank line ends a paragraph and a single line
-  break inside one is a space; `## ` (or a bare `##`) opens a subheading, `- ` (or a bare `-`) a
-  list item, consecutive items one list; an empty marker yields nothing; `##x`, `-5` and `### x`
-  are plain text. No links, no bold, no HTML. `hasEnoughArticleLinks` with
-  `ARTICLE_MIN_PRODUCTS = 2` / `ARTICLE_MIN_CATEGORIES = 1` is the indexing rule the admin
-  form shows; the site keeps the same numbers in `utils/articlePages.ts` (its pure modules do
-  not import the widgets barrel) and a test there compares them.
-- `ArticleBody` (molecule) renders those blocks as React elements — `Heading level={2}`,
-  `Text` paragraphs, a `<ul>` with drawn markers — in a 680px reading column. **Never
-  `dangerouslySetInnerHTML`**: the body is text, and HTML typed in the admin shows as letters
-  (the test checks an `<img onerror>` and a `<script>` stay text).
-- `ArticleIndex` (molecule) — the `/guides` hub: one column of link cards, title, a `<time>`
-  with the first-publish date (`formatDate`) and the lead; the page passes `buildHref`.
-- `AdminArticlesPanel` (organism) — the list (status badge, link and category counts, whether
-  the article is open to search engines) and a form that replaces it: title (suggests the slug
-  through `slugify` until the slug is edited), slug, lead and body `Textarea`s with the
-  backend's limits and the markup hint, linked products through `PromotionProductSearch` with
-  up/down/remove per row (a withdrawn one is marked), categories through a `Select` of the ones
-  not yet picked, and the «Опубликована» `Switch`. Publishing without a lead or a body is a
-  field error before anything is sent. Network and the delete confirmation are the page's.
-
 ## Promotions
 
 Rules: [domain.md](domain.md#promotions); site side: [frontend.md](frontend.md#promotions).

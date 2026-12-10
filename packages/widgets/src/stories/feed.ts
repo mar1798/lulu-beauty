@@ -1,7 +1,6 @@
 import faker from './faker'
 import {
   IAccountTemplateProps,
-  IAdminArticlesPanelProps,
   IAdminBrandsPanelProps,
   IAdminCategoriesPanelProps,
   IAdminCycleCalendarProps,
@@ -88,8 +87,6 @@ import {
   IFileInputProps,
   IFooterProps,
   IHeadingProps,
-  IArticleBodyProps,
-  IArticleIndexProps,
   IBrandIndexProps,
   IBrandMarqueeProps,
   ICategoryTilesProps,
@@ -1603,89 +1600,6 @@ export const feedAdminBrandsPanel = (): IAdminBrandsPanelProps => ({
   ],
   onUpdate: noop,
   onMerge: noop,
-})
-
-/*
-  Статьи: тексты ниже - заглушки для Storybook и тестов, не статьи магазина.
-  Настоящие тексты пишет владелец в админке (правило 2 плана).
-*/
-export const feedArticleBody = (): IArticleBodyProps => ({
-  body: [
-    'Пример абзаца для витрины компонента. Одиночный перенос строки',
-    'склеивается с предыдущей строкой.',
-    '',
-    '## Пример подзаголовка',
-    '- первый пункт списка',
-    '- второй пункт списка',
-    '',
-    'Абзац после списка.',
-  ].join('\n'),
-})
-
-export const feedArticleIndex = (): IArticleIndexProps => ({
-  articles: [
-    {
-      slug: 'primer-statyi',
-      title: 'Пример заголовка статьи',
-      lead: 'Пример вводки: одно-два предложения о том, о чём статья.',
-      publishedAt: '2026-12-09T06:00:00Z',
-    },
-    {
-      slug: 'vtoroy-primer',
-      title: 'Второй пример заголовка',
-      lead: '',
-      publishedAt: '2026-11-20T06:00:00Z',
-    },
-  ],
-  buildHref: article => `/guides/${article.slug}`,
-})
-
-export const feedAdminArticlesPanel = (): IAdminArticlesPanelProps => ({
-  articles: [
-    {
-      id: 'article-published',
-      slug: 'primer-statyi',
-      title: 'Пример заголовка статьи',
-      lead: 'Пример вводки.',
-      body: 'Пример текста.',
-      isPublished: true,
-      publishedAt: '2026-12-09T06:00:00Z',
-      createdAt: '2026-12-08T06:00:00Z',
-      updatedAt: '2026-12-09T06:00:00Z',
-      products: [
-        {
-          id: 'p-1',
-          name: 'Пример товара',
-          slug: 'primer-tovara',
-          brand: 'B:Lab',
-          isDeleted: false,
-        },
-        { id: 'p-2', name: 'Снятый товар', slug: 'snyatyy', brand: null, isDeleted: true },
-      ],
-      categories: [{ id: 'c-1', name: 'Тонеры', slug: 'tonery' }],
-    },
-    {
-      id: 'article-draft',
-      slug: 'chernovik',
-      title: 'Черновик статьи',
-      lead: '',
-      body: '',
-      isPublished: false,
-      publishedAt: null,
-      createdAt: '2026-12-09T06:00:00Z',
-      updatedAt: '2026-12-09T06:00:00Z',
-      products: [],
-      categories: [],
-    },
-  ],
-  categories: [
-    { id: 'c-0', name: 'Уход за лицом', slug: 'uhod-za-litsom', sortOrder: 0, parentId: null },
-    { id: 'c-1', name: 'Тонеры', slug: 'tonery', sortOrder: 1, parentId: 'c-0' },
-  ],
-  searchProducts: () => Promise.resolve([feedProduct()]),
-  onCreate: noop,
-  onUpdate: noop,
-  onDelete: noop,
 })
 
 export const feedAdminImportPanel = (): IAdminImportPanelProps => ({

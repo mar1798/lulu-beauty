@@ -1,6 +1,5 @@
 import type { GetServerSideProps } from 'next'
 import { listBrandPages, type IBrandListItem } from '@/services/endpoints/catalog'
-import { listArticles, type IArticleListItem } from '@/services/endpoints/articles'
 import { telegramBotHandle, telegramBotUrl } from '@/utils/contacts'
 import { buildLlmsTxt, type ILlmsBot } from '@/utils/llmsTxt'
 import { publicConfig } from '@/сonfig'
@@ -14,9 +13,8 @@ import { publicConfig } from '@/сonfig'
  * `NEXT_PUBLIC_SITE_URL`, поэтому разойтись с сайтом не может. Компонент -
  * формальность: ответ дописан в `res` и закрыт до рендера.
  *
- * Бренды и статьи - добавка: их отказ файл не роняет (в отличие от карты
- * сайта, которой без каталога нечего сказать), он просто выходит без этих
- * разделов. Сборка - `utils/llmsTxt.ts`.
+ * Бренды - добавка: их отказ файл не роняет (в отличие от карты сайта,
+ * которой без каталога нечего сказать), он просто выходит без этого раздела. Сборка - `utils/llmsTxt.ts`.
  */
 
 /** Как у карты сайта: час на краю, сутки отдаём устаревшее, пока пересобирается. */
@@ -38,16 +36,13 @@ function shopBot(): ILlmsBot | null {
 }
 
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  const [brands, articles] = await Promise.all([
-    safely<IBrandListItem>(listBrandPages),
-    safely<IArticleListItem>(listArticles),
-  ])
+  const brands = await safely<IBrandListItem>(listBrandPages)
 
   // `text/plain`, а не `text/markdown`: так файл отдают и читают все, кто
   // следует соглашению, и браузер показывает его текстом, а не скачивает.
   res.setHeader('Content-Type', 'text/plain; charset=utf-8')
   res.setHeader('Cache-Control', CACHE_CONTROL)
-  res.end(buildLlmsTxt({ siteUrl: publicConfig('siteUrl'), bot: shopBot(), brands, articles }))
+  res.end(buildLlmsTxt({ siteUrl: publicConfig('siteUrl'), bot: shopBot(), brands }))
 
   return { props: {} }
 }

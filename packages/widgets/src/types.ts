@@ -1404,36 +1404,6 @@ export interface IBrandIndexProps {
   buildHref: (brand: IBrandIndexItem) => string
 }
 
-/**
- * Блок текста статьи после разбора (`utils/articleBody.ts`): абзац,
- * подзаголовок (`## `) или список (строки с `- `).
- */
-export type IArticleBlock =
-  | { kind: 'paragraph'; text: string }
-  | { kind: 'heading'; text: string }
-  | { kind: 'list'; items: string[] }
-
-export interface IArticleBodyProps {
-  /** Текст статьи как его хранит API: простой текст с разметкой владельца, не HTML. */
-  body: string
-}
-
-/** Статья в оглавлении `/guides`. */
-export interface IArticleIndexItem {
-  slug: string
-  title: string
-  lead: string
-  /** ISO-дата первой публикации. */
-  publishedAt: string
-}
-
-export interface IArticleIndexProps {
-  /** Уже по порядку - новые первыми; порядок задаёт страница. */
-  articles: IArticleIndexItem[]
-  /** Страница строит `/guides/<slug>`. */
-  buildHref: (article: IArticleIndexItem) => string
-}
-
 export interface IFaqItem {
   question: string
   answer: string
@@ -2895,79 +2865,16 @@ export interface IAdminBrandsPanelProps {
   error?: string | null
 }
 
-/** Товар, на который ссылается статья, - как его показывает форма статьи. */
-export interface IAdminArticleProduct {
-  id: string
-  name: string
-  slug: string
-  brand: string | null
-  /** Товар снят: ссылка хранится, но на странице статьи его нет. */
-  isDeleted: boolean
-}
-
-export interface IAdminArticleCategory {
-  id: string
-  name: string
-  slug: string
-}
-
-/** Статья раздела `/guides` в админке: черновик или опубликованная. */
-export interface IAdminArticle {
-  id: string
-  slug: string
-  title: string
-  /** Одно-два предложения: под заголовком в списке статей и в описании для поисковика. */
-  lead: string
-  /** Простой текст с разметкой владельца - см. `utils/articleBody.ts`. */
-  body: string
-  isPublished: boolean
-  /** Дата первой публикации; у черновика, который ни разу не публиковали, - `null`. */
-  publishedAt: string | null
-  createdAt: string
-  updatedAt: string
-  /** В порядке владельца, снятые товары тоже. */
-  products: IAdminArticleProduct[]
-  categories: IAdminArticleCategory[]
-}
-
-/** Что уходит в `POST /admin/articles` и `PUT /admin/articles/{id}` - статья целиком. */
-export interface IAdminArticleValues {
-  slug: string
-  title: string
-  lead: string
-  body: string
-  isPublished: boolean
-  /** Порядок - порядок карточек на странице статьи. */
-  productIds: string[]
-  categoryIds: string[]
-}
-
-export interface IAdminArticlesPanelProps {
-  articles: IAdminArticle[]
-  /** Все категории каталога - из них выбираются ссылки статьи. */
-  categories: ICategory[]
-  /** Поиск товара для ссылок статьи; сам запрос делает страница. */
-  searchProducts: (query: string) => Promise<IProduct[]>
-  /** Ответ `false` - не сохранилось: форма остаётся открытой с набранным. */
-  onCreate: (values: IAdminArticleValues) => void | Promise<boolean>
-  onUpdate: (article: IAdminArticle, values: IAdminArticleValues) => void | Promise<boolean>
-  /** Подтверждение спрашивает страница. */
-  onDelete: (article: IAdminArticle) => void
-  isLoading?: boolean
-  isBusy?: boolean
-  error?: string | null
-}
-
 export interface IAdminCategoriesPanelProps {
-  categories: ICategory[]
+  categories: ICategoryDetails[]
   /**
    * Ответ `false` — не сохранилось: форма остаётся заполненной, а строка — в
    * режиме правки. Иначе набранное пропадало до ответа сервера, и после ошибки
    * (занятый slug) его приходилось вводить заново.
    */
   onCreate: (values: IAdminCategoryValues) => void | Promise<boolean>
-  onUpdate: (category: ICategory, values: IAdminCategoryValues) => void | Promise<boolean>
-  onDelete: (category: ICategory) => void
+  onUpdate: (category: ICategoryDetails, values: IAdminCategoryValues) => void | Promise<boolean>
+  onDelete: (category: ICategoryDetails) => void
   isLoading?: boolean
   /** Идёт запрос: контролы блокируются целиком, порядок строк может измениться. */
   isBusy?: boolean

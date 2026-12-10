@@ -65,7 +65,6 @@ Each domain module under `app/` is roughly `router.py` / `service.py` / `schemas
 | `cycles/`     | Cycle CRUD, `reminders.py` (stage definitions), `scheduler_service.py` (sweeps).                                                                                                |
 | `promotions/` | Promotions, their rules and the order/cart side of them — see "Promotions and promo codes" below.                                                                               |
 | `banners/`    | The catalogue carousel: the feed (`GET /banners`), the owner's list, order and news items — see "Catalog banners" below.                                                        |
-| `articles/`   | The `/guides` articles: the owner's drafts and published texts, their ordered links to products and categories — see "Articles" below.                                          |
 | `wishlist/`   | Saved products, cycle-independent.                                                                                                                                              |
 | `wanted/`     | Wishes for products the catalog does not stock, written under an empty search. Write-only.                                                                                      |
 | `payments/`   | Payment receipts sent to the bot and the owner's verdict on them; accepting one moves the order to CONFIRMED and stamps `orders.paid_at`. No router — the bot is its only door. |
@@ -100,8 +99,6 @@ Public and customer-facing:
 | `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                               |
 | `GET`                         | `/brand-pages`                                | The `/brands` hub: brands with a live product, by name — `name`, `slug`, `altNames`, `productCount`, `hasDescription` (see "Brand directory").                       |
 | `GET`                         | `/brands/{slug}`                              | A brand page: `name`, `slug`, `altNames`, `description`, `productCount`; 404 `brand_moved` + current `slug` for a former slug; 404 `brand_not_found`.                |
-| `GET`                         | `/articles`                                   | **Public.** Published articles, newest first: `slug`, `title`, `lead`, `publishedAt`, `updatedAt`, `productCount` (live), `categoryCount` (see "Articles").          |
-| `GET`                         | `/articles/{slug}`                            | **Public.** A published article: text, live linked products as `ProductResponse`, linked categories. A draft is the same 404 `article_not_found` as an unknown slug. |
 | `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                          |
 | `GET`                         | `/cycles/active`                              |                                                                                                                                                                      |
 | `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                                  |
@@ -150,8 +147,6 @@ news item's `POST /admin/banners/news`, `GET`/`PUT`/`DELETE /admin/banners/news/
 `GET`/`POST /admin/promo-codes` (`GET` takes `includeDeleted`), `GET`/`PUT`/`DELETE
 /admin/promo-codes/{id}`, `PATCH /admin/promo-codes/{id}/enabled` and
 `GET /admin/promo-codes/{id}/participants`. Details below.
-**Articles**, the same way (`require_admin`, like the brand directory): `GET`/`POST
-/admin/articles`, `PUT`/`DELETE /admin/articles/{id}` — see "Articles".
 
 `POST /admin/orders/{id}/discount/preview` is the `PUT .../discount` above with the same
 body, rolled back instead of committed: it answers with the sum the order would come to, or
@@ -301,8 +296,6 @@ promotion_invalid_rules   promo_code_not_found      promo_code_expired
 promo_code_not_yet_valid  promo_code_already_used   promo_code_conditions_not_met
 promo_code_taken          promo_code_invalid        promo_code_user_not_found
 promo_code_used_this_cycle
-article_not_found         article_slug_taken        article_incomplete
-article_product_not_found article_category_not_found
 ```
 
 (plus `image_unreadable`, `image_too_large`, `image_too_many_pixels`, `import_file_too_large`,
@@ -494,55 +487,6 @@ keeps matching across the migration's spelling rewrite, a rename and a merge.
 The import's `BrandIndex` never adds a brand to the session itself: a new brand gets there by
 cascade with the product given it, and `discard_unused` drops (expunges, or deletes if already
 flushed) the ones no product ended up with before the import flushes.
-
-## Articles
-
-The `/guides` section (`SEO_PLAN.md`, phase 7), the skeleton only: code never writes an
-article's text. Rules: [domain.md](domain.md#articles). Migration `c2e8d61c4970` (expanding:
-three new tables, nothing else) adds:
-
-- `articles`: `id`, `slug` (unique, `SLUG_PATTERN`), `title` (`String(255)`), `lead` and `body`
-  (`text`, `NOT NULL DEFAULT ''`), `is_published` (`DEFAULT false`), `published_at` (nullable —
-  stamped on the first publish and never moved again), `created_at`/`updated_at`;
-- `article_products` (`article_id`, `product_id`, `position`; primary key the pair, both
-  `ON DELETE CASCADE`, index on `product_id`) and `article_categories` (the same with
-  `category_id`). Products are only soft-deleted, so a withdrawn product's link stays and the
-  public endpoints filter it out; a category is deleted for real and its link goes with it.
-
-Code: `app/articles/` — `models.py`, `text.py` (`normalize_body`: `\n` line endings, control
-characters, trailing spaces and runs of blank lines dropped, leading spaces kept;
-`normalize_lead`: one line), `schemas.py`, `service.py` (`ArticleService`: `list_admin`,
-`get_admin`, `create`, `update`, `delete`, `published`, `page`), `router.py`.
-
-Endpoints (admin, `require_admin`):
-
-- `GET /admin/articles` → `ArticleAdminResponse[]`, the most recently edited first: the article
-  plus `products` (`id`, `name`, `slug`, `brand`, `isDeleted`) and `categories` (`id`, `name`,
-  `slug`) in the owner's order.
-- `POST /admin/articles` (201) and `PUT /admin/articles/{id}` take the whole article
-  (`ArticleWriteRequest`): `slug`, `title`, `lead`, `body`, `isPublished`, `productIds`,
-  `categoryIds` (ordered; duplicates dropped, first one kept). Limits in
-  `app/common/limits.py`, counted after tidying: `MAX_ARTICLE_TITLE_LENGTH = 120`,
-  `MAX_ARTICLE_LEAD_LENGTH = 300`, `MAX_ARTICLE_BODY_LENGTH = 20000`,
-  `MAX_ARTICLE_PRODUCTS = 24`, `MAX_ARTICLE_CATEGORIES = 10`; past them, a 422. `409
-article_slug_taken`; `422 article_product_not_found` / `article_category_not_found` for an id
-  that is no product (a withdrawn one is accepted) or no category; `422 article_incomplete` for
-  `isPublished` without a title, a lead and a body — a draft may be empty. The pre-check only
-  narrows the window, so the write flushes inside a savepoint: a lost race for the slug (23505)
-  or a product/category deleted in another tab meanwhile (23503) re-runs the check and answers
-  with the same code, not a 500. `updated_at` moves only when a field or a link actually
-  changed, so an untouched save does not change `dateModified` or the sitemap's `lastmod`; a
-  create stamps it from the same clock as `published_at`, never earlier.
-- `DELETE /admin/articles/{id}` (204): a hard delete, links with it. Nothing else references an
-  article — no order, no promotion — so a soft delete would keep nothing; the page becomes a 404. Slugs have no history (like categories): a renamed article's old address is a 404.
-- `404 article_not_found` for an unknown id.
-
-Endpoints (public): `GET /articles` → `ArticleListItemResponse[]` (published, `published_at`
-descending; `productCount` counts live products only) and `GET /articles/{slug}` →
-`ArticlePageResponse` (`slug`, `title`, `lead`, `body` as stored, `publishedAt`, `updatedAt`,
-`products` — live only, in order, the catalogue's `ProductResponse` — and `categories`: `id`,
-`name`, `slug`). A draft answers `404 article_not_found`, like an unknown slug, so the site
-cannot tell them apart.
 
 ## Promotions and promo codes
 

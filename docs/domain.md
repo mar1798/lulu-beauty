@@ -1475,35 +1475,6 @@ one order the owner arranges in the admin's «Баннеры». Where it lives: 
 - A start or end by the clock reaches the storefront within the ISR backstop (≤ 60 s), like
   a promotion's.
 
-## Articles
-
-The `/guides` section (`SEO_PLAN.md`, phase 7). The site has the skeleton; **the texts are the
-owner's**, written in `/admin/articles`, and code never writes, drafts or fills one in (plan
-rule 2). Endpoints and tables: [backend.md](backend.md#articles); indexing and markup:
-[seo.md](seo.md#articles).
-
-- **An article** has a title, a slug (`/guides/<slug>`), a lead — one or two sentences under
-  the title on the hub, and the meta description — and a body.
-- **The body is plain text** with a markup typed by hand, no toolbar: a blank line between
-  paragraphs (a single line break inside one is a space), a line opening with `## ` is a
-  subheading, a line opening with `- ` is a list item (items in a row form one list). Nothing
-  else — no links, no bold, no HTML. It is stored as typed (tidied only of what nobody sees)
-  and turned into elements by the site; any HTML in it is shown as text.
-- **Draft or published.** A draft is visible only in the admin and may be empty. Publishing
-  needs a title, a lead and a body (`article_incomplete`). The first publish stamps
-  `published_at`, which never moves again, even through an unpublish and a republish:
-  it is the date the article first appeared. `updated_at` moves only when something actually
-  changed.
-- **Links.** An article links to products (ordered — the order of the cards under the text)
-  and to categories. A withdrawn product keeps its link but is not on the page; a product the
-  import revives comes back by itself. A deleted category's link is gone.
-- **Indexing.** The plan's rule — every article links to at least 2 products and 1 category —
-  is a condition of the index, not of publishing: a published article with fewer links is
-  readable but `noindex, follow` and out of the sitemap, and the admin says so.
-- **Deleting** is for good (nothing else references an article); its page becomes a 404, as
-  does an old slug after a rename — articles keep no slug history.
-- **Access**: any admin (`ADMIN` or `SUPER_ADMIN`), like the brand directory.
-
 ## Money
 
 Integer `*_cents` everywhere, never floats. `orders.total_cents` is what the customer pays,
@@ -1553,5 +1524,3 @@ All in `app/common/limits.py`, shared rather than duplicated per schema:
 | `MAX_PRICE_CENTS`           | 2 000 000 000 | 32-bit `INTEGER` column.                     |
 | `MAX_VOLUME_ML`             | 10 000        | No five-litre cosmetics; same 32-bit column. |
 | `MAX_WANTED_MESSAGE_LENGTH` | 1 000         | A wish stays one readable Telegram message.  |
-| `MAX_ARTICLE_BODY_LENGTH`   | 20 000        | A long guide; counted after tidying.         |
-| `MAX_ARTICLE_PRODUCTS`      | 24            | Each linked product is a card on the page.   |

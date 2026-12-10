@@ -3,7 +3,6 @@
  */
 
 export * from './altNames'
-export * from './articleBody'
 export * from './banner'
 export * from './categories'
 export * from './datetime'

@@ -55,8 +55,6 @@ const PUBLIC_PATHS = [
   '/promotions/some-promo',
   '/brands',
   '/brands/b-lab',
-  '/guides',
-  '/guides/spf-kruglyy-god',
   '/catalog/category/tonery',
   '/sitemap.xml',
   '/llms.txt',

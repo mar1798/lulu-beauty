@@ -24,15 +24,15 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 ## Pages
 
-| Group         | Pages                                                                                                                                                                                                                                                                                                           | Rendering                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `guides/index`, `guides/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                        | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
-| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                                              | Static shell, client-rendered data                                   |
-| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                                      | Static shell, client-rendered data                                   |
-| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                                      | Static                                                               |
-| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/articles`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client                                          |
-| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                                    | Static                                                               |
-| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                                       | `getServerSideProps`, per request                                    |
+| Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                       | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
+| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data                                   |
+| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data                                   |
+| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                                                               |
+| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client                                          |
+| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                  | Static                                                               |
+| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                     | `getServerSideProps`, per request                                    |
 
 `delivery`, `about` and `contacts` are the trust pages (`SEO_PLAN.md`, phase 5): static text
 on the `InfoTemplate` widget, wrapped by `components/InfoPage.tsx` (meta, breadcrumbs and their
@@ -114,27 +114,6 @@ only parameter is `category` to the category page (`legacyCategoryRedirectPath`)
 catalogue's canonical stays `/catalog` for every view. SEO rules:
 [seo.md](seo.md#category-pages).
 
-`guides/index` and `guides/[slug]` are the articles (`SEO_PLAN.md`, phase 7) — a skeleton
-whose texts the owner writes in `/admin/articles`; code writes none. The hub reads
-`GET /articles` (`listArticles` in `services/endpoints/articles.ts`) and renders the
-`ArticleIndex` molecule inside `CatalogTemplate`; with no published article it shows one
-neutral sentence (`GUIDES_HUB.emptyText`) and is `noindex, follow`. Because that robots
-meta depends on the data, an API error falls back to the empty list **only during
-`next build`** (`NEXT_PHASE === PHASE_PRODUCTION_BUILD`); during ISR the error is rethrown so
-Next.js keeps serving the last good hub rather than a minute of an empty `noindex` page that the
-sitemap still lists. An article page reads
-`GET /articles/{slug}` (`getArticle`) and renders, inside `CatalogTemplate`, the dates
-(published, and updated when it is another day), the lead, the body through the `ArticleBody`
-molecule (the owner's plain text with `## ` and `- ` turned into React elements by
-`parseArticleBody` — never `dangerouslySetInnerHTML`), the linked live products in a
-`ProductShelf` («Товары из статьи», the catalogue's cards and actions) and the linked
-categories as `CategoryTiles` to `/catalog/category/<slug>`. `fallback: 'blocking'`,
-`revalidate: 60`; a draft, a deleted article and an unknown slug are the same 404. Paths, meta
-copy and the indexing rule live in `utils/articlePages.ts`. The footer's «Магазин» column links
-`/guides` **always**: the footer is built without the API, and asking on every page's build
-whether an article exists was not worth a request per page — the empty hub says articles will
-appear there and stays out of the index. SEO rules: [seo.md](seo.md#articles).
-
 ## Keeping the public pages fresh
 
 `revalidate: 60` alone makes an edit in the admin take up to a minute **and one extra
@@ -145,9 +124,8 @@ the old one and concluded it had not saved.
 So the admin invalidates explicitly. `pages/api/revalidate.ts` takes `{"paths": [...]}`,
 checks the caller's role through `/users/me` (the route sits on the public domain, and a
 logged-in customer is not enough), resets `staticData`, and calls `res.revalidate` on each
-path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/guides`,
-`/catalog/<slug>`, `/catalog/category/<slug>`, `/brands/<slug>`, `/guides/<slug>`,
-`/promotions/<slug>` — because
+path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/catalog/<slug>`,
+`/catalog/category/<slug>`, `/brands/<slug>`, `/promotions/<slug>` — because
 revalidating costs a fetch and a render, and the slug shape matches the backend's
 `SLUG_PATTERN`. The paths are rebuilt in parallel, and a failure on one doesn't stop the rest;
 only a real one lands in `failed`, since a page that isn't in the cache yet is simply
@@ -167,27 +145,11 @@ restore and its photo (plus the **previous** slug when the slug changed — old 
 point at it), categories (`/`, `/catalog`, the category's page under its old and new slug,
 and the pages of the sections it left and joined; product edits reach category pages on the
 backstop, as they reach brand pages — and the shelves on other products' pages), brands (edit and merge — `/`, `/catalog`, `/brands` and the pages of the brands
-involved, the old slug too; product pages follow on the backstop, as after a category rename), articles (save and delete — `/guides` and the article's page, the old slug too; it becomes a 404, since articles keep no slug history), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
+involved, the old slug too; product pages follow on the backstop, as after a category rename), cycles, promotions (save, switch, delete — `/`, `/catalog` for the
 carousel and `promotionPath(slug)`, the old slug too), the banners section (switch, order, news
 save/delete/picture — `/` and `/catalog`) and the xlsx import. The import names only `/` and
 `/catalog`: it can touch hundreds of products at once, and their pages are left to the
 60-second backstop.
-
-## Articles admin
-
-`/admin/articles` (`pages/admin/articles.tsx`, widget `AdminArticlesPanel`) lists every
-article from `GET /admin/articles` (`adminArticlesKey`), drafts included, and opens a form in
-place of the list: title (the slug is suggested from it with `slugify` until edited), slug,
-lead, body (a plain textarea with the markup hint), linked products — searched with
-`searchProductsForArticle` (`GET /admin/products?q=`, through the promotions'
-`PromotionProductSearch`) and ordered with arrows — linked categories from `GET /categories`,
-and the «Опубликована» switch. The form and each row say whether the article is open to search
-engines (published, at least 2 live products and 1 category — `hasEnoughArticleLinks` in
-`widgets/utils`, the same numbers as `utils/articlePages.ts`, which a test keeps equal). Delete
-asks through `useConfirm`. Calls in `services/endpoints/articles.ts`; codes
-`article_not_found`, `article_slug_taken`, `article_product_not_found`,
-`article_category_not_found`, `article_incomplete`, scope `admin.articles`. Rules:
-[domain.md](domain.md#articles).
 
 ## Brand directory
 

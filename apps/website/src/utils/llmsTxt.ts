@@ -20,7 +20,6 @@
  * страны некорейских марок, - нет и тут.
  */
 
-import { GUIDES_HUB, GUIDES_PATH, articlePath, isArticleIndexable } from '@/utils/articlePages'
 import { BRANDS_HUB, BRANDS_PATH, brandPath, isListedBrandIndexable } from '@/utils/brandPages'
 import { INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/utils/contacts'
 import { ABOUT_PAGE, CONTACTS_PAGE, DELIVERY_PAGE } from '@/utils/infoPages'
@@ -55,13 +54,6 @@ export interface ILlmsTxtInput {
     hasDescription: boolean
     productCount: number
   }[]
-  /** Список `GET /articles`; в файл попадают только индексируемые. Пусто - раздела нет. */
-  articles: readonly {
-    title: string
-    slug: string
-    productCount: number
-    categoryCount: number
-  }[]
 }
 
 /**
@@ -86,7 +78,7 @@ function section(title: string, lines: readonly string[]): string {
   return [`## ${title}`, '', ...lines].join('\n')
 }
 
-export function buildLlmsTxt({ siteUrl, bot, brands, articles }: ILlmsTxtInput): string {
+export function buildLlmsTxt({ siteUrl, bot, brands }: ILlmsTxtInput): string {
   const url = (path: string): string => `${siteUrl}${path}`
   const botName = bot === null ? 'Telegram-бот магазина' : `Telegram-бот ${bot.handle}`
 
@@ -117,8 +109,6 @@ export function buildLlmsTxt({ siteUrl, bot, brands, articles }: ILlmsTxtInput):
       : [link(botName, bot.url, 'подтверждение заявки, счёт, приём чека и ответы на вопросы')]),
   ])
 
-  const indexableArticles = articles.filter(isArticleIndexable)
-
   const pages = section('Страницы', [
     link(
       'Каталог',
@@ -129,26 +119,11 @@ export function buildLlmsTxt({ siteUrl, bot, brands, articles }: ILlmsTxtInput):
     link(ABOUT_PAGE.name, url(ABOUT_PAGE.path), ABOUT_PAGE.description),
     link(CONTACTS_PAGE.name, url(CONTACTS_PAGE.path), CONTACTS_PAGE.description),
     link(BRANDS_HUB.name, url(BRANDS_PATH), 'бренды каталога с русскими написаниями'),
-    // Оглавление статей - только когда есть хоть одна индексируемая: пустое
-    // отдаёт `noindex`, как и в карте сайта.
-    ...(indexableArticles.length > 0
-      ? [
-          link(
-            GUIDES_HUB.name,
-            url(GUIDES_PATH),
-            'статьи о косметике и уходе со ссылками на товары каталога'
-          ),
-        ]
-      : []),
   ])
 
   const brandLines = brands
     .filter(isListedBrandIndexable)
     .map(brand => link(brand.name, url(brandPath(brand.slug))))
-
-  const articleLines = indexableArticles.map(article =>
-    link(article.title, url(articlePath(article.slug)))
-  )
 
   return [
     '# Sululu',
@@ -159,7 +134,6 @@ export function buildLlmsTxt({ siteUrl, bot, brands, articles }: ILlmsTxtInput):
     contacts,
     pages,
     ...(brandLines.length > 0 ? [section('Бренды', brandLines)] : []),
-    ...(articleLines.length > 0 ? [section('Статьи', articleLines)] : []),
   ]
     .join('\n\n')
     .concat('\n')

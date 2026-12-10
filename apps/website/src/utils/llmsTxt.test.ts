@@ -15,10 +15,6 @@ const INPUT: ILlmsTxtInput = {
     // Один товар - тоже `noindex`.
     { name: 'Lumene', slug: 'lumene', hasDescription: true, productCount: 1 },
   ],
-  articles: [
-    { title: 'SPF круглый год', slug: 'spf', productCount: 2, categoryCount: 1 },
-    { title: 'Черновая', slug: 'draft', productCount: 0, categoryCount: 0 },
-  ],
 }
 
 const text = buildLlmsTxt(INPUT)
@@ -82,29 +78,25 @@ describe('llms.txt', () => {
   it('ссылается на каталог, справку, бренды и контакты', () => {
     const urls = linkUrls(text)
 
-    for (const path of ['/catalog', '/delivery', '/about', '/contacts', '/brands', '/guides']) {
+    for (const path of ['/catalog', '/delivery', '/about', '/contacts', '/brands']) {
       expect(urls).toContain(`${SITE}${path}`)
     }
     expect(urls).toContain('https://www.instagram.com/sululu_kg')
     expect(urls).toContain(BOT.url)
   })
 
-  it('из брендов и статей - только индексируемые', () => {
+  it('из брендов - только индексируемые', () => {
     const urls = linkUrls(text)
 
     expect(urls).toContain(`${SITE}/brands/b-lab`)
     expect(urls).not.toContain(`${SITE}/brands/bioderma`)
     expect(urls).not.toContain(`${SITE}/brands/lumene`)
-    expect(urls).toContain(`${SITE}/guides/spf`)
-    expect(urls).not.toContain(`${SITE}/guides/draft`)
   })
 
-  it('без API: без разделов брендов и статей и без оглавления статей', () => {
-    const bare = buildLlmsTxt({ ...INPUT, brands: [], articles: [] })
+  it('без API: без раздела брендов', () => {
+    const bare = buildLlmsTxt({ ...INPUT, brands: [] })
 
     expect(bare).not.toMatch(/^## Бренды$/mu)
-    expect(bare).not.toMatch(/^## Статьи$/mu)
-    expect(linkUrls(bare)).not.toContain(`${SITE}/guides`)
     expect(linkUrls(bare)).toContain(`${SITE}/brands`)
     expect(bare).toContain('Казахстан')
   })

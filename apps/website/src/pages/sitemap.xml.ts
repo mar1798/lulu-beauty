@@ -1,10 +1,8 @@
 import type { GetServerSideProps } from 'next'
 import type { IProduct } from 'widgets/types'
 import { listBrandPages, listCategories, listProducts } from '@/services/endpoints/catalog'
-import { listArticles } from '@/services/endpoints/articles'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
 import {
-  articleSitemapEntries,
   brandSitemapEntries,
   buildSitemap,
   STATIC_SITEMAP_ENTRIES,
@@ -36,8 +34,6 @@ import { publicConfig } from '@/сonfig'
  * товары, которых нет и в самом каталоге.
  *
  * Страницы идущих акций (`/promotions/<slug>`) стоят между статикой и товарами.
- * Статьи (`/guides`, фаза 7) - только индексируемые, с `lastmod` из базы, а их
- * оглавление - только когда есть хоть одна такая (`utils/sitemap.ts`).
  *
  * `<lastmod>` берётся из `updatedAt` товара — значения из базы, а не из даты
  * сборки: выдуманному `lastmod` Google перестаёт верить сразу по всей карте.
@@ -151,18 +147,6 @@ async function collectBrandEntries(): Promise<ISitemapEntry[]> {
   }
 }
 
-/**
- * Индексируемые статьи и их оглавление. Отказ списка карту не роняет, как у
- * брендов: статьи - добавка к каталогу, и поисковик перечитает карту через час.
- */
-async function collectArticleEntries(): Promise<ISitemapEntry[]> {
-  try {
-    return articleSitemapEntries(await listArticles())
-  } catch {
-    return []
-  }
-}
-
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   let products: IProduct[]
 
@@ -187,7 +171,6 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
       ...(await collectPromotionEntries()),
       ...(await collectCategoryEntries(products)),
       ...(await collectBrandEntries()),
-      ...(await collectArticleEntries()),
       ...products.map(productEntry),
     ])
   )

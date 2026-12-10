@@ -2,7 +2,6 @@
 before Alembic autogenerate (or anything else) inspects it.
 """
 
-from app.articles.models import Article, ArticleCategory, ArticleProduct  # noqa: F401
 from app.auth.models import RefreshToken, TelegramAuthSession, User  # noqa: F401
 from app.banners.models import NewsBanner, PromotionBannerSetting  # noqa: F401
 from app.cart.models import Cart, CartItem  # noqa: F401

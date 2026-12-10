@@ -8,12 +8,11 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the articles (`/guides`, `/guides/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
-owner's text, a category page with fewer than two products, and an article (or an empty
-article hub) without the links the plan asks for, are kept out of the index by
+owner's text, and a category page with fewer than two products, are kept out of the index by
 their own `noindex, follow` meta tag, never by robots.txt: a disallowed page cannot show the crawler its `noindex`, nor its links to products.
 
 AI crawlers are named explicitly and allowed (SEO_PLAN.md, 9.1), so the decision is written
@@ -50,17 +49,16 @@ and is never reached.
 
 It lists the static pages (`STATIC_SITEMAP_ENTRIES` in `src/utils/sitemap.ts`: the home page,
 `/catalog`, `/brands`, `/delivery`, `/about`, `/contacts`, `/privacy`), one URL per **running
-promotion**, one URL per **indexable category page**, per **indexable brand page** and per
-**indexable article** (with the article hub; see "Category pages", "Brand pages" and
-"Articles"), and one URL per product, walking `GET /products` in pages
+promotion**, one URL per **indexable category page** and per **indexable brand page** (see
+"Category pages" and "Brand pages"), and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
 cannot spin forever. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
 
 Two decisions worth keeping:
 
-- **`<lastmod>` on products and articles only, from the database.** It is the product's
-  (or the article's) `updatedAt`, which the public responses carry; a build date or "today" would be a fabrication, and
+- **`<lastmod>` on products only, from the database.** It is the product's `updatedAt`, which
+  the public product response now carries; a build date or "today" would be a fabrication, and
   Google stops trusting `lastmod` across the whole file once it catches one. The home page and
   the catalogue have no honest modification date of their own — both are assembled out of the
   whole catalogue — so they carry no tag. `/privacy` and the trust pages carry none either: a static page
@@ -94,12 +92,6 @@ products — are listed; a `noindex` page in the map would contradict itself. No
 public response has no modification date. Like promotions, a failure of that list leaves them
 out rather than returning `503`.
 
-**Articles** (`collectArticleEntries`, `articleSitemapEntries`) come from `GET /articles`:
-only indexable articles (see "Articles"), each **with `<lastmod>`** — the article's
-`updatedAt`, an honest date, since an untouched save does not move it — and the hub
-`/guides` only when at least one indexable article exists (an empty hub is `noindex`). A
-failure of the list leaves them out, like brands.
-
 **Category pages** (`collectCategoryEntries`, `categorySitemapPaths` in
 `src/utils/categoryPages.ts`) are listed when indexable — at least two live products, a
 section counting its subcategories'. The counts come from the same product walk that lists the
@@ -116,17 +108,16 @@ products leave, because they have left the catalogue itself.
 `apps/website/src/pages/llms.txt.ts` (`SEO_PLAN.md`, 9.5) — a short Markdown file for AI
 systems, following the llms.txt convention (llmstxt.org): one `# Sululu` H1, a one-line `>`
 summary, then `##` sections — how to order and pay, delivery and returns, origin, contacts,
-the main pages — and, when the API answers, the **indexable** brand pages and articles, the
-same filter the sitemap uses (`isListedBrandIndexable`, `isArticleIndexable`; the `/guides`
-hub only when at least one article is indexable). Every link is absolute
+the main pages — and, when the API answers, the **indexable** brand pages, the same filter
+the sitemap uses (`isListedBrandIndexable`). Every link is absolute
 (`NEXT_PUBLIC_SITE_URL`): the file is read away from the site.
 
 It is a route like the sitemap, not a file in `public/`: the pure `buildLlmsTxt` in
 `src/utils/llmsTxt.ts` takes the short facts (where, how long, delivery cost, payment, how to
 order, confirmation, returns, the barcode line) from `src/utils/shopFacts.ts`, the page
 descriptions from `infoPages.ts`, Instagram and the bot from `contacts.ts` (no bot username in
-the environment, no bot line), and the brand and article lists from the API, so those parts
-follow the site by themselves. A few sentences are **repeated by hand**, as on `/delivery` and
+the environment, no bot line), and the brand list from the API, so that part
+follows the site by themselves. A few sentences are **repeated by hand**, as on `/delivery` and
 `/about`: delivery to the regions and Kazakhstan through intermediaries, the cost depending on
 the address, pickup by arrangement, and Korean brands coming straight from Korea. When one of
 those facts changes, edit `llmsTxt.ts` together with the pages (the list is in "Trust pages").
@@ -136,8 +127,8 @@ that: no long dash, no phone-like number, no forbidden price claim, every link a
 Kazakhstan present.
 
 Served as `text/plain; charset=utf-8` (what the convention's adopters serve; a browser shows
-it instead of downloading it), cached like the sitemap (`s-maxage=3600`). A failing brand or
-article list leaves those sections out; there is no `503`, because the rest of the file needs
+it instead of downloading it), cached like the sitemap (`s-maxage=3600`). A failing brand
+list leaves that section out; there is no `503`, because the rest of the file needs
 no API. robots.txt does not block it, and `robotsTxt.test.ts` lists it among the public paths.
 The major AI systems do not officially read llms.txt; it is cheap, and that is the whole case
 for it.
@@ -150,8 +141,7 @@ constant part, `PageMeta` overrides per page by `key`. The `og:image` rule is in
 
 The **copy** lives apart from both, in `apps/website/src/utils/seo.ts`, because every page
 type shares the same formulas and the same length budget. Brand pages keep their copy in
-`src/utils/brandPages.ts`, category pages in `src/utils/categoryPages.ts` and articles in
-`src/utils/articlePages.ts` (pure, like
+`src/utils/brandPages.ts` and category pages in `src/utils/categoryPages.ts` (pure, like
 `promotionSeo.ts` and `infoPages.ts`) under the same budget.
 
 `<link rel="canonical">` comes free with `PageMeta`: it is built from the same `path` prop as
@@ -353,7 +343,6 @@ What each page carries:
 | `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                         |
 | `/catalog/category/[slug]`         | `BreadcrumbList` + `ItemList` of the category's products                                        |
 | `/brands`, `/brands/[slug]`        | `BreadcrumbList` (+ `ItemList` of the brand's products on a brand page)                         |
-| `/guides`, `/guides/[slug]`        | `BreadcrumbList` (+ `Article` on an article page)                                               |
 | `/promotions/[slug]`               | `BreadcrumbList`                                                                                |
 | `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                                           |
 
@@ -543,47 +532,6 @@ so its old page redirects to the target's.
 «Другие товары {Бренд}» shelf under the product (see "Product page: breadcrumbs and shelves");
 the footer's «Магазин» column links `/brands` — the least intrusive place, since the header
 keeps its three main sections and the catalogue's brand filter stays a filter.
-
-## Articles
-
-`SEO_PLAN.md`, phase 7 — the skeleton. `/guides` lists published articles newest first
-(`ArticleIndex`: title, date, lead); `/guides/<slug>` (ISR, `fallback: 'blocking'`,
-`revalidate: 60`) shows the H1 title, the published date (and the updated one when it is
-another day) as `<time>`, the lead, the body, «Товары из статьи» (`ProductShelf`, the linked
-live products in the owner's order) and «Категории каталога» (`CategoryTiles` to the category
-pages). **Code writes no article text** (plan rule 2): the owner writes all of it on
-`/admin/articles`. The hub's own copy is its name and, while empty, one neutral sentence
-(«Здесь будут появляться статьи о косметике и уходе.»).
-
-**Indexing rule.** An article is indexable when it is published **and** links at least 2 live
-products and 1 category (`isArticleIndexable`, `MIN_INDEXABLE_ARTICLE_PRODUCTS`,
-`MIN_INDEXABLE_ARTICLE_CATEGORIES`) — the plan's «каждая статья ссылается минимум на 2 товара
-и 1 категорию». Otherwise the page renders `noindex, follow` and stays out of the sitemap; a
-draft has no page at all (404). The hub is `noindex, follow` until at least one article is
-indexable, and enters the sitemap at the same moment — one rule for both, so the page and the
-map never disagree. A failed API call during ISR does not empty the hub: the error is rethrown
-and the last good version stays (only `next build` without the API falls back to the empty
-list). The footer links `/guides` always (see
-[frontend.md](frontend.md#pages)), which is why the empty hub must not be indexed.
-
-**Meta.** Title `{title} | Sululu` while it fits 60 characters, otherwise the title alone, cut
-at a word boundary with «…» past 60 (the admin warns that about 60 characters show in results).
-Description: the lead, cut at a word boundary to 160 (`truncateAtWord`); publishing requires a
-lead, the title is only a fallback.
-
-**Markup.** `BreadcrumbList` «Главная / Статьи / {Заголовок}» from the same array as the visible
-`Breadcrumbs`, and `Article` (`articleLd`): `headline`, `description` (the lead, visible under
-the H1), `datePublished` (first publish), `dateModified` (last real change), `author` and
-`publisher` both the site-wide `OnlineStore` node by its `@id` — no invented person —
-`mainEntityOfPage`, `url`, `inLanguage`. `image` only when a linked product has a photo: the
-first such product's primary photo, the one its card under the text shows; otherwise none (the
-logo would say something false about the article).
-
-**Addresses.** No slug history: a renamed article's old URL is a 404 (the admin revalidates
-both). Change the slug of a published article only if necessary.
-
-**Topic list.** The plan's topic 9 originally said «почему так дешевле», which breaks the
-pricing rule («выгодные цены», no comparisons); the plan now words it «почему цены выгодные».
 
 ## Category pages
 
@@ -848,7 +796,7 @@ test run and recorded at least twice.
 
 ## Not done yet
 
-Tracked in `SEO_PLAN.md`: category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), the articles' texts (phase 7 — the owner writes them on `/admin/articles`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
+Tracked in `SEO_PLAN.md`: phase 7 (articles) is cancelled by the owner — there is no `/guides`; category texts (3.3 — the owner's, none exist), the brands' texts themselves (the owner writes them on `/admin/brands`), per-product content, shipping terms in the markup (8.6 shipped the return policy;
 shipping waits for a delivery price, see "Structured data"),
 and the two items above that need data the shop does not keep. Google Search Console is
 connected (domain property `sululu.store`); what its data says, and the work it led to
