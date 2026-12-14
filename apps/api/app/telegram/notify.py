@@ -24,11 +24,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.models import User
+from app.certificates.models import GiftCertificate, GiftCertificateStatus
+from app.certificates.pdf_service import build_pdf_for
+from app.certificates.redemption import CertificateRedemptionService
 from app.cycles.models import CycleStatus, OrderCycle
 from app.cycles.scheduler_service import CartRescue, CycleReminder
 from app.db import async_session
 from app.orders.models import Order, OrderStatus
 from app.orders.service import (
+    CertificateDiscountLoss,
     DiscountChange,
     DiscountLoss,
     LostDiscount,
@@ -198,11 +202,46 @@ async def notify_discount_lost(order_id: uuid.UUID, loss: DiscountLoss) -> None:
         logger.exception("Failed to announce the discount lost on order %s", order_id)
 
 
-async def notify_order_status(order_id: uuid.UUID) -> None:
+async def notify_certificate_discount_lost(
+    order_id: uuid.UUID, loss: CertificateDiscountLoss
+) -> None:
+    """Tells the owner a gift certificate put on an order took the discounts off it.
+
+    Same rule as `notify_discount_lost`: the discounts were the owner's decision.
+    """
+    try:
+        async with async_session() as session:
+            order = await _load_order(session, order_id)
+            if order is None:
+                return
+
+            owners = await recipients.get_owners(session)
+            if not owners:
+                logger.warning("No ADMIN user to notify about order %s", order_id)
+                return
+
+            customer = await _load_customer(session, order.user_id)
+            for owner in owners:
+                await notifications_service.send_certificate_discount_loss(
+                    owner, order, customer, loss
+                )
+    except Exception:  # noqa: BLE001 - the edit is already committed; see module docstring
+        logger.exception(
+            "Failed to announce the discounts a certificate took off order %s", order_id
+        )
+
+
+async def notify_order_status(
+    order_id: uuid.UUID, *, paid: bool = False, by_certificate: bool = False
+) -> None:
     """Tells the customer their order moved.
 
     Re-reads the status rather than taking it from the caller: by the time this runs the
     response is already out, and the row is the only thing that's still true.
+
+    `paid` marks the payment transition itself: the status the row ends on may be
+    COMPLETED (an order of certificates only), so the row alone cannot tell it apart.
+    `by_certificate` is the payment a gift certificate made alone (PENDING → CONFIRMED).
     """
     try:
         async with async_session() as session:
@@ -216,7 +255,17 @@ async def notify_order_status(order_id: uuid.UUID) -> None:
             first_cycle = order.status is OrderStatus.AWAITING_PAYMENT and await _is_first_cycle(
                 session, order.cycle_id
             )
-            await notifications_service.send_order_status(customer, order, first_cycle=first_cycle)
+            certificate = (await CertificateRedemptionService(session).for_orders([order])).get(
+                order.id
+            )
+            await notifications_service.send_order_status(
+                customer,
+                order,
+                first_cycle=first_cycle,
+                paid=paid,
+                by_certificate=by_certificate,
+                certificate=certificate,
+            )
     except Exception:  # noqa: BLE001 - the status is already committed; see module docstring
         logger.exception("Failed to announce status of order %s", order_id)
 
@@ -250,8 +299,13 @@ async def notify_receipt_received(receipt_id: uuid.UUID) -> None:
                 return
 
             customer = await _load_customer(session, order.user_id)
+            certificate = (await CertificateRedemptionService(session).for_orders([order])).get(
+                order.id
+            )
             for owner in owners:
-                await notifications_service.send_receipt(owner, receipt, order, customer)
+                await notifications_service.send_receipt(
+                    owner, receipt, order, customer, certificate
+                )
     except Exception:  # noqa: BLE001 - the receipt is already committed; see module docstring
         logger.exception("Failed to hand receipt %s to the owners", receipt_id)
 
@@ -266,7 +320,12 @@ async def notify_payment_reviewed(order_id: uuid.UUID, *, accepted: bool) -> Non
             customer = await _load_customer(session, order.user_id)
             if customer is None:
                 return
-            await notifications_service.send_payment_reviewed(customer, order, accepted=accepted)
+            certificate = (await CertificateRedemptionService(session).for_orders([order])).get(
+                order.id
+            )
+            await notifications_service.send_payment_reviewed(
+                customer, order, accepted=accepted, certificate=certificate
+            )
     except Exception:  # noqa: BLE001 - the verdict is already committed; see module docstring
         logger.exception("Failed to announce the payment verdict on order %s", order_id)
 
@@ -712,12 +771,24 @@ async def notify_cycle_reminders(
 
 
 async def notify_cycle_closed(
-    session: AsyncSession, cycle: OrderCycle, orders_count: int, total_cents: int
+    session: AsyncSession,
+    cycle: OrderCycle,
+    orders_count: int,
+    total_cents: int,
+    certificates_cents: int,
+    paid_by_certificate_cents: int = 0,
 ) -> None:
     """Hands the owner the closing tally — the moment the shopping list is final."""
     try:
         for owner in await recipients.get_owners(session):
-            await notifications_service.send_cycle_closed(owner, cycle, orders_count, total_cents)
+            await notifications_service.send_cycle_closed(
+                owner,
+                cycle,
+                orders_count,
+                total_cents,
+                certificates_cents,
+                paid_by_certificate_cents,
+            )
     except Exception:  # noqa: BLE001 - the cycle is already closed; see module docstring
         logger.exception("Failed to send the closing summary for cycle %s", cycle.id)
 
@@ -736,7 +807,12 @@ async def notify_carts_rescued(
     try:
         users = await recipients.get_users(session, [rescue.user_id for rescue in rescues])
         notices = [
-            CartRescueNotice(user=users[rescue.user_id], saved=rescue.saved, dropped=rescue.dropped)
+            CartRescueNotice(
+                user=users[rescue.user_id],
+                saved=rescue.saved,
+                dropped=rescue.dropped,
+                certificates=rescue.certificates,
+            )
             for rescue in rescues
             if rescue.user_id in users  # deleted between the sweep and this call
         ]
@@ -862,6 +938,116 @@ async def notify_promo_code_issued(session: AsyncSession, code: PromoCode) -> No
     outcome = await notifications_service.send_promo_code_issued(customer, code, title, names)
     if outcome is Delivery.BLOCKED and customer.telegram_chat_id is not None:
         await recipients.clear_stale_bindings(session, [customer.telegram_chat_id])
+
+
+async def notify_certificates_issued(certificate_ids: Sequence[uuid.UUID]) -> None:
+    """Tells each buyer the gift certificate codes their paid order earned, after the commit
+    that issued them: one message per order, listing every code of it.
+
+    Takes ids and re-reads, as the issuing request or sweep is gone. Nothing is stamped -
+    the register holds the codes whether or not this arrived. A code revoked or already
+    expired by now is left out: telling the buyer about a dead code only confuses.
+    """
+    if not certificate_ids:
+        return
+    try:
+        async with async_session() as session:
+            rows = (
+                await session.execute(
+                    select(
+                        GiftCertificate.id,
+                        GiftCertificate.buyer_id,
+                        GiftCertificate.source_order_id,
+                    )
+                    .where(
+                        GiftCertificate.id.in_(certificate_ids),
+                        GiftCertificate.status == GiftCertificateStatus.ACTIVE,
+                        GiftCertificate.valid_until > datetime.now(UTC),
+                        GiftCertificate.buyer_id.is_not(None),
+                    )
+                    .order_by(GiftCertificate.created_at, GiftCertificate.unit_index)
+                )
+            ).all()
+        groups: dict[tuple[uuid.UUID, uuid.UUID | None], list[uuid.UUID]] = {}
+        for certificate_id, buyer_id, order_id in rows:
+            assert buyer_id is not None
+            groups.setdefault((buyer_id, order_id), []).append(certificate_id)
+    except Exception:  # noqa: BLE001 - the certificates are already committed; see module docstring
+        logger.exception("Failed to announce %d issued certificate(s)", len(certificate_ids))
+        return
+    for (buyer_id, order_id), ids in groups.items():
+        # A session of its own per order: a database error inside one leaves the session
+        # unusable, and the buyers after it would otherwise lose their codes too.
+        try:
+            async with async_session() as session:
+                certificates = (
+                    await session.scalars(
+                        select(GiftCertificate)
+                        .where(GiftCertificate.id.in_(ids))
+                        .order_by(GiftCertificate.created_at, GiftCertificate.unit_index)
+                    )
+                ).all()
+                customer = await _load_customer(session, buyer_id)
+                if customer is None:
+                    continue
+                outcome = await notifications_service.send_certificates_issued(
+                    customer, order_id, certificates
+                )
+                if outcome is Delivery.BLOCKED and customer.telegram_chat_id is not None:
+                    await recipients.clear_stale_bindings(session, [customer.telegram_chat_id])
+                    await session.commit()
+                if outcome is Delivery.SENT:
+                    await _send_certificate_pdfs(session, customer, certificates)
+        except Exception:  # noqa: BLE001 - one order's failure must not cost the others
+            logger.exception("Failed to tell buyer %s about certificates", buyer_id)
+
+
+async def _send_certificate_pdfs(
+    session: AsyncSession, customer: User, certificates: Sequence[GiftCertificate]
+) -> None:
+    """Each certificate's PDF as a document, after the message with the codes.
+
+    A design without a template has no PDF and is skipped. A failure to build or send one
+    never reaches the caller: the codes are already delivered and the site offers the PDF
+    again, so one broken template must not cost the rest.
+    """
+    for certificate in certificates:
+        try:
+            content = await build_pdf_for(session, certificate)
+            if content is None:
+                continue
+            outcome = await notifications_service.send_certificate_pdf(
+                customer, certificate, content
+            )
+            if outcome is Delivery.BLOCKED:
+                if customer.telegram_chat_id is not None:
+                    await recipients.clear_stale_bindings(session, [customer.telegram_chat_id])
+                    await session.commit()
+                break
+        except Exception:  # noqa: BLE001 - see the docstring
+            logger.exception("Failed to send the PDF of certificate %s", certificate.id)
+
+
+async def notify_certificates_expiring(
+    session: AsyncSession, buyer_id: uuid.UUID, certificates: Sequence[tuple[GiftCertificate, int]]
+) -> bool:
+    """Warns a buyer that these certificate codes run out soon. Returns whether the reminder
+    is settled, i.e. whether the caller may stamp `reminded_at` - the contract of
+    `notify_promo_code_expiring`: a transient failure answers False and the next tick tries
+    again; an erased account, an unbound chat or a blocked bot (the binding is cleared)
+    answer True, since they can never succeed.
+    """
+    try:
+        customer = await _load_customer(session, buyer_id)
+        if customer is None or customer.telegram_chat_id is None:
+            return True
+        outcome = await notifications_service.send_certificates_expiring(customer, certificates)
+        if outcome is Delivery.BLOCKED:
+            await recipients.clear_stale_bindings(session, [customer.telegram_chat_id])
+        return outcome in (Delivery.SENT, Delivery.BLOCKED)
+    except Exception:  # noqa: BLE001 - the sweep must survive one buyer's failure
+        logger.exception("Failed to remind buyer %s about expiring certificates", buyer_id)
+        return False
 
 
 async def notify_personal_promo_code(promotion_id: uuid.UUID, user_id: uuid.UUID) -> None:

@@ -407,7 +407,9 @@ async def test_notify_carts_rescued_resolves_chats_and_drops_the_dead_ones(
     send = AsyncMock(return_value=BroadcastResult(sent=0, blocked_chat_ids=[555]))
     monkeypatch.setattr("app.telegram.notify.notifications_service.send_cart_rescued", send)
 
-    await notify_carts_rescued(db_session, cycle, [CartRescue(user_id=user.id, saved=2, dropped=1)])
+    await notify_carts_rescued(
+        db_session, cycle, [CartRescue(user_id=user.id, saved=2, dropped=1, certificates=0)]
+    )
 
     notices, title = send.await_args.args
     assert [(notice.user.id, notice.saved, notice.dropped) for notice in notices] == [

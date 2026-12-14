@@ -19,7 +19,9 @@ Against the anchor, a discount can shrink but never grow:
 An amount that has shrunk is written back as the money it now comes to (`settle_amounts`,
 on every recount), so the stored value is always what the customer gets. Without that, the
 next admin action would re-anchor the old, larger number against the smaller sum and hand
-the shrunk part back — up to making the line or the order free.
+the shrunk part back — up to making the line or the order free. An order whose goods are all
+gone and only gift certificates remain loses its own discount the same way: it has nothing
+left to come off.
 
 An edit of the composition — the customer's or an admin's — does not shrink anything: it
 takes the discounts it touches off altogether (`clear_discount` in the service) — the
@@ -35,8 +37,15 @@ The order of operations is fixed, and every step takes from what the one before 
 1. the owner's discounts on lines, each off its own price × quantity;
 2. the promotions' discounts on particular lines (`PromoDiscount.line_keys`), in the
    promotions' `sort_order`;
-3. the owner's discount on the order, off the sum of the lines as they now stand;
+3. the owner's discount on the order, off the goods lines as they now stand;
 4. the promotions' cart-wide discounts, one after another in `sort_order`.
+
+A gift certificate line is goods for neither step 3 nor step 4: the order's own discount and
+the promotions' cart-wide ones are taken from the goods only (the certificate lines'
+remainder, `exempt_cents`, is never touched), so a certificate is paid at its face value.
+Step 2 never reaches it: no promotion target matches it. Step 1, the owner's discount on a
+line, is refused on a certificate line by `set_discount` (`409 line_not_discountable`); this
+arithmetic does not tell the line apart.
 
 No step ever takes more than what it is taken from, so the total is never below zero. The
 promotions' discounts carry no anchor: they are recounted from the order as it is, for as
@@ -165,13 +174,16 @@ def promo_item_discounts(
 
 
 def promo_order_discounts(
-    base_cents: int, layers: Sequence[PromoLayer]
+    base_cents: int, layers: Sequence[PromoLayer], *, exempt_cents: int = 0
 ) -> tuple[dict[uuid.UUID, int], int]:
     """Step 4: the promotions' cart-wide discounts, one after another in `sort_order`.
 
-    Returns what each layer took, and what is left to pay.
+    `exempt_cents` is the part of the base no promotion may touch — the gift certificates'
+    lines: a percentage is taken of the rest, and no discount takes more than the rest.
+    Returns what each layer took, and what is left to pay (the exempt part included).
     """
-    left = max(0, base_cents)
+    total = max(0, base_cents)
+    left = max(0, total - exempt_cents)
     taken: dict[uuid.UUID, int] = {}
     for layer in sorted(layers, key=lambda layer: layer.sort_order):
         for discount in layer.discounts:
@@ -180,7 +192,7 @@ def promo_order_discounts(
             amount = discount_cents(discount.kind, discount.value, left)
             left -= amount
             taken[layer.key] = taken.get(layer.key, 0) + amount
-    return taken, left
+    return taken, total - sum(taken.values())
 
 
 def order_layers(order: Order) -> list[PromoLayer]:
@@ -236,12 +248,21 @@ class OrderTotals:
     promo_order_discount_cents: int = 0
     # What each promotion (`OrderPromotion.id`) took off in all, for showing next to it.
     promo_by_layer: Mapping[uuid.UUID, int] = field(default_factory=dict)
+    # What the gift certificate lines have left after steps 1 and 2 — out of reach of steps 3
+    # and 4, so paid in full.
+    exempt_cents: int = 0
 
     @property
     def after_items_cents(self) -> int:
         """What the order's own discount is taken from: after the lines' discounts, the
-        owner's and the promotions'."""
+        owner's and the promotions', certificate lines included (see `goods_cents`)."""
         return self.subtotal_cents - self.items_discount_cents - self.promo_items_discount_cents
+
+    @property
+    def goods_cents(self) -> int:
+        """The part of `after_items_cents` steps 3 and 4 work on: without the certificate
+        lines. It is the order's discount's anchor."""
+        return self.after_items_cents - self.exempt_cents
 
     @property
     def discount_cents(self) -> int:
@@ -267,10 +288,19 @@ def order_totals(order: Order, layers: Sequence[PromoLayer] | None = None) -> Or
     )
     promo_items = sum(by_layer.values())
     after_items = sum(after_promo)
-    order_discount = anchored_discount_cents(
-        order.discount_kind, order.discount_value, order.discount_base_cents, after_items
+    # What the gift certificate lines have left: neither the order's own discount nor the
+    # promotions' cart-wide ones touch it, so both are taken from the goods alone.
+    exempt = sum(
+        left
+        for item, left in zip(order.items, after_promo, strict=True)
+        if item.product_face_value_cents is not None
     )
-    order_by_layer, total = promo_order_discounts(after_items - order_discount, layers)
+    order_discount = anchored_discount_cents(
+        order.discount_kind, order.discount_value, order.discount_base_cents, after_items - exempt
+    )
+    order_by_layer, total = promo_order_discounts(
+        after_items - order_discount, layers, exempt_cents=exempt
+    )
     for key, cents in order_by_layer.items():
         by_layer[key] = by_layer.get(key, 0) + cents
     return OrderTotals(
@@ -281,6 +311,7 @@ def order_totals(order: Order, layers: Sequence[PromoLayer] | None = None) -> Or
         promo_items_discount_cents=promo_items,
         promo_order_discount_cents=sum(order_by_layer.values()),
         promo_by_layer=by_layer,
+        exempt_cents=exempt,
     )
 
 
@@ -298,7 +329,7 @@ def anchor_discounts(order: Order) -> None:
     if order.discount_kind is None:
         order.discount_base_cents = None
         return
-    order.discount_base_cents = order_totals(order).after_items_cents
+    order.discount_base_cents = order_totals(order).goods_cents
 
 
 def clear_discount(holder: Order | OrderItem) -> None:
@@ -309,6 +340,14 @@ def clear_discount(holder: Order | OrderItem) -> None:
     holder.discount_base_cents = None
 
 
+def is_certificates_only(order: Order) -> bool:
+    """Whether every line is a gift certificate: the order's discount has no goods to take from.
+
+    An order with no lines at all is not that, so an emptied goods order keeps its record.
+    """
+    return bool(order.items) and all(i.product_face_value_cents is not None for i in order.items)
+
+
 def settle_amounts(order: Order) -> None:
     """Write every amount the sums have shrunk back as the money it now comes to.
 
@@ -316,6 +355,8 @@ def settle_amounts(order: Order) -> None:
     off: an admin action that re-anchors it then keeps it at that, instead of growing it back
     to the number first typed. One that has shrunk to nothing is taken off. Percents are left
     alone — a percent re-taken against the current sum is still the same share of it.
+    An order left with gift certificates only loses its own discount, of either kind: the
+    certificates are exempt, so nothing is left for it to come off.
     Lines first, then the order's discount against what they leave.
     """
     for item in order.items:
@@ -327,6 +368,9 @@ def settle_amounts(order: Order) -> None:
         elif taken < item.discount_value:
             item.discount_value = taken
             item.discount_base_cents = line_subtotal_cents(item)
+    if is_certificates_only(order):
+        clear_discount(order)  # certificates only: nothing for the order's discount to come off
+        return
     if order.discount_kind is not DiscountKind.AMOUNT or order.discount_value is None:
         return
     totals = order_totals(order)
@@ -334,4 +378,4 @@ def settle_amounts(order: Order) -> None:
         clear_discount(order)
     elif totals.order_discount_cents < order.discount_value:
         order.discount_value = totals.order_discount_cents
-        order.discount_base_cents = totals.after_items_cents
+        order.discount_base_cents = totals.goods_cents

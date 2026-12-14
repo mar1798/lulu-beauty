@@ -26,6 +26,12 @@ export interface IGuestCartLine {
    */
   productId: string
   quantity: number
+  /**
+   * Строка - дизайн подарочного сертификата. Дизайн в избранное не попадает, поэтому
+   * `rescueGuestCart` такие строки пропускает. Необязательное: сохранённые раньше
+   * строки флага не имеют и читаются как обычные товары.
+   */
+  isCertificate?: boolean
 }
 
 export interface IGuestCart {
@@ -126,6 +132,7 @@ const parseCart = (raw: string | null): IGuestCart => {
       variantId: line.variantId,
       productId: line.productId,
       quantity: Math.min(line.quantity, MAX_ITEM_QUANTITY),
+      ...(line.isCertificate === true ? { isCertificate: true } : {}),
     }))
     .slice(0, MAX_GUEST_CART_LINES)
 
@@ -184,7 +191,8 @@ export const writeGuestWishlist = (items: IGuestWishlistItem[]): void => {
  *
  * То же, что планировщик делает с корзинами вошедших (`cycles/scheduler_service.py`):
  * строки прошлого сбора в новый не переезжают, но и не пропадают молча — человек
- * найдёт их в избранном. Объёмы одного товара схлопываются в один товар.
+ * найдёт их в избранном. Объёмы одного товара схлопываются в один товар. Дизайны
+ * подарочных сертификатов не переносятся.
  */
 export const rescueGuestCart = (): void => {
   const { cart, wishlist } = readGuestState()
@@ -198,7 +206,8 @@ export const rescueGuestCart = (): void => {
   const rescued: IGuestWishlistItem[] = []
 
   for (const line of cart.lines) {
-    if (!saved.has(line.productId)) {
+    // Дизайн сертификата в избранное не переносится - как и у вошедшего в планировщике.
+    if (line.isCertificate !== true && !saved.has(line.productId)) {
       saved.add(line.productId)
       rescued.push({ productId: line.productId, addedAt: now })
     }

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import Category, Product
+from app.catalog.models import GOODS_ONLY, Category, Product
 from app.promotions.rules import (
     AnyCodeReward,
     AnyCondition,
@@ -68,7 +68,7 @@ async def load_rule_names(
     if product_ids:
         rows = await session.execute(
             select(Product.id, Product.name, Product.slug).where(
-                Product.id.in_(product_ids), Product.deleted_at.is_(None)
+                Product.id.in_(product_ids), Product.deleted_at.is_(None), GOODS_ONLY
             )
         )
         products = {row.id: NamedRef(row.id, row.name, row.slug) for row in rows}

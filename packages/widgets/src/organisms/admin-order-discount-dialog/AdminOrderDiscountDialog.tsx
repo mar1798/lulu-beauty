@@ -20,6 +20,8 @@ import {
   DISCOUNT_NOTE_MAX_LENGTH,
   MAX_DISCOUNT_PERCENT,
   formatDiscount,
+  hasDiscountableItems,
+  isCertificateItem,
 } from '../../utils/discount'
 import { parsePrice, priceOnly, priceToInput } from '../../utils/priceInput'
 import { formatVariant } from '../../utils/variants'
@@ -101,6 +103,21 @@ const fieldsOf = (current: IDiscountFields | null): IFields => {
   }
 }
 
+/**
+ * Цели, которые окно предлагает. Сертификат скидок не получает, и у заявки из
+ * одних сертификатов нет «всей заявки»; но скидка, уже стоящая на такой цели
+ * (старые данные), остаётся в списке - иначе её нельзя снять.
+ */
+const offeredItems = (order: IAdminOrder): IAdminOrder['items'] =>
+  order.items.filter(item => !isCertificateItem(item) || item.discountKind !== null)
+
+const offersWholeOrder = (order: IAdminOrder): boolean =>
+  hasDiscountableItems(order) || order.discountKind !== null
+
+/** С чего начинается окно: вся заявка, а если её нет - первая строка. */
+const initialTarget = (order: IAdminOrder): string =>
+  offersWholeOrder(order) ? WHOLE_ORDER : (offeredItems(order)[0]?.id ?? WHOLE_ORDER)
+
 export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasicStyling> = ({
   isOpen,
   onClose,
@@ -117,11 +134,48 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
   const [fields, setFields] = useState<IFields>(EMPTY)
   const [isSubmitted, setIsSubmitted] = useState(false)
 
+  const targetOptions: ISelectOption[] =
+    order === null
+      ? []
+      : [
+          ...(offersWholeOrder(order) ? [{ value: WHOLE_ORDER, label: 'Всю заявку' }] : []),
+          ...offeredItems(order).map(item => {
+            const variant = formatVariant(
+              item.productVolumeMl,
+              item.productShade,
+              item.productFaceValueCents
+            )
+
+            return {
+              value: item.id,
+              label: `${item.productName}${variant === null ? '' : `, ${variant}`} × ${item.quantity}`,
+              imageUrl: item.productImageUrl,
+            }
+          }),
+        ]
+
+  const offered = targetOptions.map(option => option.value)
+  const hasTargets = offered.length > 0
+  // Цель пропала из списка (заявку перечитали) - берём первую предложенную.
+  const effectiveTarget = offered.includes(target) ? target : (offered[0] ?? WHOLE_ORDER)
+
+  useEffect(() => {
+    if (isOpen && order !== null && effectiveTarget !== target) {
+      setTarget(effectiveTarget)
+      setFields(
+        fieldsOf(currentOf(order, effectiveTarget === WHOLE_ORDER ? null : effectiveTarget))
+      )
+      setIsSubmitted(false)
+    }
+  }, [isOpen, order, effectiveTarget, target])
+
   // Каждое открытие начинается со всей заявки и её текущей скидки.
   useEffect(() => {
     if (isOpen && order !== null) {
-      setTarget(WHOLE_ORDER)
-      setFields(fieldsOf(currentOf(order, null)))
+      const first = initialTarget(order)
+
+      setTarget(first)
+      setFields(fieldsOf(currentOf(order, first === WHOLE_ORDER ? null : first)))
       setIsSubmitted(false)
     }
     // Заявку не слушаем: таблица перечитывается, пока окно открыто, и набранное
@@ -129,10 +183,17 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen])
 
-  const itemId = target === WHOLE_ORDER ? null : target
+  const itemId = effectiveTarget === WHOLE_ORDER ? null : effectiveTarget
   const current = order === null ? null : currentOf(order, itemId)
   const targetItem = order?.items.find(item => item.id === itemId)
   const hasReceipt = order?.hasReceipt === true
+  // Цель, на которую скидку уже не дают (старые данные): её можно только снять.
+  const isRemoveOnly =
+    hasTargets &&
+    order !== null &&
+    (targetItem === undefined ? !hasDiscountableItems(order) : isCertificateItem(targetItem))
+  // Пока цель пропала и ещё не сброшена, поля относятся к старой - черновик не шлём.
+  const canGive = hasTargets && !isRemoveOnly && effectiveTarget === target
 
   const value =
     fields.kind === 'PERCENT'
@@ -158,10 +219,12 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
       return
     }
 
-    onDraftChange(draftValue === null ? null : { itemId, kind: fields.kind, value: draftValue })
+    onDraftChange(
+      draftValue === null || !canGive ? null : { itemId, kind: fields.kind, value: draftValue }
+    )
     // `onDraftChange` страница пересоздаёт на каждый рендер — слушаем только набранное.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, itemId, fields.kind, draftValue])
+  }, [isOpen, itemId, fields.kind, draftValue, canGive])
 
   // Ответ на прежнее набранное — уже не про это: пока считается, ни суммы, ни отказа.
   const valueError = inputError ?? (preview.isPending ? null : preview.error)
@@ -176,22 +239,6 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
   const totalAfter =
     order === null || valueError !== null || preview.isPending ? null : preview.totalCents
 
-  const targetOptions: ISelectOption[] =
-    order === null
-      ? []
-      : [
-          { value: WHOLE_ORDER, label: 'Всю заявку' },
-          ...order.items.map(item => {
-            const variant = formatVariant(item.productVolumeMl, item.productShade)
-
-            return {
-              value: item.id,
-              label: `${item.productName}${variant === null ? '' : `, ${variant}`} × ${item.quantity}`,
-              imageUrl: item.productImageUrl,
-            }
-          }),
-        ]
-
   const chooseTarget = (next: string): void => {
     setTarget(next)
     setIsSubmitted(false)
@@ -204,7 +251,7 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
   const handleSubmit = (): void => {
     setIsSubmitted(true)
 
-    if (valueError !== null || draftValue === null || isUnchanged || hasReceipt) {
+    if (valueError !== null || draftValue === null || isUnchanged || hasReceipt || !canGive) {
       return
     }
 
@@ -224,7 +271,11 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
           <Button variant="secondary" disabled={isBusy} onClick={onClose}>
             Отмена
           </Button>
-          <Button isLoading={isBusy} disabled={isUnchanged || hasReceipt} onClick={handleSubmit}>
+          <Button
+            isLoading={isBusy}
+            disabled={isUnchanged || hasReceipt || !canGive}
+            onClick={handleSubmit}
+          >
             {current === null ? 'Дать скидку' : 'Изменить скидку'}
           </Button>
         </>
@@ -246,7 +297,13 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
               </Text>
             )}
 
-            {isUnchanged && (
+            {isRemoveOnly && (
+              <Text size="sm" tone="muted">
+                Скидку на подарочный сертификат не дают - её можно только снять
+              </Text>
+            )}
+
+            {isUnchanged && !isRemoveOnly && (
               <Text size="sm" tone="muted">
                 Скидка уже такая - измените размер или причину
               </Text>
@@ -266,91 +323,103 @@ export const AdminOrderDiscountDialog: FC<IAdminOrderDiscountDialogProps & IBasi
             </Alert>
           )}
 
-          <Select
-            label="Скидка на"
-            value={target}
-            options={targetOptions}
-            disabled={isBusy}
-            onChange={chooseTarget}
-          />
+          {!hasTargets ? (
+            <Text size="sm" tone="muted">
+              Скидку здесь дать не на что
+            </Text>
+          ) : (
+            <>
+              <Select
+                label="Скидка на"
+                value={effectiveTarget}
+                options={targetOptions}
+                disabled={isBusy}
+                onChange={chooseTarget}
+              />
 
-          {/*
-            Цена выбранной строки — от неё и считают, какую скидку можно дать:
-            в списке она не помещается рядом с длинным названием.
-          */}
-          {targetItem !== undefined && (
-            <div className={styles.linePrice}>
-              <div className={styles.lineMeta}>
-                <Price priceCents={targetItem.productPriceCents} size="sm" />
-                <Text size="sm" tone="muted">{`× ${targetItem.quantity} шт`}</Text>
+              {/*
+              Цена выбранной строки — от неё и считают, какую скидку можно дать:
+              в списке она не помещается рядом с длинным названием.
+            */}
+              {targetItem !== undefined && (
+                <div className={styles.linePrice}>
+                  <div className={styles.lineMeta}>
+                    <Price priceCents={targetItem.productPriceCents} size="sm" />
+                    <Text size="sm" tone="muted">{`× ${targetItem.quantity} шт`}</Text>
+                  </div>
+                  <Price priceCents={targetItem.lineTotalCents} />
+                </div>
+              )}
+
+              {current?.discountKind != null && current.discountValue !== null && (
+                <div className={styles.current}>
+                  <Text size="sm">
+                    {`Сейчас: скидка ${formatDiscount(current.discountKind, current.discountValue)}`}
+                    {current.discountNote === null ? '' : ` - ${current.discountNote}`}
+                  </Text>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isBusy || hasReceipt}
+                    onClick={() => {
+                      onRemove(itemId)
+                    }}
+                  >
+                    Снять скидку
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+
+          {!isRemoveOnly && hasTargets && (
+            <>
+              <div className={styles.numbers}>
+                <Select
+                  label="Вид скидки"
+                  value={fields.kind}
+                  options={KIND_OPTIONS}
+                  disabled={isBusy}
+                  onChange={next => {
+                    setFields(currentFields => ({
+                      ...currentFields,
+                      kind: next as DiscountKind,
+                      value: '',
+                    }))
+                    setIsSubmitted(false)
+                  }}
+                />
+
+                <Input
+                  label={fields.kind === 'PERCENT' ? 'Размер, %' : 'Размер, сом'}
+                  value={fields.value}
+                  inputMode={fields.kind === 'PERCENT' ? 'numeric' : 'decimal'}
+                  maxLength={fields.kind === 'PERCENT' ? PERCENT_MAX_LENGTH : undefined}
+                  required={true}
+                  disabled={isBusy}
+                  error={isSubmitted ? valueError : null}
+                  onChange={next => {
+                    setFields(currentFields => ({
+                      ...currentFields,
+                      value: currentFields.kind === 'PERCENT' ? digitsOnly(next) : priceOnly(next),
+                    }))
+                  }}
+                />
               </div>
-              <Price priceCents={targetItem.lineTotalCents} />
-            </div>
-          )}
 
-          {current?.discountKind != null && current.discountValue !== null && (
-            <div className={styles.current}>
-              <Text size="sm">
-                {`Сейчас: скидка ${formatDiscount(current.discountKind, current.discountValue)}`}
-                {current.discountNote === null ? '' : ` - ${current.discountNote}`}
-              </Text>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={isBusy || hasReceipt}
-                onClick={() => {
-                  onRemove(itemId)
+              <Textarea
+                label="Причина"
+                hint="Покупатель увидит её в сообщении бота и в заявке на сайте"
+                value={fields.note}
+                rows={3}
+                maxLength={DISCOUNT_NOTE_MAX_LENGTH}
+                disabled={isBusy}
+                onChange={next => {
+                  setFields(currentFields => ({ ...currentFields, note: next }))
                 }}
-              >
-                Снять скидку
-              </Button>
-            </div>
+              />
+            </>
           )}
-
-          <div className={styles.numbers}>
-            <Select
-              label="Вид скидки"
-              value={fields.kind}
-              options={KIND_OPTIONS}
-              disabled={isBusy}
-              onChange={next => {
-                setFields(currentFields => ({
-                  ...currentFields,
-                  kind: next as DiscountKind,
-                  value: '',
-                }))
-                setIsSubmitted(false)
-              }}
-            />
-
-            <Input
-              label={fields.kind === 'PERCENT' ? 'Размер, %' : 'Размер, сом'}
-              value={fields.value}
-              inputMode={fields.kind === 'PERCENT' ? 'numeric' : 'decimal'}
-              maxLength={fields.kind === 'PERCENT' ? PERCENT_MAX_LENGTH : undefined}
-              required={true}
-              disabled={isBusy}
-              error={isSubmitted ? valueError : null}
-              onChange={next => {
-                setFields(currentFields => ({
-                  ...currentFields,
-                  value: currentFields.kind === 'PERCENT' ? digitsOnly(next) : priceOnly(next),
-                }))
-              }}
-            />
-          </div>
-
-          <Textarea
-            label="Причина"
-            hint="Покупатель увидит её в сообщении бота и в заявке на сайте"
-            value={fields.note}
-            rows={3}
-            maxLength={DISCOUNT_NOTE_MAX_LENGTH}
-            disabled={isBusy}
-            onChange={next => {
-              setFields(currentFields => ({ ...currentFields, note: next }))
-            }}
-          />
 
           <div className={styles.totalRow}>
             <Text weight="medium">Сумма заявки</Text>

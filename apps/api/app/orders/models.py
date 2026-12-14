@@ -112,9 +112,16 @@ class DiscountKind(enum.StrEnum):
 # back to PENDING from here; the customer's is theirs to take back, through
 # `OrdersService.restore`, and never appears in this table — the owner reviving an order
 # the customer withdrew would put them back in a queue they chose to leave. COMPLETED
-# leads nowhere either way: it is a statement about goods already handed over.
+# leads nowhere: it is a statement about goods already handed over. The one exception
+# is an order of certificates only, which `OrdersService.update_status` lets the owner
+# cancel (→ CANCELLED_BY_OWNER, then PENDING): nothing physical was handed over, and
+# that exception is deliberately not in this table.
 ALLOWED_TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
-    OrderStatus.PENDING: frozenset({OrderStatus.AWAITING_PAYMENT, OrderStatus.CANCELLED_BY_OWNER}),
+    # PENDING → CONFIRMED is for an order a gift certificate pays in full: «Принять» takes it
+    # straight to paid, with no bill. `OrdersService.update_status` refuses it for any other.
+    OrderStatus.PENDING: frozenset(
+        {OrderStatus.AWAITING_PAYMENT, OrderStatus.CONFIRMED, OrderStatus.CANCELLED_BY_OWNER}
+    ),
     OrderStatus.AWAITING_PAYMENT: frozenset(
         {OrderStatus.CONFIRMED, OrderStatus.CANCELLED_BY_OWNER}
     ),
@@ -294,6 +301,10 @@ class OrderItem(UUIDPrimaryKeyMixin, Base):
     # The shade, snapshotted for the same reason as the volume: it is the other half of
     # what the customer chose, and "Помада Velvet" alone does not say which one to buy.
     product_shade: Mapped[str | None] = mapped_column(String(64))
+    # A certificate line's face value, snapshotted like the volume: the variant may be
+    # withdrawn, and "Подарочный сертификат" alone does not say which one was ordered.
+    # NULL for goods.
+    product_face_value_cents: Mapped[int | None] = mapped_column(Integer)
     quantity: Mapped[int] = mapped_column(Integer)
     # A discount on this line alone, like the order's own above: kind and value as the
     # admin set them, computed against price × quantity every time the total is. An

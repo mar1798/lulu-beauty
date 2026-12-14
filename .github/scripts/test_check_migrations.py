@@ -107,10 +107,40 @@ def test_widening_alter_column_is_allowed(tmp_path: Path) -> None:
             """
             op.alter_column("orders", "total_cents", type_=sa.BigInteger())
             op.alter_column("orders", "comment", nullable=True)
+            op.alter_column(
+                "orders", "total_cents", existing_type=sa.Integer(), type_=sa.BigInteger()
+            )
+            op.alter_column("products", "name", existing_type=sa.String(50), type_=sa.String(255))
+            op.alter_column("products", "name", existing_type=sa.String(255), type_=sa.Text())
+            op.alter_column("products", "name", type_=sa.Text)
+            op.alter_column("products", "name", server_default="x")
             """,
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        'op.alter_column("products", "name", type_=sa.String(50))',
+        'op.alter_column("products", "name", existing_type=sa.String(255), type_=sa.String(50))',
+        'op.alter_column("products", "name", existing_type=sa.String(), type_=sa.String(50))',
+        'op.alter_column("products", "qty", existing_type=sa.BigInteger(), type_=sa.Integer())',
+        'op.alter_column("products", "qty", existing_type=sa.Integer(), type_=sa.Text())',
+        'op.alter_column("products", "qty", type_=sa.Integer())',
+        'op.alter_column("products", "price", type_=sa.Numeric(10, 2))',
+        'op.alter_column("products", "name", type_=sa.String(length))',
+    ],
+)
+def test_a_type_change_that_does_not_widen_is_flagged(tmp_path: Path, call: str) -> None:
+    assert operations(tmp_path, call) == ["alter_column (type)"]
+
+
+def test_dropping_a_server_default_is_flagged(tmp_path: Path) -> None:
+    assert operations(tmp_path, 'op.alter_column("orders", "status", server_default=None)') == [
+        "alter_column (drop server default)"
+    ]
 
 
 # --- Contracting: the whole point -------------------------------------------
@@ -496,6 +526,12 @@ def test_a_migration_without_upgrade_reports_nothing(tmp_path: Path) -> None:
         "ALTER TABLE products ADD COLUMN note text",
         "ALTER TYPE orderstatus ADD VALUE 'CANCELLED_BY_OWNER'",
         "UPDATE products SET price_cents = 0 WHERE price_cents IS NULL",
+        # An index is not a rule the old code depends on (see drop_index), and
+        # deleting rows loses data but leaves the schema the old code expects.
+        "DROP INDEX ix_p_sku",
+        "DELETE FROM cart_items WHERE created_at < now() - interval '1 year'",
+        "TRUNCATE cart_items",
+        "ALTER INDEX ix_p_sku SET (fillfactor = 90)",
     ],
 )
 def test_expanding_sql_is_allowed(tmp_path: Path, sql: str) -> None:
@@ -510,6 +546,27 @@ def test_expanding_sql_is_allowed(tmp_path: Path, sql: str) -> None:
         ("ALTER TABLE products DROP CONSTRAINT uq_p_slug", "execute (DROP CONSTRAINT)"),
         ("DROP TYPE orderstatus", "execute (DROP TYPE)"),
         ("ALTER TABLE products RENAME COLUMN note TO comment", "execute (RENAME)"),
+        # COLUMN is optional in Postgres, and an enum value is renamed too.
+        ("ALTER TABLE orders RENAME note TO comment", "execute (RENAME)"),
+        ("ALTER TABLE banners RENAME TO promos", "execute (RENAME)"),
+        ("ALTER TYPE orderstatus RENAME VALUE 'NEW' TO 'PENDING'", "execute (RENAME)"),
+        ("ALTER TABLE products ALTER COLUMN name TYPE varchar(50)", "execute (ALTER COLUMN TYPE)"),
+        (
+            "ALTER TABLE products ALTER name SET DATA TYPE varchar(50)",
+            "execute (ALTER COLUMN TYPE)",
+        ),
+        ("ALTER TABLE orders ALTER COLUMN status DROP DEFAULT", "execute (DROP DEFAULT)"),
+        ("DROP VIEW order_totals", "execute (DROP VIEW)"),
+        ("DROP MATERIALIZED VIEW IF EXISTS order_totals", "execute (DROP MATERIALIZED VIEW)"),
+        ("DROP SEQUENCE order_number_seq", "execute (DROP SEQUENCE)"),
+        ("DROP FUNCTION touch_updated_at()", "execute (DROP FUNCTION)"),
+        ("DROP PROCEDURE close_cycle()", "execute (DROP PROCEDURE)"),
+        ("DROP TRIGGER trg_touch ON orders", "execute (DROP TRIGGER)"),
+        ("DROP RULE r ON orders", "execute (DROP RULE)"),
+        ("DROP SCHEMA legacy CASCADE", "execute (DROP SCHEMA)"),
+        ("DROP EXTENSION pg_trgm", "execute (DROP EXTENSION)"),
+        ("DROP DOMAIN cents", "execute (DROP DOMAIN)"),
+        ("ALTER TYPE address DROP ATTRIBUTE zip", "execute (DROP ATTRIBUTE)"),
         ("ALTER TABLE products ALTER COLUMN sku SET NOT NULL", "execute (SET NOT NULL)"),
         # Rules the previous release's inserts may break, spelled as SQL.
         ("CREATE UNIQUE INDEX ix_p_sku ON products (lower(sku))", "execute (CREATE UNIQUE INDEX)"),

@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css'
-import { media, rem } from 'widgets/styling/lib'
+import { color, media, rem, transition } from 'widgets/styling/lib'
 import { flexRow, focusVisibleRing } from 'widgets/styling/mixin'
 import { vars } from 'widgets/styling/theme'
 
@@ -97,3 +97,44 @@ export const promoCodeGrid = style({
     md: { gap: vars.space.lg },
   }),
 })
+
+/** Раздел страницы кабинета: заголовок и сетка карточек, разделы отделены друг от друга. */
+export const accountSection = style({
+  display: 'flex',
+  flexDirection: 'column',
+  gap: vars.space.md,
+  selectors: { '& + &': { marginTop: vars.space.xl } },
+})
+
+/** Дизайны сертификатов: одна колонка на телефоне, две с `md`, три с `lg`. */
+export const certificateGrid = style({
+  display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
+  gap: vars.space.md,
+  ...media({
+    md: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: vars.space.lg },
+    lg: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' },
+  }),
+})
+
+/** Пояснение над сеткой дизайнов: отступ до неё. */
+export const certificateIntro = style({
+  display: 'block',
+  maxWidth: rem(720),
+  marginBottom: vars.space.lg,
+})
+
+/**
+ * «Подробнее» в конце вводного абзаца: марочная и подчёркнутая - preflight снимает
+ * с `<a>` и цвет, и подчёркивание, а ссылка, неотличимая от текста, бесполезна.
+ */
+export const certificateMore = style([
+  focusVisibleRing(),
+  {
+    color: color.text('brand'),
+    textDecoration: 'underline',
+    textUnderlineOffset: '0.2em',
+    transition: transition('color'),
+    ':hover': { color: color.text('primary') },
+  },
+])

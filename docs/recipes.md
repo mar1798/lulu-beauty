@@ -138,7 +138,12 @@ worked example — `git log -S product_shade` shows every place it had to reach:
 6. If an order line has to remember it, it is a snapshot column on `order_items`, filled by
    `_snapshot_line`, carried by `OrderPriceChange`/`OrderItemDrop`, and named in
    `product_label` (`app/catalog/labels.py`) and its twin `formatVariant` in
-   `packages/widgets/src/utils/variants.ts`.
+   `packages/widgets/src/utils/variants.ts`. `formatVariant(volumeMl, shade, faceValueCents?)`
+   renders a certificate's face value ("3 000 сом") instead of volume and shade, like
+   `product_label`; pass `productFaceValueCents` wherever an order or cart line is named.
+7. A gift certificate's variants are written by `create_certificate`/`update_certificate` from
+   `FaceValueSpec`, not `VariantSpec`: a goods field does not reach them, and a field meant for
+   both needs both paths ([backend.md](backend.md#certificate-columns)).
 
 ## Add an admin action that changes the catalog
 

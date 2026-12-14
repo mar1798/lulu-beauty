@@ -6,6 +6,11 @@ added to ProductResponse ends up populated on one endpoint and missing on the ot
 """
 
 from app.catalog.brands import BrandStats, PublicBrand
+from app.catalog.certificate_schemas import (
+    CertificateDesignResponse,
+    FaceValueResponse,
+    PublicCertificateResponse,
+)
 from app.catalog.images import primary_image
 from app.catalog.models import Brand, Category, Product, ProductImage
 from app.catalog.results import CatalogSuggestions
@@ -102,6 +107,28 @@ def brand_page_response(entry: PublicBrand) -> BrandPageResponse:
     )
 
 
+def _images(product: Product, include_hidden: bool) -> list[ProductImageResponse]:
+    if include_hidden:
+        return [image_response(image) for image in product.images]
+    primary = primary_image(product.images)
+    return [
+        image_response(image).model_copy(update={"is_primary": image is primary})
+        for image in product.images
+        if not image.hidden
+    ]
+
+
+def _face_values(product: Product) -> list[FaceValueResponse]:
+    return [
+        FaceValueResponse(
+            id=variant.id,
+            face_value_cents=variant.face_value_cents or variant.price_cents,
+            in_stock=variant.in_stock,
+        )
+        for variant in product.live_variants
+    ]
+
+
 def product_response(product: Product, *, include_hidden: bool = False) -> ProductResponse:
     """The product as an endpoint returns it.
 
@@ -109,15 +136,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
     admin endpoints: the storefront never sees them, and the first photo it does see is
     its primary one, whatever place the hidden ones take in the gallery.
     """
-    if include_hidden:
-        images = [image_response(image) for image in product.images]
-    else:
-        primary = primary_image(product.images)
-        images = [
-            image_response(image).model_copy(update={"is_primary": image is primary})
-            for image in product.images
-            if not image.hidden
-        ]
+    images = _images(product, include_hidden)
     return ProductResponse(
         id=product.id,
         name=product.name,
@@ -132,6 +151,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
         volume_ml=product.volume_ml,
         category_id=product.category_id,
         in_stock=product.in_stock,
+        kind=product.kind,
         is_featured=product.is_featured,
         shade_label=product.shade_label,
         # Only the live ones: a withdrawn volume still has a row (orders quote it), but
@@ -144,6 +164,7 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
                 price_cents=variant.price_cents,
                 in_stock=variant.in_stock,
                 gtin=variant.gtin,
+                face_value_cents=variant.face_value_cents,
             )
             for variant in product.live_variants
         ],
@@ -151,6 +172,41 @@ def product_response(product: Product, *, include_hidden: bool = False) -> Produ
         created_at=product.created_at,
         updated_at=product.updated_at,
         images=images,
+    )
+
+
+def certificate_response(product: Product) -> CertificateDesignResponse:
+    """A certificate design for the admin: every photo, the live face values only."""
+    return CertificateDesignResponse(
+        id=product.id,
+        name=product.name,
+        slug=product.slug,
+        description=product.description,
+        description_html=product.description_html,
+        search_name=product.search_name,
+        alt_names=list(product.alt_names or []),
+        price_cents=product.price_cents,
+        in_stock=product.in_stock,
+        face_values=_face_values(product),
+        images=[image_response(image) for image in product.images],
+        deleted_at=product.deleted_at,
+        created_at=product.created_at,
+        updated_at=product.updated_at,
+    )
+
+
+def public_certificate_response(product: Product) -> PublicCertificateResponse:
+    """A certificate design for the storefront: no hidden photos, no admin fields."""
+    return PublicCertificateResponse(
+        id=product.id,
+        name=product.name,
+        slug=product.slug,
+        description=product.description,
+        description_html=product.description_html,
+        price_cents=product.price_cents,
+        in_stock=product.in_stock,
+        face_values=_face_values(product),
+        images=_images(product, include_hidden=False),
     )
 
 

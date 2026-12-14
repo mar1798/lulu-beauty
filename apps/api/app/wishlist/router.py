@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, get_current_user, require_live_user
+from app.catalog.service import ProductKindMismatchError
 from app.db import get_session
 from app.wishlist.schemas import (
     AddWishlistItemRequest,
@@ -60,6 +61,8 @@ async def add_item(
         wishlist = await WishlistService(session).add_item(current_user.id, body.product_id)
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
     except WishlistFullError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "wishlist_full") from error
 

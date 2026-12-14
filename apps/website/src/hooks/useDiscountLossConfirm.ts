@@ -1,8 +1,12 @@
 import { useCallback } from 'react'
 import { useConfirm } from 'widgets/contexts'
-import type { IOrder, IPromotionRef } from 'widgets/types'
+import type { ICartPromotions, IOrder, IPromotionRef } from 'widgets/types'
 import { lostDiscounts } from 'widgets/utils'
-import { previewMyOrderEdit, type IOrderEditTarget } from '@/services/endpoints/orders'
+import {
+  previewMyOrderEdit,
+  type IOrderCertificateTarget,
+  type IOrderEditTarget,
+} from '@/services/endpoints/orders'
 
 /**
  * Что из скидок снимет правка покупателя — зеркало `_customer_changed` в API.
@@ -64,7 +68,7 @@ export const promotionLoss = (lost: readonly Pick<IPromotionRef, 'title'>[]): st
  */
 export const lostPromotions = async (
   order: IOrder,
-  edits: readonly IOrderEditTarget[]
+  edits: readonly (IOrderEditTarget | IOrderCertificateTarget)[]
 ): Promise<IPromotionRef[]> => {
   if (order.promotions.length === 0 || edits.length === 0) {
     return []
@@ -127,6 +131,124 @@ export const useDiscountLossConfirm = (): ((
         description: loss,
         confirmLabel: 'Изменить',
         cancelLabel: 'Не менять',
+        tone: 'danger',
+      })
+    },
+    [confirm]
+  )
+}
+
+const listed = (items: readonly string[]): string =>
+  items.length > 1 ? `${items.slice(0, -1).join(', ')} и ${items[items.length - 1]}` : items[0]
+
+/**
+ * Что сертификат снимет с поданной заявки: акции и их подарки, скидки владельца.
+ * Промокод остаётся. Акции называет сервер (`lostPromotions`), подарки - те, что
+ * держались на потерянных акциях, скидки владельца - все, на заявку и на строки:
+ * с сертификатом их не бывает. Возвращает текст предупреждения или `null`.
+ */
+export const certificateLoss = (
+  order: IOrder,
+  lost: readonly Pick<IPromotionRef, 'promotionId' | 'title'>[]
+): string | null => {
+  const lostIds = new Set(lost.map(entry => entry.promotionId))
+  const orderPromotionIds = new Set(
+    order.promotions
+      .filter(entry => entry.promotionId !== null && lostIds.has(entry.promotionId))
+      .map(entry => entry.id)
+  )
+  const gifts = order.gifts
+    .filter(gift => orderPromotionIds.has(gift.orderPromotionId))
+    .map(gift => `«${gift.title}»`)
+  const parts = [
+    ...(lost.length > 0
+      ? [`${lost.length > 1 ? 'акции' : 'акция'} ${listed(lost.map(entry => `«${entry.title}»`))}`]
+      : []),
+    ...(gifts.length > 0 ? [`${gifts.length > 1 ? 'подарки' : 'подарок'} ${listed(gifts)}`] : []),
+    ...lostDiscounts(
+      order,
+      order.items.map(item => item.id)
+    ),
+  ]
+
+  if (parts.length === 0) {
+    return null
+  }
+
+  return `Будут сняты: ${parts.join(', ')}. С сертификатом акции и скидки не действуют, промокод останется`
+}
+
+/**
+ * Что сертификат отнимет у корзины на оформлении: акции корзины (с сертификатом
+ * заявка их не получает, остаётся промокод - см. `checkoutAmounts`). Подарки названы
+ * всегда: в `applied` лежат только подарки акций, а подарки промокода приходят отдельно
+ * и сохраняются.
+ */
+export const checkoutCertificateLoss = (promotions: ICartPromotions): string | null => {
+  if (promotions.applied.length === 0) {
+    return null
+  }
+
+  const titles = promotions.applied.map(entry => `«${entry.title}»`)
+  const gifts = promotions.applied.flatMap(entry => entry.gifts.map(gift => `«${gift.title}»`))
+
+  return (
+    `Не будут действовать: ${promotions.applied.length > 1 ? 'акции' : 'акция'} ${listed(titles)}` +
+    `${gifts.length > 0 ? `, ${gifts.length > 1 ? 'подарки' : 'подарок'} ${listed(gifts)}` : ''}. ` +
+    'Заявка с сертификатом акций не получает, промокод останется'
+  )
+}
+
+/**
+ * Подтверждение применения сертификата к поданной заявке. Что потеряется, говорит
+ * `edit-preview` с `certificateCode` (акции) и сама заявка (скидки владельца); если
+ * терять нечего, спрашивать не о чем - сразу `true`.
+ */
+export const useCertificateLossConfirm = (): ((
+  order: IOrder,
+  code: string
+) => Promise<boolean>) => {
+  const { confirm } = useConfirm()
+
+  return useCallback(
+    async (order: IOrder, code: string): Promise<boolean> => {
+      const loss = certificateLoss(order, await lostPromotions(order, [{ certificateCode: code }]))
+
+      if (loss === null) {
+        return true
+      }
+
+      return confirm({
+        title: 'Применить сертификат?',
+        description: loss,
+        confirmLabel: 'Применить',
+        cancelLabel: 'Не применять',
+        tone: 'danger',
+      })
+    },
+    [confirm]
+  )
+}
+
+/** То же на оформлении: код ещё не в слоте, и корзина решает, стоит ли его туда класть. */
+export const useCheckoutCertificateConfirm = (): ((
+  promotions: ICartPromotions
+) => Promise<boolean>) => {
+  const { confirm } = useConfirm()
+
+  return useCallback(
+    async (promotions: ICartPromotions): Promise<boolean> => {
+      const loss = checkoutCertificateLoss(promotions)
+
+      if (loss === null) {
+        return true
+      }
+
+      return confirm({
+        title: 'Применить сертификат?',
+        description: loss,
+        confirmLabel: 'Применить',
+        cancelLabel: 'Не применять',
         tone: 'danger',
       })
     },

@@ -11,23 +11,35 @@ from app.cart.models import Cart, CartItem
 from app.cart.schemas import CartItemResponse, CartResponse, GuestCartLine
 from app.catalog.images import variant_image_url
 from app.catalog.models import Category, Product, ProductVariant
+from app.certificates.codes import normalize_certificate_code
+from app.certificates.redemption import CertificateRedemptionService
 from app.common.limits import MAX_ITEM_QUANTITY
 from app.cycles.models import OrderCycle
 from app.cycles.service import CyclesService
-from app.promotions.code_errors import PromoCodeConditionsNotMetError
+from app.promotions.code_errors import PromoCodeConditionsNotMetError, PromoCodeGoodsOnlyError
 from app.promotions.code_schemas import (
+    CertificateCheckResponse,
+    CodeKind,
     PromoCodeCheckResponse,
     order_promo_code_response,
     owner_promo_code_response,
 )
 from app.promotions.models import PromoCode
-from app.promotions.order_schemas import cart_promotions_response, gift_response
+from app.promotions.order_schemas import (
+    CartPromotionsResponse,
+    cart_promotions_response,
+    gift_response,
+)
 from app.promotions.orders import CartLine, preview_cart
 from app.promotions.owner_codes import resolve_code
 
 
 class NoActiveCycleError(Exception):
     pass
+
+
+class CartEmptyError(Exception):
+    """A certificate was checked against a cart with nothing orderable in it."""
 
 
 class ProductNotFoundError(Exception):
@@ -55,6 +67,7 @@ def _orderable() -> ColumnElement[bool]:
     The *variant's* stock, not the product's: a product counts as in stock while any of
     its volumes is, so filtering on it would leave a sold-out 30 ml in the cart because
     the 50 ml is still available.
+
     """
     return and_(
         Product.deleted_at.is_(None),
@@ -107,11 +120,12 @@ class CartService:
             .order_by(Product.name, ProductVariant.sort_order)
             .options(selectinload(Product.images))
         )
+        rows = result.all()
         return await self._response(
             cycle,
             [
                 _line(product, variant, category_name, quantities[variant.id])
-                for product, variant, category_name in result.all()
+                for product, variant, category_name in rows
             ],
             # A guest has taken part in nothing: the preview shows what signing in and
             # checking out would give them.
@@ -291,13 +305,20 @@ class CartService:
     async def check_promo_code(self, user_id: uuid.UUID, raw_code: str) -> PromoCodeCheckResponse:
         """Would this code work on the cart as it is, and what would the cart come to?
 
-        The refusals are `PromoCodeError`s: not the customer's (or no such code), used,
-        expired, not valid yet, or a cart that does not meet its conditions. Writes nothing —
-        reserving is checkout's.
+        A promo code's refusals are `PromoCodeError`s: not the customer's (or no such code),
+        used, expired, not valid yet, or a cart that does not meet its conditions. A
+        certificate-shaped string takes the `CertificateError` branch (unknown, expired, empty,
+        not payable by certificate), and needs an open cycle and a non-empty cart first:
+        `NoActiveCycleError`, `CartEmptyError`. Writes nothing - reserving is checkout's.
         """
         cycle = await CyclesService(self._session).get_active_cycle()
-        code = await resolve_code(
-            self._session, user_id, raw_code, cycle_id=cycle.id if cycle is not None else None
+        certificate_code = normalize_certificate_code(raw_code)
+        code = (
+            None
+            if certificate_code is not None
+            else await resolve_code(
+                self._session, user_id, raw_code, cycle_id=cycle.id if cycle is not None else None
+            )
         )
         lines: list[CartLine] = []
         if cycle is not None:
@@ -316,9 +337,20 @@ class CartService:
                         variant_id=variant.id,
                         price_cents=variant.price_cents,
                         quantity=item.quantity,
+                        face_value_cents=variant.face_value_cents,
                     )
                     for item, variant in result.tuples()
                 ]
+        cart_total_cents = sum(line.price_cents * line.quantity for line in lines)
+        if certificate_code is not None:
+            if cycle is None:
+                raise NoActiveCycleError
+            if not lines:
+                raise CartEmptyError
+            return await self._check_certificate(certificate_code, lines, cart_total_cents)
+        assert code is not None
+        if lines and all(line.face_value_cents is not None for line in lines):
+            raise PromoCodeGoodsOnlyError
         preview = await preview_cart(self._session, user_id, lines, promo_code=code)
         if preview.code is None:
             raise PromoCodeConditionsNotMetError
@@ -330,9 +362,35 @@ class CartService:
             ),
             discount_cents=preview.code.discount_cents,
             gifts=[gift_response(gift) for gift in preview.code.gifts],
-            cart_total_cents=sum(line.price_cents * line.quantity for line in lines),
+            cart_total_cents=cart_total_cents,
             payable_cents=preview.payable_cents,
             promotions=cart_promotions_response(preview),
+        )
+
+    async def _check_certificate(
+        self, code: str, lines: list[CartLine], cart_total_cents: int
+    ) -> PromoCodeCheckResponse:
+        """The certificate branch of the check: `CertificateError`s are the refusals.
+
+        Promotions play no part, an order paid with a certificate gets none, so the
+        sums are the cart's own and the certificate covers `min(its balance, the goods)`.
+        """
+        redemption = CertificateRedemptionService(self._session)
+        certificate, amount = await redemption.quote(
+            code,
+            cart_total_cents,
+            certificate_lines=any(line.face_value_cents is not None for line in lines),
+        )
+        return PromoCodeCheckResponse(
+            kind=CodeKind.CERTIFICATE,
+            certificate=CertificateCheckResponse(
+                code=certificate.code, amount_cents=amount, valid_until=certificate.valid_until
+            ),
+            discount_cents=0,
+            gifts=[],
+            cart_total_cents=cart_total_cents,
+            payable_cents=cart_total_cents,
+            promotions=CartPromotionsResponse(payable_cents=cart_total_cents),
         )
 
     async def _get_item(self, cart: Cart | None, variant_id: uuid.UUID) -> CartItem:
@@ -421,6 +479,7 @@ class CartService:
                     variant_id=item.variant_id,
                     price_cents=item.product_price_cents,
                     quantity=item.quantity,
+                    face_value_cents=item.product_face_value_cents,
                 )
                 for item in items
             ],
@@ -452,4 +511,5 @@ def _line(
         product_category_name=category_name,
         product_volume_ml=variant.volume_ml,
         product_shade=variant.shade,
+        product_face_value_cents=variant.face_value_cents,
     )

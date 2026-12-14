@@ -55,25 +55,26 @@ placeholders. Full list: [environment.md](environment.md).
 Each domain module under `app/` is roughly `router.py` / `service.py` / `schemas.py` /
 `models.py`:
 
-| Module        | Contents                                                                                                                                                                        |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auth/`       | Telegram sign-in (session/claim/widget/mini-app), refresh, logout, JWT issuing, `telegram_identity.py` HMAC verification, role dependencies.                                    |
-| `users/`      | `/users/me`, admin user list and role changes.                                                                                                                                  |
-| `catalog/`    | Categories, products and their variants (volumes), images, xlsx/csv import, serializers, `rich_text.py` (description HTML cleaning), `indexnow.py`.                             |
-| `cart/`       | Cart and lines — one per variant. Every mutation needs an open cycle.                                                                                                           |
-| `orders/`     | Checkout, customer edit/cancel/restore, admin status changes, repricing.                                                                                                        |
-| `cycles/`     | Cycle CRUD, `reminders.py` (stage definitions), `scheduler_service.py` (sweeps).                                                                                                |
-| `promotions/` | Promotions, their rules and the order/cart side of them — see "Promotions and promo codes" below.                                                                               |
-| `banners/`    | The catalogue carousel: the feed (`GET /banners`), the owner's list, order and news items — see "Catalog banners" below.                                                        |
-| `wishlist/`   | Saved products, cycle-independent.                                                                                                                                              |
-| `wanted/`     | Wishes for products the catalog does not stock, written under an empty search. Write-only.                                                                                      |
-| `payments/`   | Payment receipts sent to the bot and the owner's verdict on them; accepting one moves the order to CONFIRMED and stamps `orders.paid_at`. No router — the bot is its only door. |
-| `checklist/`  | Lines the owner adds to a cycle's purchase list by hand (`checklist_extras`) and the shared "bought" ticks (`checklist_marks`); `GET /admin/checklist` itself is in `export/`.  |
-| `export/`     | xlsx purchase list (`service.py`) and the catalogue export (`products.py`).                                                                                                     |
-| `telegram/`   | Bot, handlers, keyboards, Russian messages, notifications, throttling, webhook.                                                                                                 |
-| `storage/`    | Local disk file storage for images.                                                                                                                                             |
-| `common/`     | `CamelModel`, `PageResponse`, phone normalization, model mixins, limits, rate limit, body limit.                                                                                |
-| `health/`     | `GET /health` with a real `SELECT 1`; `503` when the DB is unreachable.                                                                                                         |
+| Module          | Contents                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auth/`         | Telegram sign-in (session/claim/widget/mini-app), refresh, logout, JWT issuing, `telegram_identity.py` HMAC verification, role dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `users/`        | `/users/me`, admin user list and role changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `catalog/`      | Categories, products and their variants (volumes), images, xlsx/csv import, serializers, `rich_text.py` (description HTML cleaning), `indexnow.py`, gift certificate designs (`certificates_router.py`, `certificate_schemas.py`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `cart/`         | Cart and lines — one per variant. Every mutation needs an open cycle.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `orders/`       | Checkout, customer edit/cancel/restore, admin status changes, repricing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `cycles/`       | Cycle CRUD, `reminders.py` (stage definitions), `scheduler_service.py` (sweeps).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `certificates/` | Gift certificates issued per paid unit: `models.py` (`GiftCertificate`), `codes.py` (`GIFT-XXXX-XXXX` generation, typed-input normalisation), `service.py` (`CertificatesService`: `issue`, `on_paid`, `issue_missing`, `revoke`, `revoke_by_admin`, `extend`, `list_register`, `outstanding`, reads; `issue_missing_certificates` sweep entry, run by the scheduler's `certificate_sweep`). `template*.py`, `pdf.py`, `pdf_service.py` (the buyer's PDF: reads the template and its picture, builds), `fonts/`: the PDF template and builder (see "The PDF template of a design"). `router.py` / `schemas.py`: the customer's `GET /me/certificates` and the owner's register (`admin_router`: `GET /admin/certificates`, `.../{id}/revoke`, `.../{id}/extend`). See "The `gift_certificates` table" below. |
+| `promotions/`   | Promotions, their rules and the order/cart side of them — see "Promotions and promo codes" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `banners/`      | The catalogue carousel: the feed (`GET /banners`), the owner's list, order and news items — see "Catalog banners" below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `wishlist/`     | Saved products, cycle-independent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `wanted/`       | Wishes for products the catalog does not stock, written under an empty search. Write-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `payments/`     | Payment receipts sent to the bot and the owner's verdict on them; accepting one moves the order to CONFIRMED and stamps `orders.paid_at`. No router — the bot is its only door.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `checklist/`    | Lines the owner adds to a cycle's purchase list by hand (`checklist_extras`) and the shared "bought" ticks (`checklist_marks`); `GET /admin/checklist` itself is in `export/`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `export/`       | xlsx purchase list (`service.py`) and the catalogue export (`products.py`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `telegram/`     | Bot, handlers, keyboards, Russian messages, notifications, throttling, webhook.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `storage/`      | Local disk file storage for images.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `common/`       | `CamelModel`, `PageResponse`, phone normalization, model mixins, limits, rate limit, body limit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `health/`       | `GET /health` with a real `SELECT 1`; `503` when the DB is unreachable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 Two files that are easy to forget:
 
@@ -86,40 +87,44 @@ Two files that are easy to forget:
 
 Public and customer-facing:
 
-| Method                        | Path                                          | Notes                                                                                                                                                              |
-| ----------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET`                         | `/health`                                     | Real DB check; `503` if unreachable. Rate-limit exempt.                                                                                                            |
-| `POST`                        | `/auth/telegram/session`                      | Opens a sign-in session, returns the bot link + poll secret.                                                                                                       |
-| `POST`                        | `/auth/telegram/claim`                        | Claims a session the bot confirmed.                                                                                                                                |
-| `POST`                        | `/auth/telegram/widget`                       | Trades a Telegram Login Widget signature for tokens.                                                                                                               |
-| `POST`                        | `/auth/telegram/mini-app`                     | Same, for Mini App `initData`.                                                                                                                                     |
-| `POST`                        | `/auth/refresh`, `/auth/logout`               |                                                                                                                                                                    |
-| `GET`                         | `/categories`, `/brands`                      | `/brands`: names of the directory's brands that have live products (see "Brand directory").                                                                        |
-| `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`. `brand`: a name, slug, alias or Russian spelling. |
-| `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                             |
-| `GET`                         | `/brand-pages`                                | The `/brands` hub: brands with a live product, by name — `name`, `slug`, `altNames`, `productCount`, `hasDescription` (see "Brand directory").                     |
-| `GET`                         | `/brands/{slug}`                              | A brand page: `name`, `slug`, `altNames`, `description`, `productCount`; 404 `brand_moved` + current `slug` for a former slug; 404 `brand_not_found`.              |
-| `GET`                         | `/categories/{slug}`                          | A category page: the `/categories` fields plus `description` (the owner's text, `null` until written); 404 `category_not_found`. `/categories` leaves it out.      |
-| `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                        |
-| `GET`                         | `/cycles/active`                              |                                                                                                                                                                    |
-| `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                                |
-| `GET`                         | `/users/me/deletion`                          | Whether the caller may erase, and what blocks it.                                                                                                                  |
-| `GET`/`POST`/`PATCH`/`DELETE` | `/cart`, `/cart/items[/{variant_id}]`         | 409 `no_active_cycle` without an open cycle. A line is a **volume**: `POST` takes `variantId`, and `PATCH`/`DELETE` address one.                                   |
-| `GET`/`POST`/`DELETE`         | `/wishlist`, `/wishlist/items[/{product_id}]` | Cycle-independent.                                                                                                                                                 |
-| `POST`                        | `/cart/preview`, `/wishlist/preview`          | **Public.** A guest's browser cart/wishlist priced from the catalogue; stores nothing.                                                                             |
-| `POST`                        | `/cart/merge`, `/wishlist/merge`              | After sign-in. Cart: larger quantity wins, 409 `no_active_cycle` / `cart_cycle_changed`. Wishlist: adds the missing.                                               |
-| `POST`                        | `/wanted-products`                            | A wish for something the catalog lacks. Signed-in (live account); strict rate-limit budget.                                                                        |
-| `POST`                        | `/cart/promo-code/check`                      | Signed-in. Validates a code against the cart (`{code}`), writes nothing. Refusals: see "Promotions and promo codes".                                               |
-| `POST`                        | `/orders/checkout`                            | Body `note`, optional `promoCode` (checked and reserved with the order; a refusal creates nothing).                                                                |
-| `GET`                         | `/promotions`, `/promotions/{slug}`           | **Public.** Running promotions only (sitemap, the page); anything else, archived or not started included, is a 404. The carousel reads `GET /banners` instead.     |
-| `GET`                         | `/banners`                                    | **Public.** The carousel's slides in order: running promotions with a mobile banner and live news. See "Catalog banners".                                          |
-| `GET`                         | `/me/promo-codes`                             | Every code the caller was ever given, newest first, `REVOKED` included, plus the personal owner codes assigned to them.                                            |
-| `POST`                        | `/orders/{id}/edit-preview`                   | The customer's edit run and rolled back: which promotions it would take off or bring. Body `revision`, `itemId` or `variantId`, `quantity` (0 removes a line).     |
-| `GET`                         | `/orders`, `/orders/{id}`                     |                                                                                                                                                                    |
-| `PATCH`                       | `/orders/{id}`                                | Note only.                                                                                                                                                         |
-| `POST`/`PATCH`/`DELETE`       | `/orders/{id}/items[/{item_id}]`              | Add / change quantity / remove. `POST` takes `variantId`.                                                                                                          |
-| `POST`/`DELETE`               | `/orders/{id}/promo-code`                     | Put a code on a placed order (`{revision, code}`) / take it off (`revision` in the query). Returns the order.                                                      |
-| `POST`                        | `/orders/{id}/cancel`, `/orders/{id}/restore` |                                                                                                                                                                    |
+| Method                        | Path                                          | Notes                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`                         | `/health`                                     | Real DB check; `503` if unreachable. Rate-limit exempt.                                                                                                                                                                                                                                                                                                                                                    |
+| `POST`                        | `/auth/telegram/session`                      | Opens a sign-in session, returns the bot link + poll secret.                                                                                                                                                                                                                                                                                                                                               |
+| `POST`                        | `/auth/telegram/claim`                        | Claims a session the bot confirmed.                                                                                                                                                                                                                                                                                                                                                                        |
+| `POST`                        | `/auth/telegram/widget`                       | Trades a Telegram Login Widget signature for tokens.                                                                                                                                                                                                                                                                                                                                                       |
+| `POST`                        | `/auth/telegram/mini-app`                     | Same, for Mini App `initData`.                                                                                                                                                                                                                                                                                                                                                                             |
+| `POST`                        | `/auth/refresh`, `/auth/logout`               |                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `GET`                         | `/categories`, `/brands`                      | `/brands`: names of the directory's brands that have live products (see "Brand directory").                                                                                                                                                                                                                                                                                                                |
+| `GET`                         | `/products`                                   | Paged. Query params **snake_case**: `in_stock`, `page_size`. `sort`: `new` (default), `price_asc`, `price_desc`. `brand`: a name, slug, alias or Russian spelling.                                                                                                                                                                                                                                         |
+| `GET`                         | `/products/{slug}`                            | Live product; 410 `product_gone` if withdrawn; 404 `product_moved` + current `slug` for a former slug.                                                                                                                                                                                                                                                                                                     |
+| `GET`                         | `/certificates`                               | Gift certificate designs on sale (see "Public certificate endpoints").                                                                                                                                                                                                                                                                                                                                     |
+| `GET`                         | `/brand-pages`                                | The `/brands` hub: brands with a live product, by name — `name`, `slug`, `altNames`, `productCount`, `hasDescription` (see "Brand directory").                                                                                                                                                                                                                                                             |
+| `GET`                         | `/brands/{slug}`                              | A brand page: `name`, `slug`, `altNames`, `description`, `productCount`; 404 `brand_moved` + current `slug` for a former slug; 404 `brand_not_found`.                                                                                                                                                                                                                                                      |
+| `GET`                         | `/categories/{slug}`                          | A category page: the `/categories` fields plus `description` (the owner's text, `null` until written); 404 `category_not_found`. `/categories` leaves it out.                                                                                                                                                                                                                                              |
+| `GET`                         | `/search/suggest`                             | Header search: categories + brands + 5 products. `q` 1–255.                                                                                                                                                                                                                                                                                                                                                |
+| `GET`                         | `/cycles/active`                              |                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `GET`/`PATCH`/`DELETE`        | `/users/me`                                   | `PATCH`: `name`, `deliveryAddress`, `deliveryNote` (the last two nullable). `DELETE` erases the account — see "Erasing an account".                                                                                                                                                                                                                                                                        |
+| `GET`                         | `/users/me/deletion`                          | Whether the caller may erase, and what blocks it.                                                                                                                                                                                                                                                                                                                                                          |
+| `GET`/`POST`/`PATCH`/`DELETE` | `/cart`, `/cart/items[/{variant_id}]`         | 409 `no_active_cycle` without an open cycle. A line is a **volume**: `POST` takes `variantId`, and `PATCH`/`DELETE` address one.                                                                                                                                                                                                                                                                           |
+| `GET`/`POST`/`DELETE`         | `/wishlist`, `/wishlist/items[/{product_id}]` | Cycle-independent.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `POST`                        | `/cart/preview`, `/wishlist/preview`          | **Public.** A guest's browser cart/wishlist priced from the catalogue; stores nothing.                                                                                                                                                                                                                                                                                                                     |
+| `POST`                        | `/cart/merge`, `/wishlist/merge`              | After sign-in. Cart: larger quantity wins, 409 `no_active_cycle` / `cart_cycle_changed`. Wishlist: adds the missing.                                                                                                                                                                                                                                                                                       |
+| `POST`                        | `/wanted-products`                            | A wish for something the catalog lacks. Signed-in (live account); strict rate-limit budget.                                                                                                                                                                                                                                                                                                                |
+| `POST`                        | `/cart/promo-code/check`                      | Signed-in. Validates what was typed in the one code field (`{code}`) against the cart, writes nothing. Answers `kind` `PROMO_CODE` or `CERTIFICATE` (a `GIFT`-shaped string; `certificate` carries the amount it would cover). Refusals: promo-code ones, `certificate_*` / `order_has_certificate`, and for a certificate also 409 `no_active_cycle` / `cart_is_empty`. See "Promotions and promo codes". |
+| `POST`                        | `/orders/checkout`                            | Body `note`, optional `promoCode` and `certificateCode` (a GIFT-shaped `promoCode` moves to the certificate slot). Both are checked and reserved with the order, certificate through the redemption core, with its refusals (`certificate_*`, `order_has_certificate`); a refusal creates nothing.                                                                                                         |
+| `GET`                         | `/promotions`, `/promotions/{slug}`           | **Public.** Running promotions only (sitemap, the page); anything else, archived or not started included, is a 404. The carousel reads `GET /banners` instead.                                                                                                                                                                                                                                             |
+| `GET`                         | `/banners`                                    | **Public.** The carousel's slides in order: running promotions with a mobile banner and live news. See "Catalog banners".                                                                                                                                                                                                                                                                                  |
+| `GET`                         | `/me/promo-codes`                             | Every code the caller was ever given, newest first, `REVOKED` included, plus the personal owner codes assigned to them.                                                                                                                                                                                                                                                                                    |
+| `GET`                         | `/me/certificates/{id}/pdf`                   | The buyer's certificate as a PDF, built on request. See "The buyer's list".                                                                                                                                                                                                                                                                                                                                |
+| `GET`                         | `/me/certificates`                            | The certificates the caller bought, newest first, revoked and expired included. See "The buyer's list".                                                                                                                                                                                                                                                                                                    |
+| `POST`                        | `/orders/{id}/edit-preview`                   | The customer's edit run and rolled back: which promotions it would take off or bring. Body `revision`, `itemId` or `variantId`, `quantity` (0 removes a line).                                                                                                                                                                                                                                             |
+| `GET`                         | `/orders`, `/orders/{id}`                     |                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PATCH`                       | `/orders/{id}`                                | Note only.                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `POST`/`PATCH`/`DELETE`       | `/orders/{id}/items[/{item_id}]`              | Add / change quantity / remove. `POST` takes `variantId`; a gift certificate variant is `409 product_kind_mismatch`.                                                                                                                                                                                                                                                                                       |
+| `POST`/`DELETE`               | `/orders/{id}/promo-code`                     | Put a code on a placed order (`{revision, code}`) / take it off (`revision` in the query). Returns the order.                                                                                                                                                                                                                                                                                              |
+| `POST`/`DELETE`               | `/orders/{id}/certificate`                    | Pay a placed order with a gift certificate (`{revision, code}`) / take it off (`revision` in the query). See "Redeeming".                                                                                                                                                                                                                                                                                  |
+| `POST`                        | `/orders/{id}/cancel`, `/orders/{id}/restore` |                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 The three item edits and both promo code calls take the order's `revision` as the page read it (`DELETE` in the query
 string): one stale by a discount given since is `409 order_changed`, so a discount never
@@ -128,13 +133,15 @@ comes off unwarned.
 Owner-only (`ADMIN` or `SUPER_ADMIN`, checked on the API — the frontend gate is UX only).
 `PATCH /admin/users/{id}/role` is the one exception: **SUPER_ADMIN only**.
 
-| Method   | Path                                                                                                                                                                                                                                                                                                           |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/users`, `/admin/brands`, `/admin/brands/directory`, `/admin/categories` (with `description`), `/admin/products`, `/admin/products/{id}`, `/admin/orders`, `/admin/orders/cycles`, `/admin/cycles`, `/admin/cycles/{id}/deletion`, `/admin/checklist`, `/admin/export/orders`, `/admin/export/products` |
-| `PATCH`  | `/admin/users/{id}/role`, `/admin/brands/{id}`, `/admin/categories/{id}`, `/admin/products/{id}`, `/admin/cycles/{id}`, `/admin/orders/{id}/status`                                                                                                                                                            |
-| `PUT`    | `/admin/products/{id}/images` (the gallery's order and photo tags, whole), `/admin/orders/{id}/items` (an order's composition, whole), `/admin/orders/{id}/discount` (a line's or the order's discount; `null` removes it), `/admin/checklist/marks` (one tick, idempotent)                                    |
-| `POST`   | `/admin/brands/{id}/merge`, `/admin/categories`, `/admin/products`, `/admin/products/{id}/restore`, `/admin/products/{id}/images`, `/admin/catalog/import`, `/admin/cycles`, `/admin/cycles/{id}/close`, `/admin/export/links`, `/admin/orders`, `/admin/orders/{id}/message`, `/admin/checklist/extras`       |
-| `DELETE` | `/admin/categories/{id}`, `/admin/products/{id}` (soft), `/admin/products/{id}/images/{image_id}`, `/admin/cycles/{id}`, `/admin/orders/{id}`, `/admin/checklist/extras/{id}`, `/admin/checklist/marks?cycleId=`                                                                                               |
+| Method   | Path                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`, `/admin/brands`, `/admin/brands/directory`, `/admin/categories` (with `description`), `/admin/products`, `/admin/products/{id}`, `/admin/certificates/designs[/{id}]`, `/admin/certificates` (the register), `/admin/orders`, `/admin/orders/cycles`, `/admin/cycles`, `/admin/cycles/{id}/deletion`, `/admin/checklist`, `/admin/export/orders`, `/admin/export/products`                                                                |
+| `PATCH`  | `/admin/users/{id}/role`, `/admin/brands/{id}`, `/admin/categories/{id}`, `/admin/products/{id}`, `/admin/certificates/designs/{id}`, `/admin/cycles/{id}`, `/admin/orders/{id}/status`                                                                                                                                                                                                                                                                   |
+| `PUT`    | `/admin/products/{id}/images` (the gallery's order and photo tags, whole), `/admin/orders/{id}/items` (an order's composition, whole), `/admin/orders/{id}/discount` (a line's or the order's discount; `null` removes it), `/admin/checklist/marks` (one tick, idempotent)                                                                                                                                                                               |
+| `POST`   | `/admin/brands/{id}/merge`, `/admin/categories`, `/admin/products`, `/admin/products/{id}/restore`, `/admin/certificates/designs`, `/admin/certificates/designs/{id}/restore`, `/admin/certificates/{id}/revoke`, `/admin/certificates/{id}/extend`, `/admin/products/{id}/images`, `/admin/catalog/import`, `/admin/cycles`, `/admin/cycles/{id}/close`, `/admin/export/links`, `/admin/orders`, `/admin/orders/{id}/message`, `/admin/checklist/extras` |
+| `DELETE` | `/admin/categories/{id}`, `/admin/products/{id}` (soft), `/admin/certificates/designs/{id}` (soft), `/admin/products/{id}/images/{image_id}`, `/admin/cycles/{id}`, `/admin/orders/{id}` (`409 order_has_certificates` while the order holds live certificates: cancel it first), `/admin/checklist/extras/{id}`, `/admin/checklist/marks?cycleId=`                                                                                                       |
+
+The `/admin/certificates/designs` rows are described under "Certificate design endpoints" below.
 
 **Promotions** (`require_admin`, like the rows above):
 `GET`/`POST /admin/promotions` (`GET` takes `includeDeleted`), `GET`/`PUT`/`DELETE
@@ -275,7 +282,7 @@ cycle_already_closed      cycle_closed_recently     cycle_has_orders
 cycle_not_closed          cycle_not_found           cycle_orders_changed
 discount_exceeds_total    discount_rounds_to_zero
 export_link_invalid       invalid_refresh_token     invalid_token
-last_order_item           no_active_cycle           not_authenticated
+last_order_item           line_not_discountable     no_active_cycle           not_authenticated
 order_changed             order_discount_no_room    order_has_receipt
 order_item_not_found      order_not_discountable
 order_not_editable        order_not_found           order_not_restorable
@@ -286,6 +293,17 @@ featured_limit_reached
 product_gone              product_image_not_found   product_not_found
 product_has_variants      product_variants_empty    slug_already_exists
 product_moved             slug_in_history
+product_kind_mismatch     certificate_face_value_immutable
+certificate_line_frozen
+face_value_invalid        duplicate_face_value
+certificate_field_not_allowed  certificate_partially_used
+certificate_reserved
+template_not_found         template_image_too_small  template_boxes_invalid
+certificate_pdf_unavailable
+certificate_not_found     certificate_revoked       certificate_valid_until_invalid
+order_has_certificates
+certificate_expired       certificate_empty         certificate_not_payable_by_certificate
+order_has_certificate
 too_many_variants         variant_volume_duplicate
 telegram_account_not_linked                         telegram_auth_expired
 telegram_auth_invalid     telegram_webhook_forbidden
@@ -296,7 +314,7 @@ promotion_code_window_past
 promotion_invalid_rules   promo_code_not_found      promo_code_expired
 promo_code_not_yet_valid  promo_code_already_used   promo_code_conditions_not_met
 promo_code_taken          promo_code_invalid        promo_code_user_not_found
-promo_code_used_this_cycle
+promo_code_used_this_cycle  promo_code_goods_only
 ```
 
 (plus `image_unreadable`, `image_too_large`, `image_too_many_pixels`, `import_file_too_large`,
@@ -358,7 +376,9 @@ former product slug (primary key, so unique) to the product (`product_id`, FK
   the rename: taking the slug over would silently create a twin of the renamed product and kill
   the redirect the history exists for. This matches the old rule for withdrawn products — a
   soft-deleted product keeps its slug too. To free a former slug on purpose, delete its row in
-  the database.
+  the database. A slug that belongs to a certificate design (current or former, live or
+  archived) is a row error too (`_load_certificate_slugs`); the import's own lookups filter
+  `GOODS_ONLY`.
 - Renames made before this table existed left nothing behind. A row can be inserted by hand
   (`INSERT INTO product_slug_history (slug, product_id) VALUES (...)`); nothing checks the old
   slug against `SLUG_PATTERN`, so a legacy slug with a colon works as well.
@@ -375,6 +395,336 @@ it. Both requests run it through `require_search_name` in `catalog/schemas.py`: 
 inner whitespace collapsed, blank → `None`, longer than `MAX_SEARCH_NAME_LENGTH` (60) → 422.
 The import shares `normalize_search_name` and reports the length as a row error; the catalogue
 export writes it as the `searchName` column right after `name`, so it survives the round trip.
+
+## Certificate columns
+
+The business rules of gift certificates are in [domain.md](domain.md#gift-certificates); this
+section and the next ones are the code reference (columns, services, endpoints, error codes).
+
+`products.kind` (the `product_kind` enum, server default `PRODUCT`) and
+`product_variants.face_value_cents` came with `b8c2e4f6a130`, which recreates
+`uq_product_variants_live_key` with that column. It refuses no row the previous release writes,
+but the `Migration guard` reports the unique index, so **the release carrying it needs the
+`[contracting]` marker**; the migration's docstring says why it is safe.
+
+`order_items.product_face_value_cents` (`c4a9e1d27b58`, a plain nullable column, expanding) is
+the line's snapshot of the variant's face value, NULL for goods. It is set in the one place a
+line is built from a variant (`_snapshot_line` in `orders/service.py`, shared by checkout, the customer's add-line, and the admin's new order and order edit), carried into `OrderItemDrop`, `OrderPriceChange`, `DiscountLoss` and
+`LostDiscount`, and exposed as `productFaceValueCents` on the customer and admin order item
+and on the cart item. `product_label(name, volume_ml, shade, face_value_cents)` renders
+«Подарочный сертификат, 3 000 сом» when it is set; the money formatter lives in `app/money.py`
+(`telegram/messages.py` imports it). The purchase list groups by face value too.
+
+`ProductService.create_certificate` / `update_certificate` own the certificate designs
+(`kind = GIFT_CERTIFICATE`), taking `FaceValueSpec` lines (`catalog/results.py`) instead of
+`VariantSpec`, and routing around `_apply_specs`/`_variant_key`, which key on `(volume, shade)`
+for goods only. A face value is a variant priced at itself, with no volume, shade or barcode;
+the product's price is the cheapest. Stock is per face value only (`FaceValueSpec.in_stock`);
+the product's own `in_stock` is derived from the values and is not an editable field. Values are immutable: an update adds, withdraws or revives
+variants by value, and a line addressing an existing variant by `id` with another value raises
+`FaceValueImmutableError`. The goods `update` raises `ProductKindMismatchError` for a
+certificate, and `update_certificate` for goods; goods-only fields in its dict raise
+`CertificateFieldNotAllowedError`. The goods `PATCH /admin/products/{id}` maps
+`ProductKindMismatchError` to `409 product_kind_mismatch`; the certificate endpoints map the
+rest (see "Certificate design endpoints" below).
+
+### The `gift_certificates` table
+
+Migration `63e98f9277df` (expanding: one new table, its enum `gift_certificate_status` and
+indexes) and `app/certificates/models.py` (`GiftCertificate`, imported in `app/models.py`).
+One row is one issued code, self-contained: `code` (`String(16)`, unique, `GIFT-XXXX-XXXX`;
+uniqueness against `promo_codes.code` and `promotions.code` is application code), `face_value_cents`,
+`valid_from`/`valid_until` (CHECK `valid_until > valid_from`), `status` (`ACTIVE` | `REVOKED`;
+expiry is the date, not a status), `revoked_at`, `reminded_at`. The balance is never stored.
+
+- **Links are nullable `SET NULL`** (`product_id`, `variant_id`, `source_order_id`,
+  `source_order_item_id`, `buyer_id`): the code outlives its order, line, design and buyer.
+  The last three are `DEFERRABLE INITIALLY DEFERRED`, otherwise one cascading delete is
+  refused by Postgres. The reachable path is `CyclesService.delete`: deleting a cycle
+  cascades orders -> order_items in one statement, firing two SET NULL actions on one
+  certificate row. The app does not `DELETE FROM users` (erasure anonymises). This is the
+  codebase's first DEFERRABLE FK: a bad buyer/source id fails at commit (in the caller),
+  not at flush; unique indexes are not deferred. Deleting a product together with its
+  variants in one statement is still refused, as for `order_items`; designs are archived,
+  so nothing does it.
+- **Idempotent issuing**: `unit_index` (0..quantity-1) and the partial unique
+  `uq_gift_certificates_live_unit (source_order_item_id, unit_index) WHERE status <> 'REVOKED'`.
+  A revoked certificate frees its unit only for a new payment (another `valid_from`): while the
+  order keeps the same `paid_at`, a revoked code still covers the unit, so nothing re-issues it.
+- Indexes: `buyer_id`, `source_order_id`, and the partial `ix_gift_certificates_active_expiry
+(valid_until) WHERE status = 'ACTIVE'` for the reminder sweep.
+
+### The `order_certificates` table
+
+The part of one order paid with one certificate (`OrderCertificate`; the service is
+`CertificateRedemptionService`, see "Redeeming" below). Columns: `order_id`, `certificate_id`, `amount_cents` (> 0),
+`status` (`RESERVED` | `USED` | `RELEASED`), timestamps. The balance of a certificate stays
+computed: face value minus its live (non-`RELEASED`) rows.
+
+- `order_id` is nullable, `ON DELETE SET NULL`, deferred like `source_order_id` (the owner can
+  delete a single order with `DELETE /admin/orders/{id}`, which has no status guard, and a cycle
+  delete removes orders in one statement). The row survives as spend history and a `USED` row
+  still counts against the balance, so deleting a paid order never restores it; NULLs are
+  distinct in the partial unique index. `certificate_id` is `NO ACTION`: certificates are
+  never deleted, and deleting one that has rows fails instead of restoring a balance.
+- `uq_order_certificates_live_order (order_id) WHERE status <> 'RELEASED'`: one live row per
+  order; a released row is history and frees the slot.
+
+#### Redeeming
+
+`app/certificates/redemption.py`, `CertificateRedemptionService(session)` (mutates and flushes, never
+commits). `OrdersService` owns the customer-facing flow; the service owns the rows.
+
+- `POST /orders/{id}/certificate` (`{revision, code}`) / `DELETE /orders/{id}/certificate?revision=`:
+  the promo-code pair's twin, same gate (`_get_editable`: the customer's own order, PENDING in an open
+  cycle, `revision` current), answers the order. The code is normalised (`GIFT` prefix required, the rest
+  free). `POST /orders/{id}/edit-preview` takes `certificateCode` as the third kind of target (instead of
+  `itemId`/`variantId`, no `quantity`) and answers what applying would lose (`lostPromotions`) and the
+  `certificateCents` it would cover; it is the real edit rolled back, refusals included.
+- Refusals are `CertificateError`s (`code` + `status_code`, like `PromoCodeError`), checked in this
+  order: `409 certificate_not_payable_by_certificate` (the order has a certificate line, read off
+  `product_face_value_cents`), `409 order_has_certificate` (a live row exists), `404 certificate_not_found`
+  (unknown, not `GIFT`-shaped, or `REVOKED`), `409 certificate_expired` (`valid_until <= now`, read after the
+  row lock), `409 certificate_empty` (no available balance). A refusal leaves the order untouched.
+- Applying (`OrdersService.add_certificate`): reserve (`RESERVED` row) -> clear the order's own and every
+  line's admin discount -> `OrderPromotionsService.refresh` (it sees the live row and keeps **only the
+  customer's promo codes**, issued or the owner's; every automatic promotion is released with its gifts, and
+  none joins while the certificate is on) -> recount the total -> `settle`. The discounts that came off are
+  returned as a `CertificateDiscountLoss` and the router queues `notify_certificate_discount_lost` after the
+  commit (the owner is told, like for `notify_discount_lost`). Taking it off (`remove_certificate`) releases the row and recounts like any
+  PENDING edit, so the promotions that still qualify come back; the discounts do not.
+- Amount: `min(available balance, order.total_cents)`, where the total is the one after the promo code.
+  `total_cents` is never lowered by a certificate. `settle(order)` redoes it under the certificate's row
+  lock; `OrdersService._recount`, `add_promo_code` and `remove_promo_code` call it, so it follows every
+  recount **while the order is `PENDING`**; from the bill on it is frozen, whatever happens to the lines.
+  A reservation the total leaves nothing for is released; an expired or revoked certificate keeps what a
+  reservation already holds.
+- Balance: `CertificatesService.balance`/`balances` = `face_value_cents` - the `RESERVED` and `USED` rows
+  (`reserved=False`: `USED` only, which is what the expiry reminder reads, so a code that is only reserved
+  is still reminded about; a `USED` row given back clears `reminded_at`).
+- Locks: **orders first, the certificate last.** `reserve` and `settle` lock the certificate row
+  (`SELECT ... FOR UPDATE`) while the caller holds the order, so two orders racing for one balance queue
+  on the certificate and the second reads what the first left. `release` takes no certificate lock (it only
+  adds to the balance).
+- Release: `release(order, cancelled=True)` on the customer's cancel, the owner's cancel (`update_status`),
+  `drop_product` cancelling an emptied order and the account erasure (`UsersService.delete_account`) frees a
+  `RESERVED` **or `USED`** row and sets `released_by_cancel` (migration `f2d6b8a41c79`); plain `release`
+  (taking the certificate off, `OrdersService.delete`) frees `RESERVED` only. Delete: an unpaid order takes its
+  reservation with it (the row's `order_id` goes NULL like any); a `USED` row stays as history and keeps
+  counting against the balance. Releasing a `USED` row (and `reattach` re-holding one) also clears the
+  certificate's `reminded_at`, since the sweep stamps a code with no `USED` balance as reminded. On a revoked
+  or expired certificate the released amount is not spendable (an extend brings an expired one back); the
+  owner settles that by hand.
+- `mark_used(order)`: `RESERVED` -> `USED`, called where `PromoCodesService.on_paid` is (`PaymentsService.review`
+  accept, `update_status` marking a `CONFIRMED` order paid), whatever the certificate's date or status.
+- `reattach(order)`: back to `PENDING` (`update_status` from `CANCELLED_BY_OWNER`, the customer's `restore`),
+  before the recount: re-reserves the row the cancel released (or flips a live `USED` row) under the
+  certificate lock if it is `ACTIVE`, unexpired and has balance (`min(available, total)`), else drops it.
+- The bill and full coverage: `update_status` settles once before leaving `PENDING` (to `AWAITING_PAYMENT`
+  or `CONFIRMED`), which freezes the amount (`settle` is a no-op past `PENDING`). The bill shows «Оплачено
+  сертификатом GIFT-…: N сом» and «К переводу: M сом» (the receipt caption, the rejection text and the
+  receipt-choice buttons quote the same sum to transfer). An order the certificate covers whole goes
+  `PENDING` -> `CONFIRMED` (`AWAITING_PAYMENT` is redirected there; naming `CONFIRMED` on an order that is not
+  covered is `StatusTransitionError`) with `paid_at` and the same on-paid hooks as any payment (`mark_used`,
+  `PromoCodesService.on_paid`). `OrdersService.paid_now` and `paid_by_certificate` tell the callers (the bot
+  handler, the admin router), who pass them to `notify_order_status` after the commit: only that transition
+  is announced as «оплачена сертификатом» (a hand-marked payment after an edit lowered the total is a normal
+  one). `OrderResponse` and `AdminOrderResponse` carry `certificate` (`code`, `amountCents`).
+
+`app/certificates/` (`CertificatesService(session)`, mutates and flushes, never commits):
+`issue(order, item, unit_index, *, valid_from, valid_until)` creates one row from the order line
+(face value from `order_items.product_face_value_cents`; `NotACertificateLineError` for goods)
+and returns it, or **`None` when that unit is covered** (a live certificate, or one of any status with `valid_from` equal to this payment's `paid_at`) - so a caller
+notifies exactly what the call returned. The check goes first, the partial unique index
+backs it inside a savepoint, so a racing verdict and sweep cannot duplicate. `await revoke(c)` (flushes) sets
+`REVOKED`/`revoked_at` (False if already). Reads: `get_by_code(raw, for_update=)` (accepts
+any typed form), `get(id, for_update=)`, `list_for_buyer`, `list_for_order` (grouped by line, units
+ascending, a re-issued unit after its revoked predecessor). `revoke` expects a row locked by
+`get`/`get_by_code` with `for_update=True`. `issue` raises `ValueError` for an item of another
+order, a unit outside `0 <= unit < quantity` or an empty validity window, and re-raises any
+`IntegrityError` that is not a unique violation. The code string comes from
+`generate_certificate_code()` (8 characters of the promo-code alphabet, `secrets`) and is
+retried (5 tries) while `code_string_taken` - which now covers `promo_codes.code`,
+`promotions.code` and `gift_certificates.code` - says it is held.
+`on_paid(order)` issues a code for every unit of every certificate line (`valid_from = order.paid_at`,
+`valid_until = certificate_valid_until(paid_at)`, i.e. the end of the day (23:59:59.999999 in
+`CYCLE_TIMEZONE`, stored in UTC, inclusive) that is `add_months(paid_at, 3)` in shop time - own
+month arithmetic, no `dateutil` dependency, day clamped) and returns only the rows it created;
+it raises `ValueError` when `order.paid_at` is unset (callers stamp it first). A code the sweep
+issues late keeps the payment's window - validity runs from `paid_at`, not from issue.
+Call sites: `PaymentsService.review` on accept (`ReviewedReceipt.issued_certificates`) and
+`OrdersService.update_status` for an order marked paid by hand (`OrdersService.issued_certificates`),
+both next to `PromoCodesService.on_paid`, before the commit. `on_unpaid(order)` revokes the order's `ACTIVE` certificates (locked `FOR UPDATE` by
+`source_order_id`), returns those revoked, leaves `REVOKED` ones alone, and raises
+`CertificatePartiallyUsedError` (carrying the blocking certificates) _before revoking anything_
+when `_is_used` says any was spent from or is held for an open order (any non-`RELEASED` `order_certificates` row). `OrdersService.update_status`
+calls it on a change to `CANCELLED_BY_OWNER` or `PENDING`, last, after the status and promotion writes (order first, certificates last); the refusal is all-or-nothing only because callers roll back instead of committing, so a new caller must do the same and commit or queue nothing before the raise. The router
+and the bot's order button map the error to `409 certificate_partially_used` / an alert.
+`design_names(product_ids)` maps design ids to names (archived designs included) for the buyer's list.
+
+`issue_missing(limit=SWEEP_BATCH)` /
+`issue_missing_certificates(session)` is the sweep: orders in `PAID_STATUSES` with `paid_at`
+set and a line with an uncovered unit (no live code and none for this payment), each locked
+`FOR UPDATE` inside a savepoint and passed to `on_paid`; a failing order is logged and skipped,
+so it cannot block the batch. Revoking a code therefore never makes the sweep hand out another.
+The scheduler job `certificate_sweep` (`_run_certificate_sweep`) commits and logs what it issued.
+
+`normalize_certificate_code(raw)` turns `giftabcdefgh`, `GIFT.ABCD.EFGH` or `gift abcd efgh`
+into `GIFT-ABCD-EFGH`, or `None` if it cannot be one. The `GIFT` prefix is required (case,
+separators, full-width and Cyrillic look-alike letters are tolerated), so a bare 8-character
+body is never a certificate and cannot be confused with a promo code.
+
+#### The buyer's list
+
+`GET /me/certificates` (`certificates/router.py`, `get_current_user`, like `/me/promo-codes`; the global
+rate limiter applies) returns `CertificateResponse[]` for `buyer_id == caller`, newest first (`list_for_buyer`).
+Other buyers' codes never appear. Not paginated. Fields (camelCase): `id`, `code`, `faceValueCents`, `balanceCents`
+(`CertificatesService.balance`), `validFrom`, `validUntil`, `status` (`ACTIVE`|`REVOKED`, stored), `state`
+(derived at answer time: `REVOKED`, else `EXPIRED` when `validUntil <= now`, else `SPENT` when the balance is 0,
+else `ACTIVE`), `designName` (null when the design row is gone), `sourceOrderId` (null when the order was
+deleted), `pdfAvailable` (the design has a template, so the PDF below exists), `uses` (`{orderId, isOwnOrder, amountCents, status RESERVED|USED, createdAt}`, newest first, read from
+the live `order_certificates` rows by `CertificatesService.uses_for`: `RELEASED` rows are not listed. `isOwnOrder`
+is true only when the caller placed the order; for anyone else's - a recipient's, or one deleted since - `orderId`
+is null and `isOwnOrder` false, so the buyer gets a date, an amount and a status and no order id, number, name or
+contents. The balance counts the same rows (RESERVED and USED), so it matches `balance()`) and `createdAt`. Revoked and expired codes stay in the list so the buyer sees why a code
+stopped working; the site groups by `state`.
+
+`GET /me/certificates/{id}/pdf` (`attachment`, `application/pdf`, `Cache-Control: private, no-store`) draws the
+certificate's code, face value and `validUntil` over its design's template (`pdf_service.build_pdf_for`, off the
+event loop with `anyio.to_thread`). It is **built on request and never stored**: the expiry can be extended and the
+owner can swap the picture, so a stored file would go stale. Another buyer's id is the same `404 certificate_not_found`
+as an unknown one (ids cannot be probed); a design without a template, or whose picture file is gone from storage, is
+`404 certificate_pdf_unavailable`. The API does not refuse revoked or expired certificates, but the site offers «Скачать PDF» only for active ones. The same
+`build_pdf_for` feeds the bot's document ([telegram.md](telegram.md)); `designs_with_template` answers `pdfAvailable`
+for a whole list in one query.
+
+#### The admin register
+
+`admin_router` in `certificates/router.py` (`require_admin`; the `/admin/certificates/designs...` routes of
+the design endpoints are separate and do not clash). Bodies and fields are camelCase.
+
+- `GET /admin/certificates` - every issued certificate, newest first, paginated like `/admin/orders`
+  (`page`, `pageSize` 1-100, default 20) into `{items, total, page, pageSize, summary}`. Filters:
+  `state` (`ACTIVE` | `EXPIRED` | `REVOKED` | `SPENT`, the derived state in SQL: ACTIVE = stored ACTIVE,
+  `valid_until > now` and a balance left, EXPIRED = stored ACTIVE and `valid_until <= now`; SPENT = stored ACTIVE, unexpired, with nothing left after the `RESERVED` and `USED` rows),
+  `buyerId` (exact user), `buyer` (part of the buyer's name or phone, wildcards escaped) and `code` (a typing
+  that normalises to a certificate code is an exact match, anything else is a part of one, hyphens and spaces
+  ignored). An item is the buyer's `CertificateResponse` plus `buyer` (`{id, name, phone}`, null when the link is
+  gone); `designName` and `sourceOrderId` are already in it. `summary` is `{activeCount, outstandingCents}` over the
+  whole register, whatever the filters: `activeCount` and `outstandingCents` count the live certificates with a balance above zero (ACTIVE, not expired) and
+  sum face value less the `RESERVED` and `USED` rows (`CertificatesService.outstanding`).
+- `POST /admin/certificates/{id}/revoke`, body `{"remainder": false}` (optional) - locks the row, revokes it,
+  answers the updated row. Idempotent: an already revoked one is 200 and `revoked_at` is kept. One spent from
+  (`_is_used`: any non-`RELEASED` `order_certificates` row, a reservation included) is `409 certificate_partially_used` unless `remainder` is true, the
+  owner's explicit «отозвать остаток», which forfeits what is left. A reservation held by an open order
+  (`RESERVED` row) is `409 certificate_reserved` either way, until that order is paid or cancelled. Unknown id: `404 certificate_not_found`.
+- `POST /admin/certificates/{id}/extend`, body `{"validUntil": "YYYY-MM-DD"}` - valid through the end of that day
+  in the shop's timezone (`end_of_shop_day`, the same rule as issuing), `reminded_at` cleared. Works on an expired
+  one; `409 certificate_revoked` for a revoked one; `422 certificate_valid_until_invalid` when that day is already
+  over or more than five years ahead. An earlier date than the current validity is accepted (the owner may shorten).
+
+The buyer is not messaged about either action; the owner settles it with them. Both commit in the router.
+
+### Certificate design endpoints
+
+`app/catalog/certificates_router.py`, all owner-only (`require_admin`), prefix
+`/admin/certificates/designs`. Bodies are camelCase (`CamelModel`) with `extra="forbid"`: a
+goods-only field (`brand`, `categoryId`, `volumeMl`, `variants`, ...) is a pydantic 422, not
+silently ignored. Schemas live in `catalog/certificate_schemas.py`.
+
+| Method   | Path                       | Does                                                                                             |
+| -------- | -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `GET`    | `.../designs`              | every design, live first then newest first; `?includeDeleted=true` adds archived. No paging      |
+| `POST`   | `.../designs`              | create: `name`, `slug`, `description`/`descriptionHtml`, `searchName`, `altNames`, `faceValues`  |
+| `GET`    | `.../designs/{id}`         | one live design; `?includeDeleted=true` also an archived one (the admin's read-only view)        |
+| `PATCH`  | `.../designs/{id}`         | same fields, all optional; `faceValues` is a full replacement when present                       |
+| `DELETE` | `.../designs/{id}`         | archive (soft delete); drops the design from orders still awaiting confirmation (`drop_product`) |
+| `POST`   | `.../designs/{id}/restore` | un-archive; returns the design                                                                   |
+
+A face value line is `{id?, faceValueCents, inStock}`; the response lists them as
+`faceValues: [{id, faceValueCents, inStock}]` beside `priceCents` (the cheapest), `inStock`
+(any value is), `images`, `deletedAt`, `createdAt`, `updatedAt`. A `PATCH` that withdraws
+values runs `OrdersService.drop_variants` and, after the commit, `notify_orders_item_dropped`,
+like the goods `PATCH` - without the repricing and renaming, since a value is never edited.
+
+#### The PDF template of a design
+
+`certificates/template_router.py` (same prefix, owner-only), `template_service.py`,
+`template.py` (boxes), `pdf.py` (builder). A design's template is one row of
+`gift_certificate_templates` (migration `a3f7c1d9e582`, expanding: a new table, unique on
+`product_id`): `image_url`, `width_px`/`height_px` and `boxes` (JSONB).
+
+| Method   | Path                      | Does                                                                                           |
+| -------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET`    | `.../{id}/template`       | `{imageUrl, widthPx, heightPx, boxes}`; `404 template_not_found` without one                   |
+| `PUT`    | `.../{id}/template`       | multipart `file`: first upload (default boxes) or replacement (boxes kept, old file discarded) |
+| `PUT`    | `.../{id}/template/boxes` | `{code, faceValue, expiry}` replaced whole; `422 template_boxes_invalid`                       |
+| `DELETE` | `.../{id}/template`       | drops the row and the file (after the commit)                                                  |
+| `GET`    | `.../{id}/preview.pdf`    | sample: `GIFT-XXXX-XXXX`, the first face value in display order, an expiry three months out    |
+
+Reads (`GET` template, `preview.pdf`) accept an archived design, so its template stays visible; `PUT`/`DELETE` need a live one (`404 product_not_found`).
+The picture goes through `read_image` like a product photo (JPEG/PNG/WebP, 15 MB, pixel ceiling,
+re-encoded, stored in the `uploads` volume), plus `422 template_image_too_small` below 400 px on
+the short side. A box is `{x, y, w, h, fontSize, color, align, bold}`: `x`/`y`/`w`/`h` are fractions
+of the image from the top left and must stay inside it, `fontSize` is a fraction of the image
+height (0.005..0.2), `color` is `#RRGGBB`, `align` is `left|center|right`.
+
+`build_certificate_pdf(image, boxes, texts)` is a pure function over bytes: the page is the
+picture's aspect with its longer side at A4's 842 pt, the picture is drawn over the whole page
+(flattened onto white if it has alpha), and each text is placed in its box, vertically centred and
+shrunk (never below 6 pt) when it is wider than the box. The face value is written by
+`format_price` (`3 000 сом`), the expiry as `dd.mm.yyyy` in the shop's timezone. Cyrillic needs a
+real font: DejaVu Sans (Regular and Bold) is **vendored** in `app/certificates/fonts/` with its
+licence (`LICENSE-DejaVu.txt`), so the image, `uv run` and the tests all find it with nothing
+installed on the host. `reportlab` draws, `pypdf` reads it back in tests.
+
+An id of the other kind answers `409 product_kind_mismatch` on every route of the designs
+router. The goods side is the mirror: `GET /admin/products` lists `kind = PRODUCT` only
+(`includeDeleted` and `total` included), and `GET`/`PATCH`/`DELETE /admin/products/{id}` and
+`POST /admin/products/{id}/restore` answer `409 product_kind_mismatch` for a design, before
+any write, IndexNow submit or order drop. `ProductService.soft_delete` and
+`restore` take a `kind` (goods by default; the designs router passes `GIFT_CERTIFICATE`).
+`get_by_id` takes an optional `kind`: without one it answers for either kind, which the PATCH
+(refused in `update`) and image routes rely on, and the goods `GET` passes `PRODUCT`. The
+image endpoints are kind-agnostic by design. An unknown id, or an archived one
+without `includeDeleted` on `GET`, is `404 product_not_found`. Codes: `slug_already_exists`/`slug_in_history` (409),
+`product_variants_empty`/`too_many_variants` (409), `face_value_invalid` (422, not positive,
+above `MAX_PRICE_CENTS`, or not a whole number of soms - `% 100 != 0`), `duplicate_face_value` (422), `certificate_face_value_immutable`
+(409, an `id` sent with another amount). `certificate_field_not_allowed` is the service's
+refusal and is unreachable over HTTP while the schemas forbid extra fields.
+
+**Photos have no endpoints of their own**: a design's gallery is managed through
+`/admin/products/{id}/images` (upload, `PUT` arrange, `DELETE`), which look the product up by id
+without regard to kind. A design has no volume or shade, so the photo tags stay empty (a tag
+would be `409 image_variant_unknown`). A design's page is announced to IndexNow like a product's
+(`submit_urls(product_urls(...))` in a background task after the commit on create, `DELETE` and
+restore, `[slug, old_slug]` on `PATCH`).
+
+### Public certificate endpoints
+
+`GET /certificates` (`public_router` in `certificates_router.py`, no auth, not paginated):
+the live designs that have at least one live face value, **newest first** (the admin list's
+order, archived ones excluded). Each is a `PublicCertificateResponse`: `id`, `name`, `slug`,
+`description`, `descriptionHtml`, `priceCents` (the cheapest face value), `inStock` (any
+value is), `images` (same shape as the goods', hidden photos left out) and `faceValues`
+`[{id, faceValueCents, inStock}]` in the owner's order. `faceValues[].id` is the **variant
+id**, which is what `POST /cart/items` takes. An out-of-stock value is listed with
+`inStock: false`, as goods list an unavailable volume. There is no caching layer or ETag on
+the public catalogue endpoints, so none was added here.
+
+Certificates are **excluded from the storefront catalogue**: `GET /products` (every filter, sort
+and the `total`), `GET /search/suggest` (products, brands, categories) and the public brand
+names, counts and directory skip them. The condition is `GOODS_ONLY` in `catalog/models.py`
+(`Product.kind == PRODUCT`); `ProductService._filtered_query(goods_only=True)` applies it for
+the public listing and suggest, and any new storefront query over `products` must reuse it.
+The admin goods listing (`/admin/products`) applies it too; designs have `/admin/certificates/designs`. There is no facets endpoint:
+the filters are computed from the listing and the directories above.
+
+A design's page is the ordinary `GET /products/{slug}` (same
+404/410/`product_moved` answers, slug history included): `ProductResponse.kind` is `PRODUCT` or `GIFT_CERTIFICATE`,
+and each variant carries `faceValueCents` (null for goods; equal to `priceCents` for a
+design). Putting a face value in the cart needs no special case: it is a variant with no
+volume or shade, and an open cycle is required like for any product (`no_active_cycle`).
 
 ## Variant barcode
 
@@ -636,8 +986,17 @@ revoked ones too). `CartResponse.promotions`: `applied`, `hints` («ещё N с�
 `itemsDiscountCents`, `orderDiscountCents`, `discountCents`, `payableCents`; `totalCents`
 stays price × quantity. The block is in every cart answer, the guest `POST /cart/preview`
 too (a guest has joined nothing, so "once per customer" only shows after sign-in).
-`POST /cart/promo-code/check` answers `code`, `discountCents`, `gifts`, `cartTotalCents`,
-`payableCents` and `promotions` counted with the code. `GET /admin/checklist` gets
+`POST /cart/promo-code/check` answers `kind` (`PROMO_CODE` | `CERTIFICATE`), then for a promo
+code `code`, `discountCents`, `gifts`, `cartTotalCents`, `payableCents` and `promotions` counted
+with the code; for a gift certificate `certificate` (`code`, `amountCents` it would cover now,
+`validUntil`), `code` null and the sums the cart's own. The one field is told apart by
+`normalize_certificate_code` (`GIFT` prefix required; case, spaces and separators free): a
+string that normalises is a certificate and answers `CertificateError`s (`certificate_*`,
+`order_has_certificate`), anything else is a promo code. `checkout` takes `promoCode` and
+`certificateCode`: a `promoCode` that reads as a certificate is moved to the certificate slot
+(one field on the site), `certificateCode` serves a client with both; both certificate-shaped is
+`409 order_has_certificate`. A promo code on a cart or order of certificates only is
+`409 promo_code_goods_only`. `GET /admin/checklist` gets
 `customGifts`.
 
 **Error codes**
@@ -655,9 +1014,10 @@ too (a guest has joined nothing, so "once per customer" only shows after sign-in
 | `promo_code_already_used`       | 409    | `USED`, or `RESERVED` by another order; for an owner code, every use spent.                                                                                                         |
 | `promo_code_used_this_cycle`    | 409    | An owner code with uses left that an order of the customer's in this cycle already holds (a lost race for the index too).                                                           |
 | `promo_code_conditions_not_met` | 409    | Including an empty cart.                                                                                                                                                            |
+| `promo_code_goods_only`         | 409    | A promo code on a cart or order of gift certificates only (a mixed one is fine); instead of `promo_code_conditions_not_met`.                                                        |
 | `order_has_promo_code`          | 409    | `POST /orders/{id}/promo-code` on an order already holding a code.                                                                                                                  |
 | `promo_code_taken`              | 409    | Owner code string used by another owner code (archived too) or an issued one.                                                                                                       |
-| `promo_code_invalid`            | 422    | Owner code string is not 4-16 characters after removing whitespace.                                                                                                                 |
+| `promo_code_invalid`            | 422    | Owner code string is not 4-16 characters after removing whitespace, or starts with `GIFT-` / reads as a certificate code (`GIFTXXXXXXXX`).                                          |
 | `promo_code_user_not_found`     | 422    | One of the newly given `assignedUserIds` is unknown or an erased account.                                                                                                           |
 
 Structural mistakes in the rules (an unknown type, a percent over 100, two `PROMO_CODE`

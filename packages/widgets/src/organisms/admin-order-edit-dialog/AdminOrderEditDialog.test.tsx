@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { AdminOrderEditDialog } from '.'
 import { formatPrice } from '../../atoms/price'
@@ -140,5 +140,58 @@ describe('AdminOrderEditDialog', () => {
     expect(
       screen.getAllByText((_, element) => element?.textContent === formatPrice(full))
     ).not.toHaveLength(0)
+  })
+
+  describe('замороженный сертификат', () => {
+    const withLines = (isFrozen: boolean): ReturnType<typeof feedAdminOrderEditDialog> => {
+      const props = feedAdminOrderEditDialog()
+      const [first, ...rest] = props.lines
+
+      return {
+        ...props,
+        lines: [
+          {
+            ...(first as NonNullable<typeof first>),
+            productName: 'Сертификат',
+            productFaceValueCents: 300_000,
+            ...(isFrozen ? { isFrozen } : {}),
+          },
+          ...rest.filter(line => line.itemId === null),
+        ],
+      }
+    }
+
+    it('без счётчика и кнопки убрать, с пояснением внутри строки', () => {
+      const props = withLines(true)
+
+      renderWidget(<AdminOrderEditDialog {...props} />)
+
+      const note = screen.getByText('Заявка оплачена - изменить можно отзывом')
+      const row = screen.getByRole('link', { name: /Сертификат/ }).closest('div[class]')
+        ?.parentElement?.parentElement as HTMLElement
+
+      expect(within(row).getByText('Заявка оплачена - изменить можно отзывом')).toBe(note)
+      expect(within(row).getByText(/^\d+ шт ×$/)).toBeTruthy()
+      expect(screen.queryByRole('group', { name: /^Количество: Сертификат/ })).toBeNull()
+      expect(screen.queryByRole('button', { name: /Убрать из заявки: Сертификат/ })).toBeNull()
+      expect(screen.getByRole('group', { name: /^Количество: Сыворотка/ })).toBeTruthy()
+    })
+
+    it('после удаления последней обычной строки фокус остаётся в окне', async () => {
+      const user = userEvent.setup()
+
+      renderWidget(<AdminOrderEditDialog {...withLines(true)} />)
+      await user.click(screen.getByRole('button', { name: /Убрать из заявки: Сыворотка/ }))
+
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.activeElement?.closest('a[href], button')).not.toBeNull()
+    })
+
+    it('обычная строка остаётся со счётчиком и кнопкой убрать', () => {
+      renderWidget(<AdminOrderEditDialog {...withLines(false)} />)
+
+      expect(screen.queryByText('Заявка оплачена - изменить можно отзывом')).toBeNull()
+      expect(screen.getByRole('button', { name: /Убрать из заявки: Сертификат/ })).toBeTruthy()
+    })
   })
 })

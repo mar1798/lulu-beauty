@@ -7,8 +7,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.catalog.models import Product
+from app.catalog.models import GOODS_ONLY, Product, ProductKind
 from app.catalog.serializers import product_response
+from app.catalog.service import ProductKindMismatchError
 from app.common.limits import MAX_WISHLIST_ITEMS
 from app.wishlist.models import WishlistItem
 from app.wishlist.schemas import (
@@ -47,6 +48,8 @@ class WishlistService:
         product = await self._session.get(Product, product_id)
         if product is None or product.deleted_at is not None:
             raise ProductNotFoundError
+        if product.kind != ProductKind.PRODUCT:
+            raise ProductKindMismatchError
 
         existing = await self._find_item(user_id, product_id)
         if existing is None:
@@ -69,8 +72,8 @@ class WishlistService:
     async def preview(self, product_ids: Sequence[uuid.UUID]) -> GuestWishlistResponse:
         """A guest's saved products, as the catalogue has them now.
 
-        Withdrawn products drop out, as they do from a stored wishlist; the order is the
-        one the guest's browser sent.
+        Withdrawn products drop out, as they do from a stored wishlist, and so do
+        certificate designs (never saved); the order is the one the guest's browser sent.
         """
         products = await self._live_products(product_ids)
         by_id = {product.id: product for product in products}
@@ -89,6 +92,9 @@ class WishlistService:
         nothing. Past the cap the rest is dropped instead of refusing the whole merge:
         an account already near the cap is better served by the products that fit than by
         none. The guest's newest picks are the ones that get the room.
+
+        A certificate design in the guest's list is skipped silently, like a withdrawn
+        product: refusing the whole merge would cost the customer their other picks.
 
         `created_at` is set here rather than left to the column default: that default is
         `now()`, the transaction's start, so every merged row would share one timestamp
@@ -134,7 +140,7 @@ class WishlistService:
             return []
         result = await self._session.execute(
             select(Product)
-            .where(Product.id.in_(product_ids), Product.deleted_at.is_(None))
+            .where(Product.id.in_(product_ids), Product.deleted_at.is_(None), GOODS_ONLY)
             .options(selectinload(Product.images), selectinload(Product.variants))
         )
         return result.scalars().all()
@@ -170,7 +176,7 @@ class WishlistService:
         result = await self._session.execute(
             select(WishlistItem, Product)
             .join(Product, Product.id == WishlistItem.product_id)
-            .where(WishlistItem.user_id == user_id, Product.deleted_at.is_(None))
+            .where(WishlistItem.user_id == user_id, Product.deleted_at.is_(None), GOODS_ONLY)
             .order_by(WishlistItem.created_at.desc())
             # Variants too: the card shows "от N ₽" once a product is sold in several,
             # and `product_response` reads them.

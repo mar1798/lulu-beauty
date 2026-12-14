@@ -20,6 +20,7 @@
  * страны некорейских марок, - нет и тут.
  */
 
+import { CERTIFICATES_NAME, CERTIFICATES_PATH } from '@/utils/certificatePaths'
 import { BRANDS_HUB, BRANDS_PATH, brandPath, isListedBrandIndexable } from '@/utils/brandPages'
 import { INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/utils/contacts'
 import { ABOUT_PAGE, CONTACTS_PAGE, DELIVERY_PAGE } from '@/utils/infoPages'
@@ -47,6 +48,8 @@ export interface ILlmsTxtInput {
   /** Адрес сайта без завершающего `/` (`NEXT_PUBLIC_SITE_URL`). */
   siteUrl: string
   bot: ILlmsBot | null
+  /** Есть ли дизайны сертификатов: нет - ссылки на пустую `/certificates` нет. */
+  hasCertificates?: boolean
   /** Список `GET /brand-pages`; в файл попадают только индексируемые. Пусто - раздела нет. */
   brands: readonly {
     name: string
@@ -78,7 +81,12 @@ function section(title: string, lines: readonly string[]): string {
   return [`## ${title}`, '', ...lines].join('\n')
 }
 
-export function buildLlmsTxt({ siteUrl, bot, brands }: ILlmsTxtInput): string {
+export function buildLlmsTxt({
+  siteUrl,
+  bot,
+  brands,
+  hasCertificates = false,
+}: ILlmsTxtInput): string {
   const url = (path: string): string => `${siteUrl}${path}`
   const botName = bot === null ? 'Telegram-бот магазина' : `Telegram-бот ${bot.handle}`
 
@@ -119,6 +127,15 @@ export function buildLlmsTxt({ siteUrl, bot, brands }: ILlmsTxtInput): string {
     link(ABOUT_PAGE.name, url(ABOUT_PAGE.path), ABOUT_PAGE.description),
     link(CONTACTS_PAGE.name, url(CONTACTS_PAGE.path), CONTACTS_PAGE.description),
     link(BRANDS_HUB.name, url(BRANDS_PATH), 'бренды каталога с русскими написаниями'),
+    ...(hasCertificates
+      ? [
+          link(
+            CERTIFICATES_NAME,
+            url(CERTIFICATES_PATH),
+            'сертификат выбранного номинала; код приходит в Telegram-боте после оплаты и действует 3 месяца'
+          ),
+        ]
+      : []),
   ])
 
   const brandLines = brands

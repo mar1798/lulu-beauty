@@ -23,7 +23,10 @@ describe('PromoCodeField', () => {
 
     renderWidget(<PromoCodeField {...feedPromoCodeField()} value="K7M2XQ9R" onApply={onApply} />)
     await userEvent.click(screen.getByRole('button', { name: 'Применить' }))
-    await userEvent.type(screen.getByRole('textbox', { name: 'Промокод' }), '{Enter}')
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Промокод или сертификат' }),
+      '{Enter}'
+    )
 
     expect(onApply).toHaveBeenCalledTimes(2)
   })
@@ -60,5 +63,54 @@ describe('PromoCodeField', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Убрать' }))
     expect(onRemove).toHaveBeenCalledOnce()
+  })
+
+  it('принятый сертификат - вторая строка с суммой и кнопкой «Снять», поле остаётся для промокода', async () => {
+    const onRemoveCertificate = vi.fn()
+
+    renderWidget(
+      <PromoCodeField
+        {...feedPromoCodeField()}
+        appliedCertificate={{ code: 'GIFT-ABCD-EFGH', amountCents: 150_000 }}
+        onRemoveCertificate={onRemoveCertificate}
+      />
+    )
+
+    expect(screen.getByText('Сертификат GIFT-ABCD-EFGH')).toBeInTheDocument()
+    expect(screen.getByText(/Оплатит: 1\s?500 сом/)).toBeInTheDocument()
+    expect(screen.getByRole('textbox')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Снять' }))
+    expect(onRemoveCertificate).toHaveBeenCalledOnce()
+  })
+
+  it('когда заняты оба слота, поля ввода нет', () => {
+    renderWidget(
+      <PromoCodeField
+        {...feedPromoCodeField()}
+        applied={{ code: 'K7M2XQ9R', discountCents: 0, description: 'Подарок' }}
+        appliedCertificate={{ code: 'GIFT-ABCD-EFGH', amountCents: 150_000 }}
+      />
+    )
+
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Убрать' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Снять' })).toBeInTheDocument()
+  })
+
+  it('заявка с промокодом и свободным слотом сертификата: подборки промокодов нет', () => {
+    renderWidget(
+      <PromoCodeField
+        {...feedPromoCodeField()}
+        applied={{ code: 'K7M2XQ9R', discountCents: 52_000, description: 'Скидка 15%' }}
+        appliedCertificate={null}
+        options={[]}
+        allCodesHref={undefined}
+      />
+    )
+
+    expect(screen.getByRole('textbox', { name: 'Промокод или сертификат' })).toBeInTheDocument()
+    expect(screen.queryByText('Ваши промокоды')).toBeNull()
+    expect(screen.queryByText('Все мои промокоды')).toBeNull()
   })
 })

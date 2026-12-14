@@ -6,6 +6,7 @@ import { EmptyState } from 'widgets/molecules'
 import { CartPanel } from 'widgets/organisms'
 import { CartTemplate } from 'widgets/templates'
 import { useToast } from 'widgets/contexts'
+import { lineName } from 'widgets/utils'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { CartStockings, CartTree, Decor } from '@/seasonal/NewYear'
 import { EditableOrderNotice } from '@/components/EditableOrderNotice'
@@ -101,7 +102,7 @@ const CartPage: React.FC = () => {
       // и тост существует затем, чтобы это можно было отменить.
       tone: 'warning',
       title: 'Товар убран из корзины',
-      subject: item?.productName,
+      subject: item === undefined ? undefined : lineName(item),
       action: {
         label: 'Вернуть',
         onAction: () => {

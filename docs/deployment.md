@@ -13,26 +13,27 @@ serverless and scale-to-zero don't fit, and horizontal scaling isn't needed yet.
 
 ## Already done (in the repository)
 
-| File                                   | Purpose                                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/api/Dockerfile`                  | Backend image. Build context is `apps/api` itself. Runs `alembic upgrade head` on start                                        |
-| `apps/api/.dockerignore`               | For the backend context: `.venv`, caches, the local `uploads/`                                                                 |
-| `apps/website/Dockerfile`              | Frontend image. Build context is the **repository root** (Next compiles `widgets` from source)                                 |
-| `.dockerignore`                        | For the frontend context, i.e. the whole repo: keeps `.git`, `node_modules`, `.env*` out of the image                          |
-| `docker-compose.prod.yml`              | The production stack: `db`, `api`, `website`, `caddy` — images come prebuilt from GHCR                                         |
-| `docker-compose.prod.build.yml`        | Override that builds those two images on the server instead of pulling them (`release.sh --build`)                             |
-| `deploy/Caddyfile`                     | Routes and automatic TLS                                                                                                       |
-| `deploy/.env.prod.example`             | Template for every production variable (copied to `.env.prod` at the root)                                                     |
-| `deploy/backup.sh`                     | Backs up the database and photos, verifies and rotates the archives, uploads via `rclone`, checks free disk, pings the monitor |
-| `deploy/restore.sh`                    | Restores from those archives, keeping a safety copy of the current state                                                       |
-| `deploy/health-watch.sh`               | Checks the site every 5 minutes and pings healthchecks.io (Step 10)                                                            |
-| `deploy/release.sh`                    | Deploys a release by tag: backup, pull, wait for `healthy`, check `/health`, write the log (see "Releases")                    |
-| `deploy/watch-release.sh`              | From cron: notices an approved release on GitHub, runs `release.sh`, reports the outcome (see "Releases")                      |
-| `apps/website/next.config.js`          | `output: 'standalone'`, security headers, the `/files/*` rewrite — nothing to change here                                      |
-| `.github/scripts/check-migrations.py`  | Reports contracting operations in a release's migrations; used by the guard, runnable by hand                                  |
-| `.github/workflows/release-tag.yml`    | On a merge into `master`: checks the migrations, tags it, builds both images into GHCR, prunes the old ones                    |
-| `.github/workflows/release-deploy.yml` | Checks the release, waits for your approval, moves `refs/deploy/current` — the only manual step                                |
-| `.gitignore`                           | Contains `.env.prod`, so secrets never reach git                                                                               |
+| File                                   | Purpose                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/Dockerfile`                  | Backend image. Build context is `apps/api` itself. Runs `alembic upgrade head` on start                                          |
+| `apps/api/app/certificates/fonts/`     | DejaVu Sans (Regular, Bold) and its licence: the gift certificate PDF's Cyrillic font. In git, so the image has it from `COPY .` |
+| `apps/api/.dockerignore`               | For the backend context: `.venv`, caches, the local `uploads/`                                                                   |
+| `apps/website/Dockerfile`              | Frontend image. Build context is the **repository root** (Next compiles `widgets` from source)                                   |
+| `.dockerignore`                        | For the frontend context, i.e. the whole repo: keeps `.git`, `node_modules`, `.env*` out of the image                            |
+| `docker-compose.prod.yml`              | The production stack: `db`, `api`, `website`, `caddy` — images come prebuilt from GHCR                                           |
+| `docker-compose.prod.build.yml`        | Override that builds those two images on the server instead of pulling them (`release.sh --build`)                               |
+| `deploy/Caddyfile`                     | Routes and automatic TLS                                                                                                         |
+| `deploy/.env.prod.example`             | Template for every production variable (copied to `.env.prod` at the root)                                                       |
+| `deploy/backup.sh`                     | Backs up the database and photos, verifies and rotates the archives, uploads via `rclone`, checks free disk, pings the monitor   |
+| `deploy/restore.sh`                    | Restores from those archives, keeping a safety copy of the current state                                                         |
+| `deploy/health-watch.sh`               | Checks the site every 5 minutes and pings healthchecks.io (Step 10)                                                              |
+| `deploy/release.sh`                    | Deploys a release by tag: backup, pull, wait for `healthy`, check `/health`, write the log (see "Releases")                      |
+| `deploy/watch-release.sh`              | From cron: notices an approved release on GitHub, runs `release.sh`, reports the outcome (see "Releases")                        |
+| `apps/website/next.config.js`          | `output: 'standalone'`, security headers, the `/files/*` rewrite — nothing to change here                                        |
+| `.github/scripts/check-migrations.py`  | Reports contracting operations in a release's migrations; used by the guard, runnable by hand                                    |
+| `.github/workflows/release-tag.yml`    | On a merge into `master`: checks the migrations, tags it, builds both images into GHCR, prunes the old ones                      |
+| `.github/workflows/release-deploy.yml` | Checks the release, waits for your approval, moves `refs/deploy/current` — the only manual step                                  |
+| `.gitignore`                           | Contains `.env.prod`, so secrets never reach git                                                                                 |
 
 The root `docker-compose.yml` (no suffix) is the **development** one: it brings
 up only `db` and `api` for local work. Production never uses it, which is why
@@ -803,8 +804,9 @@ of preparing a release.
   the release adds or changes goes through
   `.github/scripts/check-migrations.py`, which parses the file and looks inside
   `upgrade()` for `op.drop_column`, `op.drop_table`, `op.drop_constraint`,
-  `op.rename_table`, and for an `op.alter_column` that renames or sets
-  `NOT NULL`. A hit fails the run before anything is named or built — the
+  `op.rename_table`, and for an `op.alter_column` that renames, sets
+  `NOT NULL`, drops a server default (`server_default=None`) or changes a type
+  in any way but widening it. A hit fails the run before anything is named or built — the
   rollback rule below is easier to keep when it is checked than when it is
   remembered.
 
@@ -847,9 +849,14 @@ of preparing a release.
   migrations here use it for `CREATE EXTENSION`, `ALTER TYPE … ADD VALUE` and
   plain `UPDATE`s, so failing on every one of them would only teach everyone to
   ignore the job — but a `DROP TABLE`, `DROP COLUMN`, `DROP CONSTRAINT`,
-  `DROP TYPE`, `RENAME`, `SET NOT NULL`, `CREATE UNIQUE INDEX` or an
+  `DROP TYPE`, a `DROP` of a view, materialized view, sequence, function,
+  procedure, trigger, rule, schema, extension, domain or type attribute, any
+  `RENAME` in an `ALTER` (with or without `COLUMN`, and an enum's
+  `RENAME VALUE`), an `ALTER [COLUMN] … [SET DATA] TYPE`, a `DROP DEFAULT`,
+  `SET NOT NULL`, `CREATE UNIQUE INDEX` or an
   `ADD [CONSTRAINT …] UNIQUE / PRIMARY KEY / CHECK / EXCLUDE` inside the string
-  fails it — the last two even on a table the same migration creates, since
+  fails it. `DROP INDEX`, `DELETE` and `TRUNCATE` don't: the old code still
+  runs against that schema, it only finds fewer rows or runs slower — the last two even on a table the same migration creates, since
   telling which table the SQL names is parsing SQL; such an index belongs in
   `op.create_index`. The SQL is found in `execute` and `exec_driver_sql`,
   positionally or as `sqltext=` / `statement=`. An
@@ -866,7 +873,18 @@ of preparing a release.
   Parsed rather than grepped, because a grep would be useless here: every
   autogenerated migration mirrors itself in `downgrade()`, so searching the diff
   for `drop_table` flags the very migration that _creates_ the table. Widening a
-  type or making a column nullable is expanding and passes. The script is checked
+  type or making a column nullable is expanding and passes. Widening is read from
+  `existing_type` to `type_`: smallint → integer → bigint, and a string to a
+  longer or unbounded one. Without `existing_type` only `BigInteger` and an
+  unbounded string pass, since what the column was can't be seen; anything else
+  (`Numeric`, a shorter `String`, a change of kind) is flagged for a person to
+  judge.
+
+  The release's files are listed with `--diff-filter=AMR`: git detects renames
+  by default, so a migration renamed and edited in the same release would
+  otherwise come back as `R` and never be checked.
+
+  The script is checked
   by `ruff` and `mypy --strict` and has its own tests
   (`.github/scripts/test_check_migrations.py`), run by the `API` job — a guard
   whose failure mode is a restore from backup is not a place for unchecked code.
@@ -880,7 +898,7 @@ of preparing a release.
 
   ```bash
   python3 .github/scripts/check-migrations.py $(
-    git diff --name-only --diff-filter=AM origin/master...HEAD \
+    git diff --name-only --diff-filter=AMR origin/master...HEAD \
       -- apps/api/migrations/versions
   )
   ```
@@ -1193,6 +1211,28 @@ Once `Release tag` has finished for the first time, at
   gh api "user/packages?package_type=container" \
     --jq '.[] | "\(.name)\t\(.visibility)\t\(.version_count)"'
   ```
+
+### Releasing the gift certificates
+
+Gift certificates have no switch: the release that carries them opens sales. The admin and the
+storefront go live together ([domain.md](domain.md#gift-certificates)).
+
+**1. The merge that carries the migrations needs `[contracting]`.** The first release holding
+migration `b8c2e4f6a130` (the certificate catalogue) recreates `uq_product_variants_live_key` with
+`face_value_cents` added. It refuses no row the previous release writes, so rolling back is safe,
+but the `Migration guard` reports the unique index, and the merge is refused without the marker.
+Write `[contracting]` in the merge commit message **when the merge is made** (it cannot be added
+afterwards); the migration's docstring is the justification to cite. Every other certificate
+migration is expanding (`63e98f9277df`, `a3f7c1d9e582`, `c4a9e1d27b58`, `e5a1c7d93b46`,
+`f2d6b8a41c79`).
+
+**2. Before approving the deploy** check on a development stack that a test purchase goes through
+payment and issues a code, and that `GET /me/certificates` and the register «Сертификаты →
+Выпущенные» open (a failed bot send leaves the register as the only copy of a code).
+
+**3. Right after the release** the owner adds at least one design with a photo and face values and
+sets the PDF template (without one the buyer gets the code only). Until then `/certificates` is an
+empty page and is left out of `sitemap.xml` and `llms.txt` (both cached for an hour).
 
 ### The one release that switches a running server over
 

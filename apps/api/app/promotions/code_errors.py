@@ -56,6 +56,17 @@ class PromoCodeConditionsNotMetError(PromoCodeError):
     status_code = status.HTTP_409_CONFLICT
 
 
+class PromoCodeGoodsOnlyError(PromoCodeConditionsNotMetError):
+    """The cart or order holds nothing but gift certificates: a promo code is for goods.
+
+    A subclass of the conditions error, so a caller that skips a code its order no longer
+    qualifies for skips this one too; the answer to the customer is its own code.
+    """
+
+    code = "promo_code_goods_only"
+    status_code = status.HTTP_409_CONFLICT
+
+
 class OrderHasPromoCodeError(PromoCodeError):
     """The order already holds a code: one order, one code. It is taken off first."""
 

@@ -11,7 +11,8 @@ The money a reward comes to is not counted here either: that is `app/orders/disc
 the one place the order arithmetic lives.
 
 Conditions read the lines as they are before any discount — price × quantity — and gifts
-are never lines, so a gift cannot help its own order over a threshold.
+are never lines, so a gift cannot help its own order over a threshold. A gift certificate
+line is invisible to all of it (`Line.is_certificate`): it earns nothing and receives nothing.
 """
 
 import uuid
@@ -50,6 +51,9 @@ class Line:
     # names (a rename, a merge) and its Russian spellings — as `normalize_brand` keys. A
     # promotion that named the brand before a rename or a merge keeps matching it.
     brand_keys: frozenset[str] = frozenset()
+    # A gift certificate line is not goods: it counts toward no condition, no target ever
+    # matches it, and no discount lands on it. Set where the line is built.
+    is_certificate: bool = False
 
     @property
     def subtotal_cents(self) -> int:
@@ -90,6 +94,11 @@ class Evaluation:
     shortfalls: list[Shortfall] = field(default_factory=list)
 
 
+def _goods(lines: Iterable[Line]) -> list[Line]:
+    """The lines a promotion can see: bought units of goods, not a gift certificate."""
+    return [line for line in lines if line.quantity > 0 and not line.is_certificate]
+
+
 def _line_brand_keys(line: Line) -> frozenset[str]:
     """Every key the line's brand answers to: its stored name and the directory's others."""
     if line.brand is None:
@@ -98,7 +107,10 @@ def _line_brand_keys(line: Line) -> frozenset[str]:
 
 
 def line_matches(line: Line, target: Target | None) -> bool:
-    """Whether the line is one the target is about. No target, or an empty one, is all."""
+    """Whether the line is one the target is about. No target, or an empty one, is every
+    goods line: a gift certificate is never one."""
+    if line.is_certificate:
+        return False
     if target is None or target.is_empty:
         return True
     if line.product_id is not None and line.product_id in target.product_ids:
@@ -132,7 +144,7 @@ def subtotal_shortfall(lines: Sequence[Line], condition: SubtotalCondition) -> i
 
 
 def condition_holds(lines: Sequence[Line], condition: AnyCondition) -> bool:
-    lines = [line for line in lines if line.quantity > 0]
+    lines = _goods(lines)
     if isinstance(condition, SubtotalCondition):
         return subtotal_shortfall(lines, condition) == 0
     if isinstance(condition, QuantityCondition):
@@ -145,7 +157,8 @@ def condition_holds(lines: Sequence[Line], condition: AnyCondition) -> bool:
 
 def qualifies(lines: Sequence[Line], offer: Offer) -> bool:
     """Every condition holds — they are joined by «и». No conditions is any non-empty cart."""
-    if not any(line.quantity > 0 for line in lines):
+    lines = _goods(lines)
+    if not lines:
         return False
     return all(condition_holds(lines, condition) for condition in offer.conditions)
 
@@ -191,7 +204,7 @@ def evaluate(
         (offer for offer in offers if offer.id not in already_joined),
         key=lambda offer: (offer.sort_order, offer.title, str(offer.id)),
     )
-    live = [line for line in lines if line.quantity > 0]
+    live = _goods(lines)
     applied: list[Offer] = []
     shortfalls: list[Shortfall] = []
     for offer in ordered:

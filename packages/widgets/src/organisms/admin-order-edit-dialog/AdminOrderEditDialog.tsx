@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { type FC } from 'react'
+import type { FC } from 'react'
 import type {
   IAdminOrderEditDialogProps,
   IAdminOrderEditLine,
@@ -17,6 +17,7 @@ import { ITEM_FORMS } from '../../molecules/order-card'
 import { orderStatusLabel } from '../../molecules/order-status-badge'
 import { editedItemIds, formatDiscount, lostDiscounts } from '../../utils/discount'
 import { pluralize } from '../../utils/plural'
+import { lineName } from '../../utils/variants'
 import { adminOrderNumber } from '../admin-orders-table'
 import { Modal } from '../modal'
 import { ProductPicker } from '../product-picker'
@@ -58,6 +59,9 @@ const STATUS_NOTES: Partial<Record<OrderStatus, string>> = {
   CONFIRMED: 'Заявка оплачена - статус останется прежним, разницу в сумме решите с покупателем',
 }
 
+/** Пояснение под замороженной строкой: сертификат оплаченной заявки. */
+const FROZEN_NOTE = 'Заявка оплачена - изменить можно отзывом'
+
 /** Строка в той форме, которую рисует `ItemRow`: категории тут не показываем. */
 const asItem = (line: IAdminOrderEditLine): IItemRowItem => ({
   productName: line.productName,
@@ -70,6 +74,7 @@ const asItem = (line: IAdminOrderEditLine): IItemRowItem => ({
   productVolumeMl: line.productVolumeMl,
   // Без тона две строки одной помады выглядели бы одинаково.
   productShade: line.productShade ?? null,
+  productFaceValueCents: line.productFaceValueCents ?? null,
 })
 
 export const AdminOrderEditDialog: FC<IAdminOrderEditDialogProps & IBasicStyling> = ({
@@ -175,6 +180,8 @@ export const AdminOrderEditDialog: FC<IAdminOrderEditDialogProps & IBasicStyling
               {lines.map(line => {
                 const own = untouched(line)
 
+                const isFrozen = line.isFrozen === true
+
                 return (
                   <ItemRow
                     key={line.key}
@@ -189,15 +196,24 @@ export const AdminOrderEditDialog: FC<IAdminOrderEditDialogProps & IBasicStyling
                           }
                     }
                     href={buildProductHref(line.productSlug)}
-                    onQuantityChange={quantity => {
-                      onQuantityChange(line.key, quantity)
-                    }}
-                    onRemove={() => {
-                      onRemove(line.key)
-                    }}
-                    removeLabel={`Убрать из заявки: ${line.productName}`}
+                    onQuantityChange={
+                      isFrozen
+                        ? undefined
+                        : quantity => {
+                            onQuantityChange(line.key, quantity)
+                          }
+                    }
+                    onRemove={
+                      isFrozen
+                        ? undefined
+                        : () => {
+                            onRemove(line.key)
+                          }
+                    }
+                    removeLabel={`Убрать из заявки: ${lineName(line)}`}
                     isBusy={isBusy}
                     isQuantityBusy={isBusy}
+                    note={isFrozen ? FROZEN_NOTE : undefined}
                   />
                 )
               })}

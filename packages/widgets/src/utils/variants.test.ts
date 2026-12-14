@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { formatPrice } from './money'
 import type { IProductImage, IProductVariant } from '../types'
 import {
   formatShadeCount,
   formatVariant,
   hasPriceRange,
   imagesForVariant,
+  lineName,
   shadeKey,
   taggableVolumes,
 } from './variants'
@@ -38,6 +40,22 @@ describe('варианты', () => {
     expect(formatVariant(50, '05 Rose')).toBe('50 мл, 05 Rose')
     expect(formatVariant(null, '05 Rose')).toBe('05 Rose')
     expect(formatVariant(null, null)).toBeNull()
+    expect(formatVariant(50, '05 Rose', null)).toBe('50 мл, 05 Rose')
+  })
+
+  it('называет сертификат номиналом', () => {
+    expect(formatVariant(null, null, 300_000)).toBe(formatPrice(300_000))
+    expect(formatVariant(null, null, 300_000)).toBe('3\u00a0000 сом')
+    expect(formatVariant(null, null, 150_000)).toBe('1\u00a0500 сом')
+    expect(formatVariant(50, '05 Rose', 300_000)).toBe('3\u00a0000 сом')
+  })
+
+  it('называет позицию: товар по имени, сертификат с номиналом', () => {
+    expect(lineName({ productName: 'Тонер', productFaceValueCents: null })).toBe('Тонер')
+    expect(lineName({ productName: 'Тонер' })).toBe('Тонер')
+    expect(lineName({ productName: 'Сертификат', productFaceValueCents: 300_000 })).toBe(
+      'Сертификат, 3\u00a0000 сом'
+    )
   })
 
   it('не пишет «от» у тонов одной цены', () => {

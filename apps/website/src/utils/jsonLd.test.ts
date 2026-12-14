@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { IProduct } from 'widgets/types'
-import { breadcrumbsLd, productLd, storeLd, variantUrl } from './jsonLd'
+import { breadcrumbsLd, certificateListLd, productLd, storeLd, variantUrl } from './jsonLd'
 import { DELIVERY_PAGE, infoBreadcrumbs } from './infoPages'
 import { INSTAGRAM_URL } from './contacts'
 
@@ -283,5 +283,31 @@ describe('политика возврата и доставка (8.6)', () => {
       expect(offer.seller).toEqual({ '@id': storeLd()['@id'] })
     }
     expect(JSON.stringify([storeLd(), single, group])).not.toMatch(/shipping/iu)
+  })
+})
+
+describe('certificateListLd', () => {
+  it('перечисляет дизайны адресами и названиями, без цен и оценок', () => {
+    const node = certificateListLd([
+      { name: 'Классический', slug: 'classic' },
+      { name: 'Весенний', slug: 'spring' },
+    ])
+
+    expect(node['@type']).toBe('ItemList')
+    expect(node.itemListElement).toEqual([
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Классический',
+        url: expect.stringContaining('/catalog/classic'),
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: 'Весенний',
+        url: expect.stringContaining('/catalog/spring'),
+      },
+    ])
+    expect(JSON.stringify(node)).not.toMatch(/offers|price|aggregateRating|review/i)
   })
 })

@@ -1,4 +1,4 @@
-import type { IFaqItem, IProduct } from 'widgets/types'
+import type { IFaqItem, IProduct, IPublicCertificate } from 'widgets/types'
 import {
   formatVariant,
   formatVolume,
@@ -7,6 +7,7 @@ import {
   variantShades,
   variantVolumes,
 } from 'widgets/utils'
+import { certificateDescription } from '@/utils/certificatePages'
 import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
 import { RETURN_DAYS } from '@/utils/shopFacts'
 import {
@@ -275,6 +276,46 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
   }
 }
 
+/**
+ * Дизайн подарочного сертификата.
+ *
+ * `Product` без марки, штрихкода, объёма и тона - у сертификата их нет. Номиналы
+ * не разные товары, а суммы одного: при нескольких - `AggregateOffer` с вилкой
+ * (`lowPrice`/`highPrice`, число номиналов), при одном - обычный `Offer`. Вилка
+ * здесь честна: на странице видны все суммы, и каждая - цена. Наличие - «хоть
+ * один номинал есть», вне сбора - `PreOrder`, как у товара.
+ */
+export function certificateLd(product: IProduct): IJsonLdNode {
+  const url = absoluteUrl(`/catalog/${product.slug}`)
+  const prices = product.variants.map(variant => variant.faceValueCents ?? variant.priceCents)
+  const images = [...product.images]
+    .sort((left, right) => Number(right.isPrimary) - Number(left.isPrimary))
+    .map(image => image.url)
+  const isMany = prices.length > 1
+
+  return {
+    '@context': SCHEMA_CONTEXT,
+    '@type': 'Product',
+    name: product.name,
+    url,
+    description: product.description ?? certificateDescription(product),
+    ...(images.length > 0 && { image: images }),
+    offers: isMany
+      ? {
+          '@type': 'AggregateOffer',
+          url,
+          priceCurrency: CURRENCY,
+          lowPrice: priceUnits(Math.min(...prices)),
+          highPrice: priceUnits(Math.max(...prices)),
+          offerCount: prices.length,
+          availability: availability(product.inStock),
+          areaServed: COUNTRY,
+          seller: { '@id': STORE_ID },
+        }
+      : offerLd(url, prices[0] ?? product.priceCents, product.inStock),
+  }
+}
+
 /** Звено крошек: подпись и путь — ровно те же, что нарисованы на странице. */
 export interface IBreadcrumb {
   name: string
@@ -316,6 +357,28 @@ export function productListLd(products: readonly IProduct[]): IJsonLdNode {
       position: index + 1,
       name: productFullName(product),
       url: absoluteUrl(`/catalog/${product.slug}`),
+    })),
+  }
+}
+
+/**
+ * Список дизайнов на странице `/certificates`.
+ *
+ * Как `productListLd`: адреса и подписи, без цен. Номиналы и вилка цен лежат в
+ * разметке самой страницы дизайна (`certificateLd`), а здесь второго места для них
+ * заводить не нужно: оно разошлось бы с карточкой.
+ */
+export function certificateListLd(
+  designs: readonly Pick<IPublicCertificate, 'name' | 'slug'>[]
+): IJsonLdNode {
+  return {
+    '@context': SCHEMA_CONTEXT,
+    '@type': 'ItemList',
+    itemListElement: designs.map((design, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: design.name,
+      url: absoluteUrl(`/catalog/${design.slug}`),
     })),
   }
 }

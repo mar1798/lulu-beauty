@@ -50,4 +50,15 @@ describe('RichText', () => {
     expect(links[0].hasAttribute('target')).toBe(false)
     expect(container.textContent).toContain('плохая')
   })
+
+  it('подзаголовок h2 по умолчанию остаётся h2, а с headingLevel становится нужным уровнем', () => {
+    const html = '<h2>Подзаголовок</h2><p>Текст</p>'
+    const first = renderWidget(<RichText html={html} />)
+    expect(first.container.querySelector('h2')).not.toBeNull()
+    first.unmount()
+
+    const { container } = renderWidget(<RichText html={html} headingLevel={3} />)
+    expect(container.querySelector('h2')).toBeNull()
+    expect(container.querySelector('h3')?.textContent).toBe('Подзаголовок')
+  })
 })

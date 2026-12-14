@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.models import ADMIN_ROLES, RefreshToken, Role, TelegramAuthSession, User
 from app.auth.service import AuthService
 from app.cart.models import Cart
+from app.certificates.redemption import CertificateRedemptionService
 from app.orders.models import Order, OrderStatus
 from app.promotions.orders import OrderPromotionsService
 from app.wanted.models import WantedProduct
@@ -255,22 +256,30 @@ class UsersService:
         if user.role in ADMIN_ROLES:
             raise AccountNotDeletableError
 
-        blocking = await self.deletion_blockers(user_id)
-        if blocking:
-            raise AccountHasUnfinishedOrdersError(blocking)
-
+        # Lock the withdrawn orders before the guard is read: a receipt accepted at the same
+        # moment (`PaymentsService.review` locks the order) either commits first, and the
+        # re-checked status filter drops that order and the guard below refuses the erasure,
+        # or waits for this transaction. The certificate is locked after the order, as always.
         open_orders = await self._session.execute(
             select(Order)
             .options(selectinload(Order.items))
             .where(Order.user_id == user_id, Order.status.in_(DELETION_WITHDRAWN_STATUSES))
+            .with_for_update(of=Order)
+            .execution_options(populate_existing=True)
         )
         withdrawn = list(open_orders.scalars().all())
+
+        blocking = await self.deletion_blockers(user_id)
+        if blocking:
+            raise AccountHasUnfinishedOrdersError(blocking)
         promotions = OrderPromotionsService(self._session)
+        redemption = CertificateRedemptionService(self._session)
         for order in withdrawn:
             was_status = order.status
             order.status = OrderStatus.CANCELLED_BY_CUSTOMER
             # As a cancellation by hand: what the order held is let go.
             await promotions.release_all(order, was_status=was_status)
+            await redemption.release(order, cancelled=True)
 
         # Carts take their items with them at the database level (`ON DELETE CASCADE` on
         # cart_items.cart_id), so the rows go even though this never loads them.

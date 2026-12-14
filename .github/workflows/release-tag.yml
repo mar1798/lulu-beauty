@@ -102,8 +102,11 @@ jobs:
           # or narrows something can therefore only be undone by restoring a
           # backup — which is exactly the thing nobody wants to discover while
           # rolling back. So the rule is checked here rather than remembered.
+          #
+          # R as well as A and M: git detects renames by default, and a migration
+          # renamed and edited in one release would otherwise drop out of the list.
           mapfile -t files < <(
-            git diff --name-only --diff-filter=AM "$previous..HEAD" \
+            git diff --name-only --diff-filter=AMR "$previous..HEAD" \
               -- apps/api/migrations/versions
           )
 

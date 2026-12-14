@@ -11,7 +11,8 @@ import * as styles from './CatalogTemplate.css'
  * пагинация.
  *
  * Справа от заголовка — слот `aside`: там стоит таймер сбора, чтобы срок был
- * виден не только на главной.
+ * виден не только на главной. Под пагинацией — `footer`: плашка «Подарите
+ * сертификат».
  *
  * Всё содержимое — слоты: состоянием фильтров и страницы владеет страница
  * в `apps/website` (оно живёт в query-параметрах), а шаблон отвечает только
@@ -28,6 +29,7 @@ export const CatalogTemplate: FC<ICatalogTemplateProps & IBasicStyling> = ({
   filter,
   children,
   pagination,
+  footer,
   className,
 }) => {
   const headingRef = useRef<HTMLDivElement>(null)
@@ -47,7 +49,7 @@ export const CatalogTemplate: FC<ICatalogTemplateProps & IBasicStyling> = ({
     <Container as="section" className={clsx(styles.container, className)}>
       {banner}
 
-      {/* Заголовок со счётчиком и фильтры — одна группа: шаг между ними меньше общих 48px. */}
+      {/* Заголовок со счётчиком и фильтры — одна группа. */}
       <div className={styles.top}>
         <div className={styles.head}>
           <div ref={headingRef} className={styles.heading} tabIndex={-1}>
@@ -78,6 +80,8 @@ export const CatalogTemplate: FC<ICatalogTemplateProps & IBasicStyling> = ({
       {children}
 
       {pagination !== undefined && <div className={styles.pagination}>{pagination}</div>}
+
+      {footer}
     </Container>
   )
 }

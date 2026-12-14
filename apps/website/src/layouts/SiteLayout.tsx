@@ -13,6 +13,7 @@ import { usePrefetchRoutes } from '@/hooks/usePrefetchRoutes'
 import { useTelegramWebview } from '@/hooks/useTelegramWebview'
 import { DeliveryNote } from '@/components/DeliveryNote'
 import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
+import { CERTIFICATES_PATH } from '@/utils/certificatePaths'
 import { INFO_PAGES } from '@/utils/infoPages'
 import { useLoginHref } from '@/hooks/useLoginHref'
 
@@ -39,6 +40,9 @@ const SHOP_COLUMN: IFooterColumn = {
     // Оглавление брендов (`SEO_PLAN.md`, 3.2): в подвале, а не в шапке - шапка
     // держит три главных раздела, а бренды ищут поиском и с карточки товара.
     { label: 'Бренды', link: { href: '/brands' } },
+    // Сертификаты - после «Брендов»; в шапку не идут - там три главных раздела.
+    // В подвале короче, чем в крошках и заголовке: «Подарочные» тут лишнее.
+    { label: 'Сертификаты', link: { href: CERTIFICATES_PATH } },
     { label: 'Избранное', link: { href: '/wishlist' } },
     { label: 'Мои заявки', link: { href: '/orders' } },
     { label: 'Промокоды', link: { href: '/promocodes' } },

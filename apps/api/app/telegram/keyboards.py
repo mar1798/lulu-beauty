@@ -8,6 +8,7 @@ the format lives next to the filter that decodes it rather than next to prose.
 
 import logging
 import uuid
+from collections.abc import Mapping
 from typing import Literal
 from urllib.parse import quote, urlparse
 
@@ -20,6 +21,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 
+from app.certificates.redemption import AppliedCertificate
 from app.config import settings
 from app.orders.models import Order, OrderStatus
 from app.telegram import messages
@@ -174,12 +176,14 @@ class ReceiptOrderChoice(CallbackData, prefix="rcptfor"):
     order_id: uuid.UUID
 
 
-def receipt_order_choice(orders: list[Order]) -> InlineKeyboardMarkup:
+def receipt_order_choice(
+    orders: list[Order], certificates: Mapping[uuid.UUID, AppliedCertificate] | None = None
+) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=messages.receipt_order_choice(order),
+                    text=messages.receipt_order_choice(order, (certificates or {}).get(order.id)),
                     callback_data=ReceiptOrderChoice(order_id=order.id).pack(),
                 )
             ]

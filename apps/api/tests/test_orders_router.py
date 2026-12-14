@@ -8,23 +8,30 @@ from httpx import ASGITransport, AsyncClient
 
 from app.auth.dependencies import CurrentUser, get_current_user, require_admin
 from app.auth.models import Role, User
+from app.catalog.service import ProductKindMismatchError
+from app.certificates.redemption import OrderHasCertificateError
+from app.certificates.service import CertificatePartiallyUsedError
 from app.cycles.models import OrderCycle
 from app.db import get_session
 from app.main import app
 from app.orders.models import DiscountKind, Order, OrderStatus
+from app.orders.schemas import OrderEditPreviewRequest
 from app.orders.service import (
     AdminEdit,
     AdminOrderCycle,
+    CertificateLineFrozenError,
     CustomerNotFoundError,
     DeletedOrder,
     DiscountChange,
     DiscountExceedsTotalError,
     DiscountRoundsToZeroError,
     LastOrderItemError,
+    LineNotDiscountableError,
     NoCycleForOrderError,
     OrderChangedError,
     OrderCycleUnavailableError,
     OrderDiscountNoRoomError,
+    OrderHasCertificatesError,
     OrderHasReceiptError,
     OrderItemNotFoundError,
     OrderNotDiscountableError,
@@ -154,6 +161,8 @@ async def _patch_status(client: AsyncClient, order: Order, *, changed: bool) -> 
         mock_payments_cls.return_value.orders_with_receipts = AsyncMock(return_value=set())
         service = mock_service_cls.return_value
         service.update_status = AsyncMock(return_value=(order, changed))
+        service.paid_now = order.status is OrderStatus.CONFIRMED
+        service.paid_by_certificate = False
         service.load_customers = AsyncMock(return_value={})
         service.load_creators = AsyncMock(return_value={})
         service.load_item_tags = AsyncMock(return_value={})
@@ -171,6 +180,60 @@ async def test_status_update_notifies_the_customer(committing_client: AsyncClien
     notify = await _patch_status(committing_client, _order(OrderStatus.READY), changed=True)
 
     notify.assert_awaited_once()
+
+
+async def test_status_update_to_confirmed_flags_the_payment(
+    committing_client: AsyncClient,
+) -> None:
+    order = _order(OrderStatus.CONFIRMED)
+    notify = await _patch_status(committing_client, order, changed=True)
+
+    notify.assert_awaited_once_with(order.id, paid=True, by_certificate=False)
+
+
+async def test_status_update_to_ready_is_not_a_payment(committing_client: AsyncClient) -> None:
+    order = _order(OrderStatus.READY)
+    notify = await _patch_status(committing_client, order, changed=True)
+
+    notify.assert_awaited_once_with(order.id, paid=False, by_certificate=False)
+
+
+async def test_status_update_queues_the_certificates_after_the_payment_notice(
+    committing_client: AsyncClient,
+) -> None:
+    order = _order(OrderStatus.CONFIRMED)
+    certificate_ids = [uuid.uuid4(), uuid.uuid4()]
+    calls: list[str] = []
+
+    async def status(*_args: object, **_kwargs: object) -> None:
+        calls.append("status")
+
+    async def certificates(ids: list[uuid.UUID]) -> None:
+        assert ids == certificate_ids
+        calls.append("certificates")
+
+    with (
+        patch("app.orders.router.OrdersService") as mock_service_cls,
+        patch("app.orders.router.notify_order_status", status),
+        patch("app.orders.router.notify_certificates_issued", certificates),
+        patch("app.orders.router.PaymentsService") as mock_payments_cls,
+    ):
+        mock_payments_cls.return_value.orders_with_receipts = AsyncMock(return_value=set())
+        service = mock_service_cls.return_value
+        service.update_status = AsyncMock(return_value=(order, True))
+        service.issued_codes = []
+        service.issued_certificates = [MagicMock(id=i) for i in certificate_ids]
+        service.load_customers = AsyncMock(return_value={})
+        service.load_creators = AsyncMock(return_value={})
+        service.load_item_tags = AsyncMock(return_value={})
+        service.load_codes = AsyncMock(return_value={})
+        async with committing_client as c:
+            response = await c.patch(
+                f"/admin/orders/{order.id}/status", json={"status": "CONFIRMED"}
+            )
+
+    assert response.status_code == 200
+    assert calls == ["status", "certificates"]
 
 
 async def test_status_update_stays_silent_when_the_status_did_not_move(
@@ -202,6 +265,23 @@ async def test_delete_hands_the_notification_what_the_row_no_longer_holds(
 
     assert response.status_code == 204
     notify.assert_awaited_once_with(order.user_id, order.id, OrderStatus.CONFIRMED)
+
+
+async def test_delete_of_an_order_with_live_certificates_is_409(
+    committing_client: AsyncClient,
+) -> None:
+    order = _order(OrderStatus.CONFIRMED)
+    with (
+        patch("app.orders.router.OrdersService") as mock_service_cls,
+        patch("app.orders.router.notify_order_deleted", new_callable=AsyncMock) as notify,
+    ):
+        mock_service_cls.return_value.delete = AsyncMock(side_effect=OrderHasCertificatesError)
+        async with committing_client as c:
+            response = await c.delete(f"/admin/orders/{order.id}")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "order_has_certificates"
+    notify.assert_not_awaited()
 
 
 @pytest.fixture
@@ -458,6 +538,7 @@ async def test_create_order_admin_refuses_an_empty_order(committing_client: Asyn
         (NoCycleForOrderError(), (409, "no_cycle_for_order")),
         (OrderCycleUnavailableError(), (409, "order_cycle_unavailable")),
         (ProductNotFoundError(), (404, "product_not_found")),
+        (ProductKindMismatchError(), (409, "product_kind_mismatch")),
     ],
 )
 async def test_create_order_admin_maps_errors_to_codes(
@@ -556,6 +637,8 @@ async def test_edit_order_admin_refuses_a_line_listed_twice(
         (OrderItemNotFoundError(), (404, "order_item_not_found")),
         (LastOrderItemError(), (409, "last_order_item")),
         (ProductNotFoundError(), (404, "product_not_found")),
+        (ProductKindMismatchError(), (409, "product_kind_mismatch")),
+        (CertificateLineFrozenError(), (409, "certificate_line_frozen")),
     ],
 )
 async def test_edit_order_admin_maps_errors_to_codes(
@@ -667,6 +750,8 @@ async def test_discount_refuses_an_invalid_value(
         (DiscountExceedsTotalError(), (409, "discount_exceeds_total")),
         (OrderDiscountNoRoomError(), (409, "order_discount_no_room")),
         (DiscountRoundsToZeroError(), (409, "discount_rounds_to_zero")),
+        (LineNotDiscountableError(), (409, "line_not_discountable")),
+        (OrderHasCertificateError(), (409, "order_has_certificate")),
     ],
 )
 async def test_discount_maps_errors_to_codes(
@@ -750,3 +835,106 @@ async def test_admin_order_cycles_maps_user_id_and_shape(client: AsyncClient) ->
             "customerOrderIds": [str(order_id)],
         }
     ]
+
+
+_CUSTOMER_EDIT_ERRORS = [
+    (OrderNotFoundError(), (404, "order_not_found")),
+    (OrderNotEditableError(), (409, "order_not_editable")),
+    (OrderChangedError(), (409, "order_changed")),
+    (ProductNotFoundError(), (404, "product_not_found")),
+    (ProductKindMismatchError(), (409, "product_kind_mismatch")),
+]
+
+
+@pytest.mark.parametrize(("error", "expected"), _CUSTOMER_EDIT_ERRORS)
+async def test_adding_to_own_order_maps_service_errors(
+    error: Exception, expected: tuple[int, str]
+) -> None:
+    session = AsyncMock()
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=uuid.uuid4(), role=Role.CUSTOMER
+    )
+    try:
+        with patch("app.orders.router.OrdersService") as mock_service_cls:
+            mock_service_cls.return_value.add_item = AsyncMock(side_effect=error)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+                response = await c.post(
+                    f"/orders/{uuid.uuid4()}/items",
+                    json={"revision": 0, "variantId": str(uuid.uuid4()), "quantity": 1},
+                )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (response.status_code, response.json()["detail"]) == expected
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        *_CUSTOMER_EDIT_ERRORS,
+        (OrderItemNotFoundError(), (404, "order_item_not_found")),
+        (LastOrderItemError(), (409, "last_order_item")),
+    ],
+)
+async def test_previewing_an_own_order_edit_maps_service_errors(
+    error: Exception, expected: tuple[int, str]
+) -> None:
+    session = AsyncMock()
+    app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id=uuid.uuid4(), role=Role.CUSTOMER
+    )
+    try:
+        with patch("app.orders.router.OrdersService") as mock_service_cls:
+            mock_service_cls.return_value.preview_customer_edit = AsyncMock(side_effect=error)
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+                response = await c.post(
+                    f"/orders/{uuid.uuid4()}/edit-preview",
+                    json={"revision": 0, "variantId": str(uuid.uuid4()), "quantity": 1},
+                )
+    finally:
+        app.dependency_overrides.clear()
+
+    assert (response.status_code, response.json()["detail"]) == expected
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()
+
+
+async def test_status_update_with_a_partially_used_certificate_is_409(
+    committing_client: AsyncClient,
+) -> None:
+    order = _order(OrderStatus.CONFIRMED)
+    with patch("app.orders.router.OrdersService") as mock_service_cls:
+        mock_service_cls.return_value.update_status = AsyncMock(
+            side_effect=CertificatePartiallyUsedError([])
+        )
+        async with committing_client as c:
+            response = await c.patch(
+                f"/admin/orders/{order.id}/status", json={"status": "CANCELLED_BY_OWNER"}
+            )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "certificate_partially_used"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"revision": 0, "itemId": str(uuid.uuid4())},
+        {"revision": 0, "certificateCode": "GIFT-AAAA-BBBB", "quantity": 1},
+    ],
+)
+def test_edit_preview_request_needs_quantity_exactly_when_it_names_a_line(
+    body: dict[str, object],
+) -> None:
+    with pytest.raises(ValueError):
+        OrderEditPreviewRequest.model_validate(body)
+
+
+def test_edit_preview_request_accepts_a_certificate_without_quantity() -> None:
+    request = OrderEditPreviewRequest.model_validate(
+        {"revision": 0, "certificateCode": "GIFT-AAAA-BBBB"}
+    )
+    assert request.quantity is None

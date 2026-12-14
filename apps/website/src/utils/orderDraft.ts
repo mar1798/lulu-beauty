@@ -42,6 +42,7 @@ export const catalogLine = (
     productBrand: product.brand,
     productVolumeMl: variant.volumeMl,
     productShade: variant.shade ?? null,
+    productFaceValueCents: variant.faceValueCents ?? null,
     priceCents: variant.priceCents,
     quantity: 1,
   }

@@ -7,6 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, get_current_user, require_admin, require_live_user
 from app.auth.models import User
+from app.catalog.service import ProductKindMismatchError
+from app.certificates.redemption import CertificateError, OrderHasCertificateError
+from app.certificates.service import CertificatePartiallyUsedError
 from app.common.schemas import PageResponse
 from app.db import get_session
 from app.orders.discounts import line_discount_cents, order_totals
@@ -22,6 +25,8 @@ from app.orders.schemas import (
     AdminOrderResponse,
     AdminOrdersSummary,
     CheckoutRequest,
+    OrderCertificateRequest,
+    OrderCertificateResponse,
     OrderEditPreviewRequest,
     OrderEditPreviewResponse,
     OrderItemAddRequest,
@@ -33,18 +38,21 @@ from app.orders.schemas import (
     OrderStatusUpdateRequest,
 )
 from app.orders.service import (
+    CertificateLineFrozenError,
     CustomerNotFoundError,
     DiscountChange,
     DiscountExceedsTotalError,
     DiscountRoundsToZeroError,
     EmptyCartError,
     LastOrderItemError,
+    LineNotDiscountableError,
     NoActiveCycleError,
     NoCycleForOrderError,
     OrderChangedError,
     OrderCycleUnavailableError,
     OrderDiscountNoRoomError,
     OrderFlags,
+    OrderHasCertificatesError,
     OrderHasReceiptError,
     OrderItemNotFoundError,
     OrderNotDiscountableError,
@@ -73,6 +81,8 @@ from app.promotions.order_schemas import (
 from app.telegram import recipients
 from app.telegram.client import notifications_service
 from app.telegram.notify import (
+    notify_certificate_discount_lost,
+    notify_certificates_issued,
     notify_discount_lost,
     notify_new_order,
     notify_order_cancelled_by_customer,
@@ -106,6 +116,7 @@ def _order_item(item: OrderItem, tags: ProductTags) -> OrderItemResponse:
         product_category_name=tags.category_name,
         product_volume_ml=item.product_volume_ml,
         product_shade=item.product_shade,
+        product_face_value_cents=item.product_face_value_cents,
         discount_kind=item.discount_kind,
         discount_value=item.discount_value,
         discount_note=item.discount_note,
@@ -141,6 +152,13 @@ def _used_code(
     if codes.owner is not None:
         return order_owner_code_response(codes.owner, is_paid=order.status in PAID_STATUSES)
     return None
+
+
+def _certificate(codes: OrderCodes | None) -> OrderCertificateResponse | None:
+    held = codes.certificate if codes else None
+    if held is None:
+        return None
+    return OrderCertificateResponse(code=held.code, amount_cents=held.amount_cents)
 
 
 def _issued_codes(codes: OrderCodes | None, now: datetime) -> list[OrderPromoCodeResponse]:
@@ -180,6 +198,7 @@ def _order_response(
         promo_order_discount_cents=totals.promo_order_discount_cents,
         promo_code=_used_code(order, codes, now),
         issued_promo_codes=_issued_codes(codes, now),
+        certificate=_certificate(codes),
     )
 
 
@@ -235,6 +254,7 @@ def _admin_order_response(
         promo_order_discount_cents=totals.promo_order_discount_cents,
         promo_code=_used_code(order, codes, now),
         issued_promo_codes=_issued_codes(codes, now),
+        certificate=_certificate(codes),
     )
 
 
@@ -248,8 +268,13 @@ async def checkout(
 ) -> OrderResponse:
     service = OrdersService(session)
     try:
-        order = await service.checkout(current_user.id, body.note, body.promo_code)
-    except PromoCodeError as error:
+        order = await service.checkout(
+            current_user.id,
+            body.note,
+            body.promo_code,
+            certificate_code=body.certificate_code,
+        )
+    except (PromoCodeError, CertificateError) as error:
         raise HTTPException(error.status_code, error.code) from error
     except NoActiveCycleError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "no_active_cycle") from error
@@ -311,6 +336,8 @@ def _editing_error(error: Exception) -> HTTPException:
         return HTTPException(status.HTTP_409_CONFLICT, "last_order_item")
     if isinstance(error, ProductNotFoundError):
         return HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
+    if isinstance(error, ProductKindMismatchError):
+        return HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch")
     if isinstance(error, OrderNotRestorableError):
         return HTTPException(status.HTTP_409_CONFLICT, "order_not_restorable")
     if isinstance(error, OrderChangedError):
@@ -359,7 +386,10 @@ async def preview_my_order_edit(
             item_id=body.item_id,
             variant_id=body.variant_id,
             quantity=body.quantity,
+            certificate_code=body.certificate_code,
         )
+    except CertificateError as error:
+        raise HTTPException(error.status_code, error.code) from error
     except (
         OrderNotFoundError,
         OrderNotEditableError,
@@ -367,6 +397,7 @@ async def preview_my_order_edit(
         OrderItemNotFoundError,
         LastOrderItemError,
         ProductNotFoundError,
+        ProductKindMismatchError,
     ) as error:
         raise _editing_error(error) from error
     finally:
@@ -375,6 +406,7 @@ async def preview_my_order_edit(
         lost_promotions=[PromotionRefResponse(promotion_id=i, title=t) for i, t in impact.lost],
         gained_promotions=[PromotionRefResponse(promotion_id=i, title=t) for i, t in impact.gained],
         total_cents=impact.total_cents,
+        certificate_cents=impact.certificate_cents,
     )
 
 
@@ -405,6 +437,7 @@ async def add_my_order_item(
         OrderNotEditableError,
         OrderChangedError,
         ProductNotFoundError,
+        ProductKindMismatchError,
     ) as error:
         raise _editing_error(error) from error
 
@@ -522,6 +555,57 @@ async def remove_my_order_promo_code(
     return response
 
 
+@router.post("/orders/{order_id}/certificate", response_model=OrderResponse)
+async def add_my_order_certificate(
+    order_id: uuid.UUID,
+    body: OrderCertificateRequest,
+    background_tasks: BackgroundTasks,
+    session: AsyncSession = Depends(get_session),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> OrderResponse:
+    """Pays an order that's already been placed with a gift certificate, in whole or in part.
+
+    Applied at once, like every edit of a placed order; a refusal leaves the order as it
+    was. It takes the order's promotions and the owner's discounts off - the site asks
+    first (`/edit-preview` with `certificateCode`).
+    """
+    service = OrdersService(session)
+    try:
+        order, loss = await service.add_certificate(
+            current_user.id, order_id, body.code, revision=body.revision
+        )
+    except CertificateError as error:
+        raise HTTPException(error.status_code, error.code) from error
+    except (OrderNotFoundError, OrderNotEditableError, OrderChangedError) as error:
+        raise _editing_error(error) from error
+
+    response = await _one_order_response(service, order)
+    await session.commit()
+    if loss is not None:
+        background_tasks.add_task(notify_certificate_discount_lost, order.id, loss)
+    return response
+
+
+@router.delete("/orders/{order_id}/certificate", response_model=OrderResponse)
+async def remove_my_order_certificate(
+    order_id: uuid.UUID,
+    # In the query: a DELETE carries no body. See `OrderItemQuantityRequest.revision`.
+    revision: int = Query(ge=0),
+    session: AsyncSession = Depends(get_session),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> OrderResponse:
+    """Takes the gift certificate off an order; its balance is the code's again."""
+    service = OrdersService(session)
+    try:
+        order = await service.remove_certificate(current_user.id, order_id, revision=revision)
+    except (OrderNotFoundError, OrderNotEditableError, OrderChangedError) as error:
+        raise _editing_error(error) from error
+
+    response = await _one_order_response(service, order)
+    await session.commit()
+    return response
+
+
 @router.post("/orders/{order_id}/cancel", response_model=OrderResponse)
 async def cancel_my_order(
     order_id: uuid.UUID,
@@ -627,6 +711,9 @@ async def update_order_status(
         raise HTTPException(status.HTTP_409_CONFLICT, "order_status_not_assignable") from error
     except StatusTransitionError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "order_status_transition_invalid") from error
+    except CertificatePartiallyUsedError as error:
+        # Revoking the remainder is the owner's explicit act, in the certificates register.
+        raise HTTPException(status.HTTP_409_CONFLICT, "certificate_partially_used") from error
 
     customers = await service.load_customers([order])
     creators = await service.load_creators([order])
@@ -636,11 +723,20 @@ async def update_order_status(
     # Ids taken before the commit expires the rows: the customer is told about the codes
     # this payment earned once the transaction that issued them is durable.
     issued_code_ids = [code.id for code in service.issued_codes]
+    issued_certificate_ids = [certificate.id for certificate in service.issued_certificates]
     await session.commit()
     if changed:
-        background_tasks.add_task(notify_order_status, order.id)
+        background_tasks.add_task(
+            notify_order_status,
+            order.id,
+            paid=service.paid_now,
+            by_certificate=service.paid_by_certificate,
+        )
     if issued_code_ids:
         background_tasks.add_task(notify_promo_codes_issued, issued_code_ids)
+    if issued_certificate_ids:
+        # Queued after the status notice: the codes follow «оплата получена».
+        background_tasks.add_task(notify_certificates_issued, issued_certificate_ids)
     return _admin_order_response(
         order, customers.get(order.user_id), tags, with_receipts, creators, codes.get(order.id)
     )
@@ -704,6 +800,8 @@ async def create_order_admin(
         raise HTTPException(status.HTTP_409_CONFLICT, "order_cycle_unavailable") from error
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
 
     customers = await service.load_customers([order])
     creators = await service.load_creators([order])
@@ -756,6 +854,10 @@ async def edit_order_admin(
         raise HTTPException(status.HTTP_409_CONFLICT, "last_order_item") from error
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
+    except CertificateLineFrozenError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "certificate_line_frozen") from error
 
     customers = await service.load_customers([order])
     creators = await service.load_creators([order])
@@ -800,6 +902,10 @@ async def _set_discount(
         raise HTTPException(status.HTTP_409_CONFLICT, "order_discount_no_room") from error
     except DiscountRoundsToZeroError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "discount_rounds_to_zero") from error
+    except LineNotDiscountableError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "line_not_discountable") from error
+    except OrderHasCertificateError as error:
+        raise HTTPException(error.status_code, error.code) from error
 
 
 @router.put("/admin/orders/{order_id}/discount", response_model=AdminOrderResponse)
@@ -915,6 +1021,8 @@ async def delete_order_admin(
         deleted = await OrdersService(session).delete(order_id)
     except OrderNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "order_not_found") from error
+    except OrderHasCertificatesError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "order_has_certificates") from error
 
     await session.commit()
     background_tasks.add_task(

@@ -34,7 +34,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.catalog.models import Product
+from app.catalog.models import GOODS_ONLY, Product
 from app.catalog.shades import SHADE_LABEL_NAMES, ShadeLabel
 from app.config import settings
 from app.export.service import (
@@ -253,10 +253,13 @@ class CatalogExportService:
         Soft-deleted products are left out: the sheet is meant to be edited and uploaded
         back, and a deleted row coming back through the import would quietly resurrect the
         product (the import matches on slug and knows nothing about `deleted_at`).
+
+        Gift-certificate designs are left out too (`GOODS_ONLY`): they are not goods, and a
+        design's slug in the sheet would come back as a row error on re-import.
         """
         query = (
             select(Product)
-            .where(Product.deleted_at.is_(None))
+            .where(Product.deleted_at.is_(None), GOODS_ONLY)
             .options(selectinload(Product.category), selectinload(Product.variants))
             .order_by(Product.brand.nulls_last(), Product.name, Product.id)
         )

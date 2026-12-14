@@ -3,17 +3,13 @@ import { media } from '../../styling/lib/media'
 import { flexColumn, flexRow } from '../../styling/mixin'
 import { vars } from '../../styling/themes/contract.css'
 
-/** Между крупными блоками каталога — 48px: макет должен «дышать». */
+/** Между крупными блоками каталога — 24px. */
 export const container = style({
-  ...flexColumn(48),
+  ...flexColumn(24),
   paddingBlock: vars.space.xxl,
 })
 
-/**
- * Заголовок со счётчиком «Найдено товаров» и фильтры под ним: 24px, а не общие
- * 48px — фильтры относятся к выдаче, о которой говорит счётчик, и при большом
- * зазоре читались как отдельный блок.
- */
+/** Заголовок со счётчиком «Найдено товаров» и фильтры под ним: 24px. */
 export const top = style({
   ...flexColumn(24),
 })

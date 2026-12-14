@@ -38,6 +38,21 @@ WithPromotions.args = {
   promoCode: <PromoCodeField {...feedPromoCodeField()} />,
 }
 
+/** Сертификат платит часть заявки: строка оплаты и «К переводу». */
+export const WithCertificate = Template.bind({})
+WithCertificate.parameters = Default.parameters
+WithCertificate.args = {
+  ...feedCheckoutForm(),
+  certificate: { code: 'GIFT-ABCD-EFGH', amountCents: 100_000 },
+  transferCents: 50_000,
+  promoCode: (
+    <PromoCodeField
+      {...feedPromoCodeField()}
+      appliedCertificate={{ code: 'GIFT-ABCD-EFGH', amountCents: 100_000 }}
+    />
+  ),
+}
+
 export const WithPromotionsMobile = Template.bind({})
 WithPromotionsMobile.parameters = { layout: 'fullscreen', viewport: { defaultViewport: 'mobile1' } }
 WithPromotionsMobile.args = WithPromotions.args

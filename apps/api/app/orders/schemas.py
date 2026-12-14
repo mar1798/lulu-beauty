@@ -62,26 +62,38 @@ class CheckoutRequest(CamelModel):
     # A promo code the customer entered; checked and reserved with the order. Left out or
     # empty, nothing is applied.
     promo_code: str | None = Field(default=None, max_length=64)
+    # A gift certificate code, to pay with beside the promo code (an order holds one of each).
+    # The website sends whatever was typed in `promo_code`: a string that reads as a
+    # certificate's code is taken as one, so this field is for a client that has both.
+    certificate_code: str | None = Field(default=None, max_length=64)
 
 
 class OrderEditPreviewRequest(CamelModel):
     """A change the customer is about to make to their order, to be asked about, not made.
 
-    One of `item_id` (a line of the order: set its quantity, or `quantity` 0 to remove it)
-    and `variant_id` (a volume to add). The website asks before the edit to warn about what
-    it would take off — the discounts (`discountLoss`) and the promotions this answers for.
+    One of `item_id` (a line of the order: set its quantity, or `quantity` 0 to remove it),
+    `variant_id` (a volume to add) and `certificate_code` (a gift certificate to pay with;
+    no `quantity` then). The website asks before the edit to warn about what it would take
+    off — the discounts (`discountLoss`) and the promotions this answers for.
     """
 
     revision: int = Field(ge=0)
     item_id: uuid.UUID | None = None
     variant_id: uuid.UUID | None = None
-    quantity: int = Field(ge=0, le=MAX_ITEM_QUANTITY)
+    certificate_code: str | None = Field(default=None, max_length=64)
+    quantity: int | None = Field(default=None, ge=0, le=MAX_ITEM_QUANTITY)
 
     @model_validator(mode="after")
     def _one_target(self) -> "OrderEditPreviewRequest":
-        if (self.item_id is None) == (self.variant_id is None):
-            raise ValueError("name either a line or a volume")
-        if self.variant_id is not None and self.quantity < 1:
+        named = [self.item_id, self.variant_id, self.certificate_code]
+        if sum(target is not None for target in named) != 1:
+            raise ValueError("name a line, a volume or a certificate")
+        if self.certificate_code is not None:
+            if self.quantity is not None:
+                raise ValueError("a certificate is previewed without a quantity")
+        elif self.quantity is None:
+            raise ValueError("a line or a volume is previewed with a quantity")
+        if self.variant_id is not None and self.quantity is not None and self.quantity < 1:
             raise ValueError("a volume is added at one or more")
         return self
 
@@ -94,6 +106,8 @@ class OrderEditPreviewResponse(CamelModel):
     # Promotions it does not hold and would take after it.
     gained_promotions: list[PromotionRefResponse]
     total_cents: int
+    # What the gift certificate of the request would cover; null for the other edits.
+    certificate_cents: int | None = None
 
 
 class OrderStatusUpdateRequest(CamelModel):
@@ -132,6 +146,15 @@ class OrderItemAddRequest(CamelModel):
 class OrderPromoCodeRequest(CamelModel):
     """A promo code for an order that's already been placed. `revision` as in
     `OrderItemQuantityRequest`; `code` as generous as `PromoCodeCheckRequest.code`."""
+
+    revision: int = Field(ge=0)
+    code: str = Field(max_length=64)
+
+
+class OrderCertificateRequest(CamelModel):
+    """A gift certificate code to pay a placed order with. `revision` as in
+    `OrderItemQuantityRequest`; `code` is whatever the customer typed (case, spaces and
+    dashes are free, the `GIFT` prefix is not)."""
 
     revision: int = Field(ge=0)
     code: str = Field(max_length=64)
@@ -265,6 +288,8 @@ class OrderItemResponse(CamelModel):
     product_volume_ml: int | None = None
     # The shade, a snapshot for the same reason.
     product_shade: str | None = None
+    # A certificate line's face value, a snapshot; None for goods.
+    product_face_value_cents: int | None = None
     # The line's own discount, as the admin set it, and what it comes to now.
     # `line_total_cents` stays price × quantity; what the line costs after the discount
     # is `line_total_cents - discount_cents`.
@@ -272,6 +297,18 @@ class OrderItemResponse(CamelModel):
     discount_value: int | None = None
     discount_note: str | None = None
     discount_cents: int = 0
+
+
+class OrderCertificateResponse(CamelModel):
+    """The gift certificate an order pays with: what it covers, not a discount.
+
+    `amount_cents` is what it paid of `total_cents` (which it never lowers); the customer
+    transfers the rest. Held while the order is PENDING and recounted with it, frozen from
+    the bill on.
+    """
+
+    code: str
+    amount_cents: int
 
 
 class OrderResponse(CamelModel):
@@ -327,6 +364,8 @@ class OrderResponse(CamelModel):
     promo_code: OrderPromoCodeResponse | None = None
     # The codes this order earned when it was paid for, revoked ones included.
     issued_promo_codes: list[OrderPromoCodeResponse] = []
+    # The gift certificate paying for the order (reserved, or spent once it was paid), if any.
+    certificate: OrderCertificateResponse | None = None
 
 
 class AdminOrderResponse(OrderResponse):

@@ -153,6 +153,64 @@ describe('AdminOrdersTable', () => {
     expect(getByText('Со скидкой')).toBeTruthy()
   })
 
+  it('заявка из одних сертификатов - «Скидка» недоступна, пока нет скидки, которую снять', () => {
+    const onDiscount = vi.fn()
+    const certificate = (overrides = {}): ReturnType<typeof feedOrderItem> =>
+      feedOrderItem({ productFaceValueCents: 300_000, ...overrides })
+    const plain = feedAdminOrder({
+      status: 'PENDING',
+      items: [certificate()],
+      discountKind: null,
+      discountValue: null,
+    })
+    const withDiscount = feedAdminOrder({
+      status: 'PENDING',
+      items: [certificate({ discountKind: 'PERCENT', discountValue: 10 })],
+      discountKind: null,
+      discountValue: null,
+    })
+    const { getByRole } = renderWidget(
+      <AdminOrdersTable
+        {...feedAdminOrdersTable()}
+        orders={[plain, withDiscount]}
+        onDiscount={onDiscount}
+      />
+    )
+
+    const button = (id: string): HTMLElement =>
+      getByRole('button', { name: new RegExp(`Скидка по заявке № ${adminOrderNumber(id)}`) })
+
+    fireEvent.click(button(plain.id))
+    expect(onDiscount).not.toHaveBeenCalled()
+    expect(button(plain.id).getAttribute('aria-disabled')).toBe('true')
+    expect(
+      getByRole('button', {
+        name: `Скидка по заявке № ${adminOrderNumber(plain.id)} - В заявке только подарочные сертификаты - скидку на неё не дают`,
+      })
+    ).toBeTruthy()
+
+    fireEvent.click(button(withDiscount.id))
+    expect(onDiscount).toHaveBeenCalledWith(withDiscount)
+  })
+
+  it('после оплаты причина недоступности - статус, а не сертификаты', () => {
+    const paid = feedAdminOrder({
+      status: 'CONFIRMED',
+      items: [feedOrderItem({ productFaceValueCents: 300_000 })],
+      discountKind: null,
+      discountValue: null,
+    })
+    const { getByRole } = renderWidget(
+      <AdminOrdersTable {...feedAdminOrdersTable()} orders={[paid]} onDiscount={vi.fn()} />
+    )
+
+    expect(
+      getByRole('button', {
+        name: `Скидка по заявке № ${adminOrderNumber(paid.id)} - Скидку можно дать только до оплаты`,
+      })
+    ).toBeTruthy()
+  })
+
   it('в раскрытом составе — скидка строки и скидка заявки с причинами', () => {
     const order = feedAdminOrder({
       items: [
@@ -197,5 +255,46 @@ describe('AdminOrdersTable', () => {
     expect(getByText(/Весенняя распродажа: -150 сом/)).toBeTruthy()
     expect(getByText(/Mystery box \(свободный подарок\)/)).toBeTruthy()
     expect(getByText(/K7M2QX9P - активен/)).toBeTruthy()
+  })
+
+  it('сертификат в заявке: код, сумма и «К переводу», а скидка недоступна', () => {
+    const onDiscount = vi.fn()
+    const order = feedAdminOrder({
+      status: 'PENDING',
+      totalCents: 100_000,
+      subtotalCents: 100_000,
+      certificate: { code: 'GC-ABCD-1234', amountCents: 30_000 },
+    })
+    const over = feedAdminOrder({
+      status: 'PENDING',
+      totalCents: 20_000,
+      subtotalCents: 20_000,
+      certificate: { code: 'GC-OVER-0000', amountCents: 50_000 },
+    })
+    const { getByRole, getByText } = renderWidget(
+      <AdminOrdersTable
+        {...feedAdminOrdersTable()}
+        orders={[order, over]}
+        onDiscount={onDiscount}
+      />
+    )
+
+    for (const toggle of document.querySelectorAll('button[aria-expanded="false"]')) {
+      fireEvent.click(toggle)
+    }
+
+    expect(getByText(/Оплачено сертификатом GC-ABCD-1234: /)).toBeInTheDocument()
+    expect(getByText(/Оплачено сертификатом GC-ABCD-1234/).textContent).toContain(
+      `К переводу: ${formatPrice(70_000)}`
+    )
+    const overText = getByText(/Оплачено сертификатом GC-OVER-0000/).textContent
+    expect(overText).toContain(`К переводу: ${formatPrice(0)}`)
+    expect(overText).not.toContain('К переводу: -')
+
+    const button = getByRole('button', {
+      name: `Скидка по заявке № ${adminOrderNumber(order.id)} - В заявке подарочный сертификат - скидки не действуют`,
+    })
+    fireEvent.click(button)
+    expect(onDiscount).not.toHaveBeenCalled()
   })
 })

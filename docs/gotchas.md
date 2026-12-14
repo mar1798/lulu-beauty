@@ -11,6 +11,10 @@ at its cause.
 **npm only.** `packageManager: npm@10.9.0`, committed `package-lock.json`, CI runs `npm ci`.
 pnpm or yarn will produce a lockfile nothing else uses.
 
+**Turbo caches `npm run check` and `npm test`.** A cache hit replays the old output, so a green
+run right after a change that should have failed may be a replay: verify with
+`npx turbo run check --force` (or `npm run check -- --force`).
+
 ## `apps/website`
 
 **`src/сonfig.ts` is spelled with a Cyrillic `с` (U+0441)**, and so is the import specifier
@@ -253,6 +257,11 @@ raising (a bad bot setting must not take `/health` down).
 every real Mini App login a 401 `telegram_auth_invalid`, and a test that appends
 `signature` after signing will agree with that bug. aiogram's `check_webapp_signature`
 is the reference.
+
+**A new storefront query over `products` must apply `GOODS_ONLY`** (`catalog/models.py`), or
+gift certificate designs leak into it - listings, search, sitemaps, counts, the wishlist, the
+import's lookups ([domain.md](domain.md#gift-certificates)). A design is a `Product` row, so
+nothing else keeps it out.
 
 ## Docker and data
 

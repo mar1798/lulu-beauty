@@ -8,6 +8,8 @@ import { normalizeCodeInput, usePromoCode } from './usePromoCode'
 vi.mock('@/services/endpoints/cart', () => ({ checkPromoCode: vi.fn() }))
 
 const check = (code: string): IPromoCodeCheck => ({
+  kind: 'PROMO_CODE',
+  certificate: null,
   code: {
     id: code,
     code,
@@ -30,6 +32,14 @@ const check = (code: string): IPromoCodeCheck => ({
     discountCents: 10_000,
     payableCents: 90_000,
   },
+})
+
+const certificateCheck = (code: string, amountCents = 50_000): IPromoCodeCheck => ({
+  ...check('x'),
+  kind: 'CERTIFICATE',
+  code: null,
+  certificate: { code, amountCents, validUntil: '2027-03-01T00:00:00Z' },
+  discountCents: 0,
 })
 
 const mocked = vi.mocked(checkPromoCode)
@@ -414,5 +424,127 @@ describe('usePromoCode', () => {
     rerender({ signature: 'b' })
 
     expect(mocked).not.toHaveBeenCalled()
+  })
+
+  describe('сертификат в своём слоте', () => {
+    const CERT = 'GIFT-ABCD-EFGH'
+
+    it('сертификат встаёт в свой слот, промокод - в свой, оба держатся разом', async () => {
+      mocked.mockImplementation(async code =>
+        code === CERT ? certificateCheck(CERT) : check(code)
+      )
+
+      const { result } = renderHook(() => usePromoCode('a', settle))
+
+      await act(async () => {
+        await result.current.apply(CERT)
+      })
+      expect(result.current.certificate?.certificate.code).toBe(CERT)
+      expect(result.current.applied).toBeNull()
+
+      await act(async () => {
+        await result.current.apply('K7M2XQ9R')
+      })
+      expect(result.current.applied?.code.code).toBe('K7M2XQ9R')
+      expect(result.current.certificate?.certificate.code).toBe(CERT)
+    })
+
+    it('«Убрать» и «Снять» работают каждый со своим слотом', async () => {
+      mocked.mockImplementation(async code =>
+        code === CERT ? certificateCheck(CERT) : check(code)
+      )
+
+      const { result } = renderHook(() => usePromoCode('a', settle))
+
+      await act(async () => {
+        await result.current.apply(CERT)
+      })
+      await act(async () => {
+        await result.current.apply('K7M2XQ9R')
+      })
+
+      act(() => result.current.remove())
+      expect(result.current.applied).toBeNull()
+      expect(result.current.certificate).not.toBeNull()
+
+      await act(async () => {
+        await result.current.apply('K7M2XQ9R')
+      })
+      act(() => result.current.removeCertificate())
+      expect(result.current.certificate).toBeNull()
+      expect(result.current.applied).not.toBeNull()
+    })
+
+    it('правка состава перепроверяет оба слота, отказ снимает только свой', async () => {
+      mocked.mockImplementation(async code =>
+        code === CERT ? certificateCheck(CERT) : check(code)
+      )
+
+      const { result, rerender } = renderHook(({ signature }) => usePromoCode(signature, settle), {
+        initialProps: { signature: 'a' },
+      })
+
+      await act(async () => {
+        await result.current.apply(CERT)
+      })
+      await act(async () => {
+        await result.current.apply('K7M2XQ9R')
+      })
+      mocked.mockClear()
+      mocked.mockImplementation(async code => {
+        if (code === CERT) {
+          throw new ApiError(409, 'certificate_empty')
+        }
+
+        return check(code)
+      })
+
+      rerender({ signature: 'b' })
+
+      await waitFor(() => expect(result.current.certificate).toBeNull())
+      expect(mocked).toHaveBeenCalledTimes(2)
+      expect(result.current.applied?.code.code).toBe('K7M2XQ9R')
+      expect(result.current.error).not.toBeNull()
+    })
+
+    it('«Убрать» промокод посреди перепроверки: сертификат всё равно проверяется по новой корзине', async () => {
+      mocked.mockImplementation(async code =>
+        code === CERT ? certificateCheck(CERT) : check(code)
+      )
+
+      const { result, rerender } = renderHook(({ signature }) => usePromoCode(signature, settle), {
+        initialProps: { signature: 'a' },
+      })
+
+      await act(async () => {
+        await result.current.apply(CERT)
+      })
+      await act(async () => {
+        await result.current.apply('K7M2XQ9R')
+      })
+      mocked.mockClear()
+
+      let resolvePromo: (value: IPromoCodeCheck) => void = () => undefined
+
+      mocked.mockImplementation(async code =>
+        code === CERT
+          ? certificateCheck(CERT, 20_000)
+          : new Promise<IPromoCodeCheck>(resolve => {
+              resolvePromo = resolve
+            })
+      )
+
+      rerender({ signature: 'b' })
+      await waitFor(() => expect(mocked).toHaveBeenCalledWith('K7M2XQ9R'))
+
+      act(() => result.current.remove())
+      await act(async () => {
+        resolvePromo(check('K7M2XQ9R'))
+      })
+
+      await waitFor(() => expect(mocked).toHaveBeenCalledWith(CERT))
+      await waitFor(() => expect(result.current.certificate?.certificate.amountCents).toBe(20_000))
+      expect(result.current.applied).toBeNull()
+    })
   })
 })

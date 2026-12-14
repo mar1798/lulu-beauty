@@ -60,6 +60,7 @@ class CartItemResponse(CamelModel):
     product_category_name: str | None = None
     product_volume_ml: int | None = None
     product_shade: str | None = None
+    product_face_value_cents: int | None = None
 
 
 class CartResponse(CamelModel):

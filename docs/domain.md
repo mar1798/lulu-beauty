@@ -88,6 +88,12 @@ account_has_unfinished_orders`, `DELETION_BLOCKING_STATUSES`). The goods behind 
   (`DELETION_WITHDRAWN_STATUSES`) — and the owner is told in one message naming them
   (`messages.account_deleted_for_owner`). Finished and already-cancelled orders are left
   exactly as they are.
+- **Gift certificates the account bought** are left as they are: `gift_certificates.buyer_id` keeps
+  pointing at the nameless row, so the codes stay valid (a code is a bearer instrument, whoever
+  holds it spends it), `GET /me/certificates` has nobody to ask for them, and nothing is
+  revoked. A reservation of an unpaid order the erasure withdraws is released like any
+  cancellation (`CertificateRedemptionService.release`). The deletion dialog on `/account` and
+  `/privacy` say so, so the person forwards the codes first.
 - To every reader the row is gone: `UsersService.get` raises `UserNotFoundError` for it,
   it drops out of `/admin/users`, and it is absent from `OrdersService.load_customers` and
   `recipients.get_users`, so the admin order list shows its orders with `—` and the bot
@@ -152,7 +158,16 @@ deliberately so — half of it would leave carts nobody can rescue:
 
 1. Every cart in the cycle is **rescued into its owner's wishlist**, capped at
    `MAX_WISHLIST_ITEMS`; the overflow is dropped and the notification says so honestly.
-2. The cycle's orders are tallied (count + total) for the owner's shopping summary.
+   Certificate lines are not saved (see Wishlist): the cart is emptied whole, and a cart
+   holding only certificates yields no rescue, so no "moved to wishlist" message. A mixed
+   cart (goods + certificate) gets one extra line in that message saying a certificate is
+   not kept in the wishlist and should be added to the cart in the next cycle.
+2. The cycle's orders are tallied (count + total) for the owner's shopping summary. The total
+   is money and keeps gift certificates; the tally also reports their part
+   (`certificates_cents`), and the message adds a line «В том числе подарочные сертификаты … (закупать
+   не нужно)» when it is not zero. Goods-only cycles read exactly as before. The tally also carries
+   `paid_by_certificate_cents` (live certificate rows on the cycle's non-cancelled orders), and then the message adds «Оплачено
+   сертификатом» and «К переводу» (total − it) lines; the total itself is not lowered.
 3. The cycle is marked `CLOSED` with `closed_at`. `deadline_at` is left alone — it records
    what customers were promised; `closed_at` records what actually happened.
 4. The next `UPCOMING` cycle is promoted. This resync runs on **every** sweep, not only when
@@ -459,8 +474,11 @@ several variants rather than several products. A variant is identified by the pa
   withdrawn variant is still quoted by orders that were already confirmed, and by carts that
   get it back if the owner puts it back. Taking one off and putting it back revives the same
   row, which is why the uniqueness rule is a partial index — one live row per
-  `(product_id, volume_ml, lower(shade))`, with `NULLS NOT DISTINCT` so that a product
-  cannot collect several nameless variants either.
+  `(product_id, volume_ml, lower(shade), face_value_cents)`, with `NULLS NOT DISTINCT` so that
+  a product cannot collect several nameless variants either. `face_value_cents` is set only on
+  a gift certificate's variants, so for goods the rule is unchanged.
+- **A gift certificate is a product of another kind**, kept out of the goods listing; see
+  [Gift certificates](#gift-certificates).
 - **Withdrawing a variant takes it out of every PENDING order** (`OrdersService.drop_variants`,
   run by the admin PATCH), exactly as soft-deleting a product does — an order left with
   nothing becomes `CANCELLED_BY_OWNER`, and the customer is told over Telegram with the
@@ -527,6 +545,12 @@ several variants rather than several products. A variant is identified by the pa
   product; anything still outside `SLUG_PATTERN` after that fails the row. Ceilings: `MAX_IMPORT_ROWS = 50 000`,
   `MAX_REPORTED_ERRORS = 200`, text columns 255 chars. A too-big file is refused as a file
   error, not per row: xlsx is deflate, and 4 MB can expand to ~150 MB of parsed rows.
+- **The import never touches a gift-certificate design.** Its lookups are `kind = PRODUCT`
+  only, so a design is never updated, revived or archived by a file (the import archives
+  nothing anyway). A row whose slug is a design's — live or archived, current or former — is a
+  row error («slug … - адрес занят подарочным сертификатом, укажите другой»), and the rest of
+  the file applies. Not auto-suffixed: the slug is the file's key, and the import never
+  generates one.
 - **A row is a variant, and a file repeats the slug once per variant** — which is how a
   supplier's price list is already written, and how the export writes it back. The
   product-level columns come from the first row of a slug and are reasserted by the rest;
@@ -580,11 +604,270 @@ several variants rather than several products. A variant is identified by the pa
   volume, and is refused per row (naming the missing column) for a product sold in several.
 - The summary counts **products**, not rows: two rows for one serum are one product created.
 
+## Gift certificates
+
+A gift certificate is **a product with `kind = GIFT_CERTIFICATE`** (the "design"); its fixed face
+values are its variants, with `face_value_cents` set and `price_cents` equal to it, and no volume,
+shade, barcode, brand or category. Designs are managed in the owner's section «Сертификаты»
+([backend.md](backend.md#certificate-design-endpoints), [frontend.md](frontend.md#gift-certificates)),
+and are archived, not deleted, like any product. A certificate is bought like goods - while a
+cycle is open, paid by transfer once the owner accepts the order. Paying issues the codes (below),
+which live in `gift_certificates` ([backend.md](backend.md#the-gift_certificates-table)). Only the
+customer applies a code (at checkout or on a placed order); the owner never types one, and the admin
+flows act on the redemption that is already there - see [Redeeming](#redeeming-a-certificate). Face values are whole soms.
+A code the sweep issues late keeps the payment's window - validity runs from `paid_at`, not from issue.
+A revoked code frees its unit only for a new payment (the order paid again at another `paid_at`).
+**PDF template:** the owner uploads one picture per design and places three boxes (code, face value,
+expiry date) on it; the server draws the texts over the picture into a one-page PDF
+([backend.md](backend.md#the-pdf-template-of-a-design)). A design without a template has no PDF.
+The buyer gets the PDF twice over: as a document from the bot right after the message with the codes
+(one per code), and as «Скачать PDF» in «Мои сертификаты» on the active ones. It is built from the certificate
+as it is at that moment (never stored), so an extended expiry shows in the next download.
+
+**Decisions** (agreed with the owner, 2026-12-10; no storefront switch, sales open with the release, 2026-12-14). They are the
+rules the sections below implement; change one only with the owner.
+
+| Question                        | Decision                                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| What a certificate is           | A product (`Product.kind = GIFT_CERTIFICATE`); fixed face values are its variants, price = face value.                                           |
+| Where it is managed             | The admin section «Сертификаты»: designs (reduced product form) and the register of issued certificates.                                         |
+| When it can be bought           | Only while a cycle is open, like any product.                                                                                                    |
+| Where it can be bought          | Only `/certificates` (or a design's page) → cart → checkout. Product pickers in orders (admin or customer) don't offer it.                       |
+| How it reaches the recipient    | The buyer gets the code and a PDF from the bot and forwards it themselves. There is no recipient field.                                          |
+| How it is redeemed              | The code is typed into the same field as a promo code, at checkout or on a placed order.                                                         |
+| Codes per order                 | One promo code and one certificate.                                                                                                              |
+| Order smaller than the balance  | The rest stays on the code.                                                                                                                      |
+| Validity                        | 3 months from the payment of the order that bought it.                                                                                           |
+| Promotions and discounts        | An order holding a certificate gets **no promotions and no admin discounts**; the customer's own promo code still applies.                       |
+| Order that had a promotion      | Applying a certificate takes the promotion (and its gifts) off, after a warning naming what is lost.                                             |
+| Certificate paid by certificate | Not allowed.                                                                                                                                     |
+| Fully covered order             | «Принять» moves it straight to `CONFIRMED`, no bill, no receipt.                                                                                 |
+| Order of certificates only      | Goes to `COMPLETED` on payment: there is nothing to hand over.                                                                                   |
+| Design in the wishlist          | Never saved (`add` is `409 product_kind_mismatch`; merge and preview skip it).                                                                   |
+| PDF template                    | The owner uploads a PNG/JPG (WebP is accepted too) and places boxes for the code, the face value and the expiry date; the server builds the PDF. |
+
+**Money.** A certificate is **a payment, not a discount**. It never lowers `total_cents` of the
+order that uses it; it lowers the amount to transfer, and the export and the cycle summary show it
+as its own columns («Оплачено сертификатом», «К переводу»). Buying one is an ordinary line of the
+order, priced at its face value; the shop owes what it is worth until it is spent or expires
+(see the open risks below).
+
+- **Not listed with the goods.** `GOODS_ONLY` (`Product.kind == PRODUCT`) keeps designs out of
+  the storefront listing, search, suggestions, the brand directory and counts, featured, the
+  import's lookups ([the import](#a-product-is-sold-in-variants-volumes-and-shades)), the
+  products export, the wishlist and the deadline rescue ([a design is never saved](#wishlist)),
+  and the promotions' references, names and gifts. The purchase checklist drops certificate
+  lines by their face-value snapshot (`exclude_certificates`) and certificate gifts, and the
+  cycle summary reports certificates apart (they stay in the sum) ([Export](#export)). The
+  admin goods routes (`GET`/`PATCH`/`DELETE`/restore by id) refuse a design by `kind`
+  (`409 product_kind_mismatch`). Designs are served by `GET /certificates` and, by
+  slug, `GET /products/{slug}` (`kind` and `faceValueCents` tell them apart).
+- **Only through the cart.** The page is linked from the footer and from a strip under the
+  catalog's pagination ([frontend.md](frontend.md#gift-certificates)).
+- **An order line names its face value**: the snapshot `order_items.product_face_value_cents`,
+  rendered by `product_label` as «Подарочный сертификат, 3 000 сом»
+  ([Price snapshots](#price-snapshots)).
+
+**Adding to a placed order.** A gift certificate enters an order by one road:
+`/certificates` → cart → checkout. Adding a line to a placed order refuses a face-value
+variant with `409 product_kind_mismatch`, before any write: the customer's
+`POST /orders/{id}/items` and `POST /orders/{id}/edit-preview` (`OrdersService.add_item`),
+the owner's `POST /admin/orders` (the whole request) and the `added` lines of
+`PUT /admin/orders/{id}/items` (the whole edit; a certificate line already in the order stays
+in `items` and may change its quantity, as may the customer's `PATCH /orders/{id}/items/{id}`).
+The site follows suit: its «add to the open order» notice on `/cart` and `/checkout`
+(`EditableOrderNotice`) moves only goods lines; a certificate stays in the cart and is checked
+out as its own order; and the site offers no «Вернуть» for a removed certificate line.
+
+**A face value is immutable.** Changing one is a new variant (`409 certificate_face_value_immutable`
+for an edit in place), and `price_cents` always equals `face_value_cents`; so a PENDING order is
+never repriced for a certificate (`reprice_variants` and `rename_variants` skip lines carrying
+`product_face_value_cents`), and a face value brought back after withdrawal is the same variant at
+the same price.
+
+**Issuing and validity.** Paying for an order issues one code per unit of every certificate
+line, in the same transaction as the payment and next to the promo codes
+(`CertificatesService.on_paid`): when the owner accepts a receipt (`PaymentsService.review`) and
+when the owner marks an order CONFIRMED by hand (`OrdersService.update_status`, the paid-at-by-hand
+branch). A code is valid from `paid_at` for **3 calendar months** (`VALIDITY_MONTHS`,
+`certificate_valid_until`), the day clamped to the target month's length (paid on Nov 30: valid
+until Feb 28, or 29 in a leap year). The code is **valid through the end of that day, Bishkek
+time** (`CYCLE_TIMEZONE`): `valid_until` is 23:59:59.999999 shop time, stored in UTC, so the date
+the bot prints in «Действует до» is the last day the code works.
+Calling it again issues nothing (per unit, backed by `uq_gift_certificates_live_unit`). The
+`certificate_sweep` job catches a paid order whose event failed: status in `PAID_STATUSES`
+(`CONFIRMED`, `READY`, `COMPLETED`), `paid_at` set, and a certificate line with a unit not covered (no
+live code and none issued for this payment: `valid_from = paid_at`, revoked included, so the sweep never undoes a revoke); it locks the order, calls `on_paid` and commits.
+
+**The buyer's list.** `GET /me/certificates` shows the caller's own certificates (revoked and expired included) with balance, validity and a derived `state` (`ACTIVE`/`EXPIRED`/`REVOKED`/`SPENT`) and the history of its uses (the recipient's orders show as a date, an amount and a status only) ([backend.md](backend.md#the-buyers-list)).
+
+**Expiry reminder.** About 14 days (13.5, so it lands at midday) before `valid_until` the buyer is told once, with the balance, that the
+code is about to expire (`certificate_sweep`, `CertificatesService.expiring`): `ACTIVE`, `reminded_at`
+empty, a buyer set, `now < valid_until <= now + 13.5 days`, created at least a day ago. `reminded_at` is the stamp; it is written after a
+settled send and cleared again when the validity is extended. Revoked and expired codes are never
+reminded. The reminder reads the balance with `USED` rows only (`balance(reserved=False)`), so a code that is merely reserved by an open order is still reminded about. A `USED` row that is given back (a cancelled paid order, or one taken back to `PENDING`) clears `reminded_at`, so a code stamped as empty is reminded about once its balance is back. Details in [telegram.md](telegram.md#certificate-expiry-reminders).
+
+### Redeeming a certificate
+
+A code pays for an order, in whole or in part. **A certificate is a payment, not a discount**: it
+never lowers the order's `total_cents`; it lowers what the customer transfers. One order holds at
+most one certificate (and one promo code), and an order that **buys** certificates cannot be paid
+with one (`409 certificate_not_payable_by_certificate`).
+
+- **Amount** = `min(the certificate's available balance, the order's total after the customer's promo code)`.
+  The balance is computed, never stored: face value minus its `RESERVED` and `USED` rows. While the
+  order is `PENDING` the amount is recounted with every recount (a line edit, a repricing, a promo
+  code on or off); from the bill on it is frozen. Whatever is left stays on the code.
+- **Promotions and discounts.** An order holding a certificate gets **no promotions and no admin
+  discounts**; the customer's own promo code stays and is counted first. Applying one therefore
+  releases the order's promotions (and their gifts) and takes the owner's discounts off, and the
+  site warns first (`/edit-preview` with the code answers what is lost). Taking the certificate off
+  lets the promotions come back through the usual recount; the discounts are gone for good.
+  The owner is told in Telegram (`notify_certificate_discount_lost`) which discounts came off, and
+  giving one back is theirs to do from the panel, as for any customer edit.
+- **Refusals**, as machine codes: unknown or revoked `404 certificate_not_found`; expired
+  `409 certificate_expired` (`valid_until <= now`, read under the certificate's lock, so an
+  extension or a shortening counts at once); nothing left `409 certificate_empty`; the order
+  already holds one `409 order_has_certificate`.
+- **Two orders, one balance.** The certificate row is locked when reserving (and when a recount
+  could take more), after the order's own lock; the second order sees what the first left.
+- **Payment spends it.** Wherever an order becomes paid (the owner accepting a receipt, the owner
+  marking it paid by hand) its `RESERVED` row becomes `USED`, in the same transaction as `paid_at`
+  and next to the promo code's own use. The amount was frozen with the bill and is not touched. A
+  certificate that expired, was shortened or revoked in the meantime is **still honoured**: the order
+  reserved it before, and the customer transferred the rest net of it.
+- **Giving back.** Cancelling (the customer, the owner, `drop_product` emptying an order, erasing the
+  account) releases the row, a `USED` one too: a cancelled paid order will never be handed over, and the
+  certificate is not money the shop keeps for goods it does not deliver. Taking the certificate off by hand
+  releases a `RESERVED` row only. Deleting an order releases a `RESERVED` row; a `USED` one stays as
+  history and keeps counting against the balance. Giving back a `USED` row clears the certificate's
+  `reminded_at` (the sweep may have stamped it as fully spent). If the certificate is revoked or expired by
+  the time a paid order is cancelled, the released amount is not spendable (an expired one comes back if the
+  owner extends it): the owner settles that part with the holder by hand.
+- **Restoring.** The owner's (or the customer's) restore to `PENDING` holds the certificate again
+  (`CertificateRedemptionService.reattach`, under the certificate's lock, before the recount) - only the row
+  the cancellation released (`released_by_cancel`; one the customer took off earlier stays off), and only if
+  the certificate is still `ACTIVE`, unexpired and has balance: the amount is `min(available, total)`, so a
+  balance spent elsewhere meanwhile gives less, or nothing. Otherwise the order keeps no certificate and the
+  recount re-evaluates its promotions; nobody is messaged. The flag is cleared on use, so a second restore
+  never resurrects a dropped one.
+- **Revoking and shortening under a reservation.** The admin's revoke is refused while any order holds a
+  `RESERVED` row on the certificate, `409 certificate_reserved`, with or without `remainder` (releasing it
+  from there would lock the order after the certificate, and quietly raise that customer's bill). Once
+  the order is paid (the spent part stays spent, the rest is forfeited) or cancelled, it goes through.
+  Shortening `valid_until` under a reservation is allowed and leaves it alone: it is never grown by a
+  recount, and no new order can reserve the code.
+- **The bill.** When the owner accepts an order that holds a certificate, `update_status` first
+  `settle`s the amount (the one recount before it freezes), then the bill shows «Итого», «Оплачено
+  сертификатом GIFT-…: N сом» and «К переводу: M сом» (M = total − the certificate's amount) instead of
+  «Итого к оплате». The row is frozen from there on (`settle` is a no-op past `PENDING`). The order
+  responses (`OrderResponse`, `AdminOrderResponse`) carry it as `certificate: {code, amountCents}`
+  (`OrderCodes.certificate`, filled by `OrdersService.load_codes`); `total_cents` is still the whole sum.
+- **A fully covered order skips the bill.** When the amount equals the total, «Принять» moves the
+  order straight from `PENDING` to `CONFIRMED` with `paid_at` set: no bill, no requisites, no receipt.
+  `PENDING → CONFIRMED` is in `ALLOWED_TRANSITIONS` for this, and `update_status` refuses it (`409
+order_status_transition_invalid`) for an order the certificate does not cover whole; pressing
+  `AWAITING_PAYMENT` (the bot's button, the panel's «Принять») on a covered order is redirected to
+  `CONFIRMED`. It runs the same on-paid hooks as any payment (`mark_used`, `PromoCodesService.on_paid`,
+  `CertificatesService.on_paid`), and `OrdersService.paid_now` tells the callers it was the payment, so
+  they notify after the commit with `paid=True`: the customer gets `payment_accepted` in its «оплачена
+  сертификатом» variant.
+
+**An order of certificates only goes `COMPLETED` on payment** — there is nothing to hand over.
+`on_paid` makes the move itself, at the end, when the order is `CONFIRMED` and every line is a
+certificate: a **system transition outside `ALLOWED_TRANSITIONS`**, so the owner's status menu
+never offers `CONFIRMED → COMPLETED` (or any shortcut) and goods orders are untouched. A mixed
+order stays `CONFIRMED` and goes through `READY` as usual. Because the sweep calls `on_paid`
+too, it also completes a certificates-only order whose issuing failed at payment, as long as
+it still owes a code; that move to `COMPLETED` is silent. The customer gets
+`messages.payment_accepted` (its `COMPLETED` variant: no «заявка подтверждена, свяжемся о
+выдаче»), never the «выдана» thanks; the codes arrive as a separate message
+(`messages.certificates_issued`, sent by `notify_certificates_issued` after the commit, once
+per order, queued after the payment notice). A `COMPLETED` order of certificates only **can be
+cancelled by the owner** (`CANCELLED_BY_OWNER`, then `PENDING` clears `paid_at`): nothing
+physical was handed over. That exception lives in `OrdersService.update_status`, not in
+`ALLOWED_TRANSITIONS`, and the status menu offers it only for such orders. Cancelling revokes
+the issued codes ([Revocation](#revocation-of-certificates)). A repeat press of «Подтверждена»
+on it is `order_status_transition_invalid`. Paid
+statuses (`PAID_STATUSES`, the cycle summary, the export) already include `COMPLETED`.
+
+**A paid order's certificate lines are frozen.** Once `paid_at` is set, the admin composition
+edit (`edit_by_admin`; `CONFIRMED` is admin-editable) refuses any change to a certificate
+line's quantity, up or down, and its removal: `409 certificate_line_frozen`
+(`CertificateLineFrozenError`), checked before anything is written. A raise would let the
+sweep issue codes nobody paid for; a lower or removal is a revocation matter (which keys on
+`source_order_id`, not the line id). Goods lines of the same order stay editable, an
+unchanged certificate line in `kept` is fine, and an unpaid order (`PENDING`,
+`AWAITING_PAYMENT`) still changes certificate quantities. Otherwise a paid
+order's certificate lines are left alone: the customer's own edits are `PENDING` only,
+`drop_product` / `drop_variants` take lines from `PENDING` orders only, and repricing skips
+certificate lines. The one way round the freeze is moving the order back to `PENDING` (via
+`CANCELLED_BY_OWNER`), which clears `paid_at` and so lifts it; that path relies on the codes
+having been revoked first, which the cancel did ([Revocation](#revocation-of-certificates)).
+
+### The owner's register
+
+The owner sees every issued certificate in a register (`GET /admin/certificates`, filters: derived state,
+buyer, code) with the outstanding total: the balance of the live ones (ACTIVE, not expired, something left after the `RESERVED` and `USED` rows). `SPENT` in the filter is the same set with nothing left. From it the owner
+can **revoke** a certificate (idempotent; one spent from is refused until the owner explicitly revokes the
+remainder, which forfeits what is left) and **extend** its validity to the end of a chosen day in shop time
+(any day from today to five years ahead, so the same action also shortens it; works on an expired code, which
+is why it counts as live again; clears the expiry reminder mark, so the buyer is reminded about the new date; a revoked code cannot be
+extended). Neither action messages the buyer. Endpoints and shapes: [backend.md](backend.md#the-admin-register).
+
+### Revocation of certificates
+
+An order that stops being paid takes its unused certificates back: `OrdersService.update_status`
+calls `CertificatesService.on_unpaid(order)` for every change **to `CANCELLED_BY_OWNER`**
+(from `CONFIRMED`, `READY`, or `COMPLETED` for certificates only) **or to `PENDING`**, in the same
+transaction and **last** in `update_status`: after the status, `paid_at`/`confirmed_at` and promotion-release writes (lock order is the order first, certificates last). It locks the order's
+`ACTIVE` certificates by `source_order_id` (not by line: removing a line nulls
+`source_order_item_id`) and sets them `REVOKED` with `revoked_at`. **All or nothing**: if any one
+has been spent from, nothing is revoked, the transition is refused as a whole and the owner gets
+`409 certificate_partially_used` (the Telegram cancel button answers with an alert). The owner
+then settles the money by hand and revokes the remainder explicitly from the certificates register
+(the «отозвать остаток» action, `POST /admin/certificates/{id}/revoke` with `remainder`; see [The owner's register](#the-owners-register)). "Spent from" is any non-`RELEASED` `order_certificates` row, so a code held by an open order refuses the plain revoke too.
+The cancel normally revokes first, so back-to-`PENDING` finds nothing live; paying again stamps a
+new `paid_at` and issues **fresh codes** while the old ones stay `REVOKED` ([Issuing](#gift-certificates)).
+Where it is not called, on purpose: the customer's cancel and account erasure touch only
+`PENDING`/`AWAITING_PAYMENT` orders (never paid: `paid_at` is cleared and codes come only on
+payment), and `drop_product` / `drop_variants` work on `PENDING` orders only. Deleting an order
+(`DELETE /admin/orders/{id}`) that holds live certificates is refused with
+`409 order_has_certificates`: cancel it first (the codes are revoked), then delete. A cycle's
+delete cannot reach paid orders (`CyclesService.deletion` blocks orders with `paid_at`,
+receipts or open statuses), so no code is left behind that way either.
+The buyer is not messaged about a revoked code: the cancel notice already
+goes out, and the register's revoke does not message either.
+
+Where else a certificate is special: the order export and the checklist ([Export](#export)),
+the owner's discounts ([Discounts](#discounts)) and promotions
+([Conditions and targets](#conditions-and-targets)).
+
+### Open risks of gift certificates
+
+Known and accepted, so nobody rediscovers them as bugs:
+
+- **A code is a bearer instrument.** Whoever has it spends it; the shop cannot tell the buyer from
+  a recipient, and a leaked code is gone. The defences are the code's size (8 random characters
+  from a 32-letter alphabet, `GIFT-XXXX-XXXX`) and the global API rate limit; a code can be revoked
+  in the register.
+- **Partial use and refunds are settled by hand.** Cancelling the order that bought a certificate
+  that has been spent from is refused (`certificate_partially_used`); the owner may revoke the
+  remainder explicitly and settles the money with the buyer outside the system.
+- **A certificate is a liability until spent or expired.** The register shows the balance
+  customers can still spend (`summary.outstandingCents`: face value less the `RESERVED` and
+  `USED` rows). An amount an unpaid order holds (`RESERVED`) is not in it but returns to it if
+  that order is cancelled, so the shop's obligation is that figure plus what unpaid orders
+  hold. Money taken for certificates is not profit until both are zero.
+
 ## Cart
 
 One cart per user per cycle. **Every cart mutation requires an open cycle** — without one the
 endpoint answers `409 no_active_cycle`. That is the whole reason the wishlist exists: it is
 cycle-independent and the only place to park items between cycles.
+
+While the gift certificate storefront is switched off, a certificate cannot be added and one
+already in a cart is hidden ([Gift certificates](#gift-certificates)).
 
 **A cart line is a variant, not a product** (`UNIQUE(cart_id, variant_id)`), and is addressed
 by one: `PATCH`/`DELETE /cart/items/{variant_id}`. 30 ml and 50 ml of one serum, or two shades
@@ -647,7 +930,8 @@ from the live catalogue (`OrdersService.load_item_tags`): they are what the cust
 between, and once a product is sold in two variants the product row no longer knows which one
 a line was. Every text that names a line — the bot's messages, the purchase list, the
 checklist — names it with `product_label` (`app/catalog/labels.py`): "Тональный крем, 30 мл,
-21 Light". For
+21 Light" — and a certificate line by its face value ("Подарочный сертификат, 3 000 сом"), the
+snapshot `order_items.product_face_value_cents`. For
 the same reason a price change is pulled through by **variant** (`reprice_variants`): an
 order for 30 ml must not get more expensive because the 50 ml did. The owner's purchase list
 splits by volume and shade too — 30 ml and 50 ml, or "01" and "05", are two things to buy.
@@ -670,6 +954,8 @@ and trimmed like any other, cancellable by its customer. What differs is how it 
 - **The lines** come from the catalogue, not from the customer's cart, which is left alone.
   Same rule as adding to a placed order: a discontinued or sold-out volume refuses the
   whole order (`404 product_not_found`) rather than being silently dropped from it.
+  A gift certificate is not one of them: `409 product_kind_mismatch` for the whole request
+  before anything is written (see [Gift certificates](#gift-certificates), "Adding to a placed order").
 - **`orders.created_by_id`** names the admin (`createdById`/`createdByName` on the admin
   response); NULL for a checkout. With several admins, it is the answer to "where did this
   заявка come from".
@@ -709,7 +995,9 @@ bought, add what the customer asked for in a message, change a quantity.
 - **Prices.** A kept line keeps its snapshot — the price the order was taken or paid at —
   even if its product has since left the catalogue. An added line is taken at today's
   price, under the same rule as placing an order: a discontinued or sold-out volume refuses
-  the whole edit (`404 product_not_found`). A volume already on a kept line joins it. A
+  the whole edit (`404 product_not_found`), and an added gift certificate variant refuses it
+  with `409 product_kind_mismatch`. A volume already on a kept line joins it. On a paid order
+  a certificate line is frozen (`409 certificate_line_frozen`, see Gift certificates). A
   `PENDING` order is then repriced as usual.
 - **`orders.revision`** moves with every change to the lines and their discounts
   (`_recalculate_total`). Every response carries it — the customer's `OrderResponse` too.
@@ -733,11 +1021,23 @@ and asks for confirmation — with the sum before and after — before anything 
   payment. A discount changes nothing but the money, and once the order is paid the money
   has already moved: a discount there would be a refund promised in a bot message. Past it,
   `409 order_not_discountable`. The website mirrors the set (`isDiscountable`).
+- **Not on gift certificates.** The dialog does not offer a certificate line
+  (`productFaceValueCents` set) as a target, and an order of certificates only has no
+  «Всю заявку» either. The table's percent sign is disabled there, with the reason, unless a
+  discount already stands to be removed (`hasDiscountableItems`, `hasAnyDiscount`). Such a
+  standing discount stays in the dialog's list so it can be removed, not changed; the API's
+  `409 line_not_discountable` is the guard.
 - **Not while a receipt waits.** On `AWAITING_PAYMENT` with a receipt for the current bill
   still undecided (`hasReceipt`), the money has moved even though the status has not — a
   new sum to pay could not be met, and taking a discount back would leave the receipt short.
   `409 order_has_receipt`; the dialog says so and keeps both buttons off. Settle the receipt
   first.
+- **Not while a gift certificate is on the order.** The certificate's amount is counted off
+  the total as it stands, so a discount set on top would be taken from money the certificate
+  already covers. While the order holds a live (`RESERVED` or `USED`) `order_certificates`
+  row, setting a discount on the order or on a line is `409 order_has_certificate` (the
+  preview too). Taking an existing discount back stays allowed. `edit_by_admin` and
+  `create_for_customer` never set a discount, so only `set_discount` guards it.
 - **Stored as set, anchored, counted every time.** Each line and the order carry
   `discount_kind` (`PERCENT`/`AMOUNT`), `discount_value` (whole percent 1–100, or cents),
   `discount_note`, and `discount_base_cents` — the _anchor_, the sum the discount was taken
@@ -799,7 +1099,10 @@ and asks for confirmation — with the sum before and after — before anything 
   - an amount larger than what it comes off (`409 discount_exceeds_total`);
   - a line discount that leaves the order's own amount more than there is left to take it
     from (`409 order_discount_no_room`) — that one is to be made smaller first;
-  - a discount that rounds to nothing, 1% of 40 сом (`409 discount_rounds_to_zero`).
+  - a discount that rounds to nothing, 1% of 40 сом (`409 discount_rounds_to_zero`);
+  - a discount on a gift certificate line, or on the order itself when it holds certificates
+    only (`409 line_not_discountable`): a certificate is paid at its face value, and the
+    order's own discount is taken from the goods only. The preview refuses the same way.
 
   The dialog learns them from the preview while the admin types and shows them under the
   field. The
@@ -841,18 +1144,22 @@ PENDING ──▶ AWAITING_PAYMENT ──▶ CONFIRMED ──▶ READY ──▶
    └──────────────┴─────────────────┴────────────┴──▶ CANCELLED_BY_OWNER ──▶ PENDING   (owner's own undo)
 
 PENDING, AWAITING_PAYMENT ──▶ CANCELLED_BY_CUSTOMER ──▶ PENDING   (customer's cancel / restore)
+
+PENDING ──▶ CONFIRMED   (fully covered by a gift certificate: no bill, no receipt)
+
+CONFIRMED ──▶ COMPLETED   (system only: an order of gift certificates only, on payment; not in the owner's menu)
 ```
 
-| Status             | Russian label           | Means                                                       |
-| ------------------ | ----------------------- | ----------------------------------------------------------- |
-| `PENDING`          | «Ожидает подтверждения» | Submitted; prices still follow the catalog                  |
-| `AWAITING_PAYMENT` | «Ожидает оплаты»        | The owner took it and the bill went out; not paid yet       |
-| `CONFIRMED`        | «Подтверждена»          | Paid for — a receipt accepted in the bot, or marked by hand |
-| `READY`            | «Готова к выдаче»       | Goods in hand; only reachable from a paid order             |
-| `COMPLETED`        | «Выдана»                | Handed over                                                 |
+| Status             | Russian label           | Means                                                                                                      |
+| ------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `PENDING`          | «Ожидает подтверждения» | Submitted; prices still follow the catalog                                                                 |
+| `AWAITING_PAYMENT` | «Ожидает оплаты»        | The owner took it and the bill went out; not paid yet                                                      |
+| `CONFIRMED`        | «Подтверждена»          | Paid for — a receipt accepted in the bot, marked by hand, or the order fully covered by a gift certificate |
+| `READY`            | «Готова к выдаче»       | Goods in hand; only reachable from a paid order                                                            |
+| `COMPLETED`        | «Выдана»                | Handed over (an order of certificates only: paid, by the system)                                           |
 
 `ALLOWED_TRANSITIONS` in `app/orders/models.py` is authoritative for what the _owner_ may
-set; `COMPLETED` and `CANCELLED_BY_CUSTOMER` lead nowhere. Two distinct cancellations exist
+set; `COMPLETED` and `CANCELLED_BY_CUSTOMER` lead nowhere (except `COMPLETED` of a certificates-only order, which the owner may cancel; see [Gift certificates](#gift-certificates)). Two distinct cancellations exist
 because one `CANCELLED` left both sides guessing — the customer couldn't tell "я передумал"
 from "владелец не смог достать". The owner cannot assign `CANCELLED_BY_CUSTOMER`
 (`order_status_not_assignable`); an invalid target is `order_status_transition_invalid`.
@@ -955,13 +1262,16 @@ there because leaving PENDING is where repricing stops (above). `orders.confirme
 records the last PENDING → AWAITING_PAYMENT, i.e. when the bill went out — named for the
 time that step was called confirmation.
 
-**Payment is a status.** `AWAITING_PAYMENT → CONFIRMED` is the payment, and nothing reaches
-READY unpaid. Two ways make it, and both stamp `orders.paid_at` and send the customer the
-same `messages.payment_accepted`:
+**Payment is a status.** The move to `CONFIRMED` is the payment, and nothing reaches
+READY unpaid. There are three ways, and all of them stamp `orders.paid_at`. The first two leave
+`AWAITING_PAYMENT` and send the customer `messages.payment_accepted`:
 
 - the owner accepts a receipt in the bot (`PaymentsService.review`);
 - the owner sets «Подтверждена» in the panel when the money came some other way
-  (`OrdersService.update_status`).
+  (`OrdersService.update_status`);
+- «Принять» on a `PENDING` order that a gift certificate covers in full moves it straight to
+  `CONFIRMED`; the customer gets «Заявка … оплачена сертификатом» instead of `payment_accepted`
+  (see «With a gift certificate» below).
 
 The customer sends a photo or a PDF back to the bot; it becomes a `PaymentReceipt`
 (`app/payments/`) on one of their **payable** orders — `PAYABLE_STATUSES`
@@ -981,6 +1291,18 @@ paid (`PaymentAlreadyAcceptedError`), and a payment cannot be confirmed on an or
 has left AWAITING_PAYMENT unpaid — a cancelled one, say. `review` re-reads the receipt
 under the order's lock, so two owners rejecting the same file tell the customer once.
 
+**With a gift certificate** ([Redeeming a certificate](#redeeming-a-certificate)) the bill
+carries two more lines, «Оплачено сертификатом GIFT-…: N сом» and «К переводу: M сом»
+(M = `total_cents` - N), and the receipt prompts quote M, not the total. `total_cents` is never
+lowered by a certificate: it is a payment, not a discount. N is frozen when the bill goes out
+(the order leaves `PENDING`), so the sum to transfer holds like the total. An order the
+certificate covers whole (M = 0) has no bill and no receipt: «Принять» moves
+`PENDING → CONFIRMED` directly, stamps `paid_at` and spends the reservation, and the customer
+gets «Заявка … оплачена сертификатом». Wherever the order is paid (accepted receipt, payment
+marked by hand, the covered «Принять») the `RESERVED` row becomes `USED`, whatever the
+certificate's date or status by then; a cancel gives it back (`RELEASED`). The export and the
+cycle summary show «Оплачено сертификатом» and «К переводу» ([Export](#export)).
+
 The admin table has no «Оплачено» badge any more — the status says it — and keeps
 «Чек на проверке» (`hasReceipt` on `AdminOrderResponse`: a receipt on the current bill of
 an AWAITING_PAYMENT order still waiting for the owner's verdict). An AWAITING_PAYMENT order
@@ -999,7 +1321,13 @@ both — a product name from an import must not become a formula.
 `GET /admin/export/orders` builds an xlsx purchase list: one row per **variant** summed across
 every order in the cycle, **Russian headers**, optional price columns. Per variant, not per
 product, because that is what the owner buys — 30 ml and 50 ml of one serum, or two shades of
-one lipstick, are two things, and one summed line would be a number nobody can act on. The
+one lipstick, are two things, and one summed line would be a number nobody can act on. A
+gift-certificate line stays on the sheet, counted in the totals (it is money) and named with
+its design name and face value ("Подарочный сертификат, 3 000 сом"); only its «Бренд» cell is the fixed «Сертификат», instead of a
+brand, and certificate lines come last as a group — no column is added, so goods rows are unchanged. A certificate that **pays** an order is a payment, not a discount: the sheet's
+«Итого» and every line stay as they were, and when live (`RESERVED`/`USED`) certificate rows exist on the orders the
+sheet covers (same cycle and status scope; a `RELEASED` row counts for nothing) two bold rows follow it - «Оплачено сертификатом» and
+«К переводу» - in the money column. «К переводу» is not derived from «Итого» (the gross of the lines, before order discounts and promo codes): it is Σ `Order.total_cents` of the non-cancelled orders in scope minus what certificates paid on them, each certificate row clamped to its order's `total_cents` (an admin edit can lower the total under the frozen amount); cancelled orders count for nothing in either figure. Without prices, or without such a payment, the sheet is unchanged. The
 variant rides in the name cell ("Сыворотка Centella, 50 мл", "Помада Velvet, 05 Rose"): the sheet is read one line at a time, and a far-right column
 is one the eye has to travel to on every row. It is read by a person (or handed to a
 supplier) and never uploaded back.
@@ -1008,8 +1336,9 @@ supplier) and never uploaded back.
 shop with a phone: the rows of the sheet with prices, from the open cycle or — when none is
 open — the last closed one (`CyclesService.get_latest_closed_cycle`), picked by the API
 rather than the page. Cancelled orders are left out, since the checklist has no status
-filter of its own. Each name links to the product page by the live catalogue slug
-(none once the product row is gone). The "bought" ticks are shared by every admin: two
+filter of its own, and so are gift certificates (order lines and gifts alike — the shop
+issues them, it does not buy them; the xlsx keeps them). Each name links to the product
+page by the live catalogue slug (none once the product row is gone). The "bought" ticks are shared by every admin: two
 people splitting a shop must see each other's. They are `checklist_marks` rows
 (`ChecklistMark`), one per cycle and row key, deleted with the cycle, returned as
 `checkedKeys` by `GET /admin/checklist`, set with `PUT /admin/checklist/marks`
@@ -1036,7 +1365,8 @@ last closed one exactly when the owner is buying it) and removed with
 `DELETE /admin/checklist/extras/{id}`; there is no editing — delete and add again. They are
 not in the xlsx export, and nobody is notified. Their tick key is `extra|<id>`.
 
-`GET /admin/export/products` dumps the live catalogue, and exists for the round trip:
+`GET /admin/export/products` dumps the live catalogue (goods only: gift-certificate designs are
+left out, their slug would be a row error on re-upload), and exists for the round trip:
 export → edit prices and stock in Excel → upload the same file back through
 `POST /admin/catalog/import`. So its headers are the **import's own column names**
 (`name`, `searchName`, `altNames`, `slug`, `brand`, `category`, `price`, `volume`, `shade`, `shadeLabel`, `inStock`), not Russian
@@ -1126,11 +1456,28 @@ count), and a line's brand also answers to its former names and Russian spelling
 ([brands](#brands-live-in-a-directory)). Gifts are never lines,
 so a gift cannot help its own order over a threshold.
 
+**A gift certificate line is invisible to promotions** (see [Gift certificates](#gift-certificates)). The engine's `Line.is_certificate`
+(set where the lines are built: `lines_of_order` from `product_face_value_cents`, the cart
+preview from `CartLine.face_value_cents`) keeps it out of every condition's sum, count and
+`CONTAINS`, out of "any product" and out of every target (`line_matches` is false for it, an
+empty target included), so no line-targeted discount scope ever names it, and a cart of
+certificates alone qualifies for nothing. A cart-wide discount (percent or amount, an
+automatic promotion's or a promo code's alike, since a code runs through the same engine) is
+taken from the goods only: `promo_order_discounts(..., exempt_cents=)` leaves the certificate
+lines' share of the base out, so a certificate is always paid at its face value. The owner's
+order-wide discount is taken from the goods only as well (`OrderTotals.goods_cents`, the
+anchor of that discount, is `after_items_cents` minus `exempt_cents`, the certificate lines'
+remainder): an amount larger than the goods is refused with `discount_exceeds_total` and a
+percent is a percent of the goods. Goods 1 000 + certificate 3 000 сом, owner 10% then a
+promotion 10%: 100 and 90 off, 3 810 to pay.
+
 A reference to a product or category that has since gone does not break the promotion on read
 — it just stops matching (and is left out where the terms are named for a customer: the public
 `GET /promotions*` returns `products`/`categories`, the names behind the ids, and the bot's
 messages use the same lookup, `promotions/names.py`). Only a write checks the ids exist (`409 promotion_invalid_rules`:
-live products, existing categories, a gift variant that is still on sale). Structural errors
+live products, existing categories, a gift variant that is still on sale; a gift certificate's
+design or face-value variant is refused everywhere, gift rewards and a `PROMO_CODE` template's
+nested rules included, and `promotions/names.py` names goods only). Structural errors
 (unknown type, a percent above 100, two `PROMO_CODE` rewards, a bad code term) are an ordinary
 `422` from pydantic. A `PROMO_CODE` template whose fixed window has already ended is refused on
 write (`422 promotion_code_window_past`): on create always, on update only for a window that is
@@ -1220,7 +1567,16 @@ a whole-cart `SUBTOTAL` or `QUANTITY` (no target, no `CONTAINS`): a hint promise
 anything wins it, which a promotion about chosen products, categories or brands cannot keep.
 
 The site warns before an edit that would lose a promotion
-(`POST /orders/{id}/edit-preview`, [frontend.md](frontend.md#hooks-worth-knowing)).
+(`POST /orders/{id}/edit-preview`, [frontend.md](frontend.md#promotions)).
+
+**An order holding a gift certificate gets no promotions and no admin discounts.** While a
+live (`RESERVED` or `USED`) `order_certificates` row exists, `refresh` tries no promotion: it
+joins nothing, and what the order held is released along with its gifts; only the customer's
+own promo-code participation stays, and it is counted before the certificate's amount.
+Applying the certificate does that release and takes the owner's discounts off (the site
+warns first through `edit-preview`); taking it off lets promotions return through the usual
+recount, but the discounts stay gone. An admin discount on such an order is
+`409 order_has_certificate`. Details in [Redeeming a certificate](#redeeming-a-certificate).
 
 ### Frozen from the bill
 
@@ -1315,7 +1671,14 @@ and `rewards`, `valid_from`, `expires_at`, `status`, `used_order_id`, `reminded_
   (a stranger's code looks exactly like a missing one); `USED`/`RESERVED` →
   `409 promo_code_already_used`; past `expires_at` → `409 promo_code_expired`; before
   `valid_from` → `409 promo_code_not_yet_valid`; conditions not met, an empty cart included →
-  `409 promo_code_conditions_not_met`.
+  `409 promo_code_conditions_not_met`; a cart or order of gift certificates only (nothing to
+  discount, whatever the code asks) → `409 promo_code_goods_only`.
+- **One field, two kinds.** The check and checkout read the typed string first as a gift
+  certificate's code (`GIFT` prefix, case/spaces/dashes free; no prefix is never a certificate),
+  then as a promo code. The order has a slot for each: a certificate is reserved at checkout
+  through the redemption core (`certificateCode`, or the `promoCode` field when it reads as a
+  certificate) after the lines are in, so the order gets no promotions, only the promo code;
+  the check answers `kind` and, for a certificate, what it would cover.
 - **While `PENDING`** an attached code is kept as long as the conditions from its snapshot hold,
   **even if it has expired since** (the same promise a promotion keeps); a new expired one
   cannot be attached. If the conditions stop holding the participation is released and the
@@ -1354,7 +1717,7 @@ and the participants list. The differences:
   releases the participation, which gives the use (and the cycle) back.
 - **Format and uniqueness.** The string is normalised (upper case, whitespace removed — and
   nothing else: `LETO-2026` and `LETO2026` are two codes) and must be 4-16 characters of any
-  kind, Cyrillic and punctuation included (`422 promo_code_invalid`). The owner may type `0/O/1/I`; only generated codes (the form's `SULU-` plus 5
+  kind, Cyrillic and punctuation included (`422 promo_code_invalid`), except strings that start with `GIFT-` or read as a gift certificate's code (`GIFTABCDEFGH`, `gift abcd efgh`), which belong to certificates. The owner may type `0/O/1/I`; only generated codes (the form's `SULU-` plus 5
   characters, or the server's 8 when the API is sent `code: null`; the same alphabet as
   issued codes) avoid them. A string is unique **across both kinds**
   (`promotions.code`, archived rows included, and `promo_codes.code`), because the customer
@@ -1477,8 +1840,9 @@ one order the owner arranges in the admin's «Баннеры». Where it lives: 
 
 ## Money
 
-Integer `*_cents` everywhere, never floats. `orders.total_cents` is what the customer pays,
-after any discount; `discount_value` of an `AMOUNT` discount is cents too, and of a
+Integer `*_cents` everywhere, never floats. `orders.total_cents` is what the order costs,
+after any discount; a gift certificate never lowers it, and what the customer transfers is that
+less what the certificate paid ([Gift certificates](#gift-certificates)); `discount_value` of an `AMOUNT` discount is cents too, and of a
 `PERCENT` one whole percent (see [Discounts](#discounts)). `MAX_PRICE_CENTS = 2 000 000 000` because
 `products.price_cents` is a 32-bit `INTEGER`; `orders.total_cents` was widened to `BIGINT`.
 Currency is a setting (`CURRENCY`, default `KGS`) and appears in export headers.
@@ -1490,6 +1854,12 @@ and where closed cycles' carts land. Capped at `MAX_WISHLIST_ITEMS = 200` (`wish
 it is returned whole on every call, including after each add, so an unbounded one turns a
 heart press into an ever-growing response.
 
+**A certificate design is never saved.** `POST /wishlist/items` answers
+`409 product_kind_mismatch`; `/wishlist/merge` and `/wishlist/preview` skip a design
+silently, like a withdrawn product (refusing a whole merge on login would lose the rest of
+the guest's list); the list itself and the deadline rescue filter `GOODS_ONLY`. There are no
+back-in-stock notifications to filter: nothing in the bot enumerates wishlists.
+
 ## Wanted products
 
 A wish for something the catalog does not have, typed where the search came back empty:
@@ -1497,7 +1867,9 @@ under the header suggestions when nothing matched at all, and under the catalog 
 it found fewer than three products (`WANTED_PROMPT_MAX_RESULTS`). `POST /wanted-products`
 stores a row and the owner is told over Telegram
 (`messages.wanted_product_for_owner`); there is no admin screen, because what this turns
-into is a line on the next cycle's shopping list.
+into is a line on the next cycle's shopping list. A wish is free text with no link to a
+product, so there is nothing to match against designs; the catalogue search that triggers
+the prompt already excludes certificates.
 
 **An account is required.** The form still sits under a search that works without one, but
 a guest sees a «Войти через Telegram» button in its place, which leads to `/login` and back.

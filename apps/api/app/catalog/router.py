@@ -27,6 +27,7 @@ from app.catalog.brands import (
 from app.catalog.gtin import InvalidGtinError, normalize_gtin
 from app.catalog.import_service import CatalogImportService
 from app.catalog.indexnow import product_urls, submit_urls
+from app.catalog.models import ProductKind
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
     BrandAdminResponse,
@@ -74,6 +75,7 @@ from app.catalog.service import (
     ImageTagUnknownError,
     ProductHasVariantsError,
     ProductImageNotFoundError,
+    ProductKindMismatchError,
     ProductNotFoundError,
     ProductService,
     ShadeMissingError,
@@ -516,9 +518,11 @@ async def get_product_by_id(
     _admin: CurrentUser = Depends(require_admin),
 ) -> ProductResponse:
     try:
-        product = await ProductService(session).get_by_id(product_id)
+        product = await ProductService(session).get_by_id(product_id, kind=ProductKind.PRODUCT)
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
     return product_response(product, include_hidden=True)
 
 
@@ -600,6 +604,8 @@ async def update_product(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "category_not_found") from error
     except FeaturedLimitError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "featured_limit_reached") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
     except _VARIANT_ERRORS as error:
         raise _variant_http_error(error) from error
 
@@ -651,6 +657,8 @@ async def delete_product(
         slug = (await ProductService(session).soft_delete(product_id)).slug
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
 
     # The owner isn't going to buy a discontinued product, so it leaves the orders that
     # are still waiting for their answer. Confirmed and later ones keep it: those are a
@@ -673,6 +681,8 @@ async def restore_product(
         product = await ProductService(session).restore(product_id)
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
 
     response = product_response(product, include_hidden=True)
     await session.commit()

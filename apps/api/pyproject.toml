@@ -18,6 +18,7 @@ dependencies = [
     "lxml>=6.1.1",
     "pillow>=11.0",
     "nh3>=0.3.7",
+    "reportlab>=5.1.0",
 ]
 
 [dependency-groups]
@@ -29,6 +30,8 @@ dev = [
     "mypy>=1.13",
     "types-aiofiles>=24.1",
     "types-openpyxl>=3.1",
+    "types-reportlab>=5.1.0.20261204",
+    "pypdf>=7.3.1",
 ]
 
 [build-system]

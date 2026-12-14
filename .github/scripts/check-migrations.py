@@ -15,7 +15,7 @@ Called by .github/workflows/release-tag.yml with the migrations a release adds
 or changes; run it by hand the same way, before the release PR:
 
     python3 .github/scripts/check-migrations.py $(
-      git diff --name-only --diff-filter=AM origin/master...HEAD \
+      git diff --name-only --diff-filter=AMR origin/master...HEAD \
         -- apps/api/migrations/versions
     )
 
@@ -54,7 +54,43 @@ CONTRACTING_SQL = (
     (re.compile(r"\bDROP\s+CONSTRAINT\b", re.I), "execute (DROP CONSTRAINT)"),
     # A type the previous release still names in its enums.
     (re.compile(r"\bDROP\s+TYPE\b", re.I), "execute (DROP TYPE)"),
-    (re.compile(r"\bRENAME\s+(TO|COLUMN)\b", re.I), "execute (RENAME)"),
+    # Objects the previous release may still call, select from or count on.
+    # DROP INDEX is not among them, for the reason drop_index isn't above.
+    # Deleting rows (TRUNCATE, DELETE) is not either: it loses data, but the
+    # old code still runs against the schema, which is the rule enforced here.
+    *(
+        (
+            re.compile(r"\bDROP\s+" + r"\s+".join(kind.split()) + r"\b", re.I),
+            f"execute (DROP {kind})",
+        )
+        for kind in (
+            "VIEW",
+            "MATERIALIZED VIEW",
+            "SEQUENCE",
+            "FUNCTION",
+            "PROCEDURE",
+            "TRIGGER",
+            "RULE",
+            "SCHEMA",
+            "EXTENSION",
+            "DOMAIN",
+            # ALTER TYPE … DROP ATTRIBUTE.
+            "ATTRIBUTE",
+        )
+    ),
+    # Any rename inside an ALTER: `RENAME COLUMN a TO b`, the bare `RENAME a TO b`
+    # where COLUMN is optional, `RENAME TO` on a table, and an enum's
+    # `RENAME VALUE` — a value the previous release still maps by its old name.
+    (re.compile(r"\bALTER\b[^;]*?\bRENAME\b", re.I | re.S), "execute (RENAME)"),
+    # A type change in SQL can't be told from a widening without knowing the
+    # column's current type, so it is left to a person. COLUMN is optional here
+    # too: `ALTER TABLE t ALTER c TYPE …`.
+    (
+        re.compile(r"\bALTER\s+(COLUMN\s+)?(\"[^\"]*\"|\S+)\s+(SET\s+DATA\s+)?TYPE\b", re.I),
+        "execute (ALTER COLUMN TYPE)",
+    ),
+    # The default the previous release's inserts may be relying on.
+    (re.compile(r"\bDROP\s+DEFAULT\b", re.I), "execute (DROP DEFAULT)"),
     (re.compile(r"\bSET\s+NOT\s+NULL\b", re.I), "execute (SET NOT NULL)"),
     # The SQL spelling of create_index(unique=True), create_unique_constraint
     # and create_check_constraint: rules the previous release's inserts may
@@ -305,6 +341,99 @@ def database_fills_it(column: ast.Call) -> bool:
     )
 
 
+# Type names as Alembic and SQLAlchemy spell them, by what they hold. Anything
+# not here is a type whose change this script can't judge.
+TYPE_KINDS = {
+    "SmallInteger": "smallint",
+    "SMALLINT": "smallint",
+    "Integer": "integer",
+    "INTEGER": "integer",
+    "BigInteger": "bigint",
+    "BIGINT": "bigint",
+    "String": "varchar",
+    "VARCHAR": "varchar",
+    "Unicode": "varchar",
+    "Text": "text",
+    "TEXT": "text",
+    "UnicodeText": "text",
+}
+
+# What each integer kind can be widened from: every value the old code reads
+# or writes still fits.
+WIDER_INTEGERS = {
+    "integer": {"smallint", "integer"},
+    "bigint": {"smallint", "integer", "bigint"},
+}
+
+
+def column_type(node: ast.expr | None) -> tuple[str, int | None] | None:
+    """``(kind, length)`` of a type such as ``sa.String(50)`` or ``sa.Text``.
+
+    None when the type isn't one of TYPE_KINDS or isn't written plainly. The
+    length is None when none is given, which for a string means unbounded.
+    """
+
+    call = node if isinstance(node, ast.Call) else None
+    target = call.func if call is not None else node
+    if isinstance(target, ast.Attribute):
+        name = target.attr
+    elif isinstance(target, ast.Name):
+        name = target.id
+    else:
+        return None
+    kind = TYPE_KINDS.get(name)
+    if kind is None:
+        return None
+
+    length: int | None = None
+    if call is not None:
+        argument = positional(call, 0) or next(
+            (keyword.value for keyword in call.keywords if keyword.arg == "length"), None
+        )
+        if argument is not None:
+            if not (isinstance(argument, ast.Constant) and isinstance(argument.value, int)):
+                return None
+            length = argument.value
+    return kind, length
+
+
+def widens(new: ast.expr | None, existing: ast.expr | None) -> bool:
+    """Whether ``alter_column(type_=new, existing_type=existing)`` only widens.
+
+    The previous release keeps working when every value it writes still fits
+    and every value it reads is still the same kind: smallint to integer to
+    bigint, and a string to a longer or unbounded one. A narrower length, a
+    change of kind, or a type not in TYPE_KINDS is not judged and is flagged.
+
+    Without an `existing_type` only the targets that hold anything of their
+    kind pass — `bigint` and an unbounded string — since what the column was
+    can't be read from here. Even those could be a change of kind (an integer
+    turned into text), which is why Alembic's autogenerate writes
+    `existing_type`, and why it is used when it is there.
+    """
+
+    target = column_type(new)
+    if target is None:
+        return False
+    kind, length = target
+
+    if existing is None:
+        return kind == "bigint" or (kind in ("varchar", "text") and length is None)
+
+    source = column_type(existing)
+    if source is None:
+        return False
+    old_kind, old_length = source
+
+    if kind in WIDER_INTEGERS:
+        return old_kind in WIDER_INTEGERS[kind]
+    if kind == "text" or (kind == "varchar" and length is None):
+        return old_kind in ("varchar", "text")
+    if kind == "varchar" and old_kind == "varchar":
+        return length is not None and old_length is not None and old_length <= length
+    return False
+
+
 def added_column_not_null(node: ast.Call) -> bool:
     """``op.add_column(t, sa.Column(..., nullable=False))`` the old code can't fill.
 
@@ -470,13 +599,30 @@ def findings(
             if const_str(positional(node, 1)) in created:
                 continue
             operation = name
-        # alter_column narrows only when it renames or forbids NULL. Widening a
+        # alter_column narrows when it renames, forbids NULL, changes a type in
+        # any way but widening it, or takes away a server default. Widening a
         # type (order_total to bigint) or making a column nullable is expanding,
         # and the old code keeps working against both.
         elif name == "alter_column" and "new_column_name" in keywords:
             operation = "alter_column (rename)"
         elif name == "alter_column" and is_false(keywords.get("nullable")):
             operation = "alter_column (NOT NULL)"
+        elif (
+            name == "alter_column"
+            and "type_" in keywords
+            and not widens(keywords["type_"], keywords.get("existing_type"))
+        ):
+            operation = "alter_column (type)"
+        # The previous release may insert rows without the column and count on
+        # the default to fill it — the mirror of a NOT NULL column added
+        # without one.
+        elif (
+            name == "alter_column"
+            and "server_default" in keywords
+            and isinstance(keywords["server_default"], ast.Constant)
+            and keywords["server_default"].value is None
+        ):
+            operation = "alter_column (drop server default)"
         elif name in EXECUTES and (statement := execute_sql(node)) is not None:
             sql = sql_text(statement)
             if sql is None:

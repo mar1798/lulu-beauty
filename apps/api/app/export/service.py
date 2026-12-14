@@ -9,11 +9,12 @@ from openpyxl import Workbook
 from openpyxl.cell import Cell, WriteOnlyCell
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
-from sqlalchemy import func, literal, select
+from sqlalchemy import ColumnElement, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.labels import product_label
-from app.catalog.models import Product, ProductVariant
+from app.catalog.models import GOODS_ONLY, Product, ProductVariant
+from app.certificates.redemption import paid_by_certificates_cents
 from app.config import settings
 from app.cycles.models import OrderCycle
 from app.orders.models import CANCELLED_STATUSES, Order, OrderItem, OrderStatus
@@ -34,6 +35,17 @@ HEADER = [
 MONEY_COLUMNS = (3, 4)
 
 TOTAL_LABEL = "Итого"
+# Under the total, when gift certificates paid part of the orders: what they paid, and what is
+# left to transfer. A certificate is a payment, not a discount, so «Итого» itself is unchanged.
+PAID_BY_CERTIFICATE_LABEL = "Оплачено сертификатом"
+TO_TRANSFER_LABEL = "К переводу"
+
+# What the "Бренд" cell says on a gift-certificate line. A certificate has no brand, and
+# the cell is the one place the owner's eye already goes to sort goods from non-goods: the
+# shop issues the certificate, there is nothing to buy or hand over. No column is added, so
+# the layout (and every goods row) stays as it was. Certificate lines sort after all the
+# goods, as a group (see `_export_rows`).
+CERTIFICATE_MARK = "Сертификат"
 
 MONEY_FORMAT = "#,##0.00"
 QUANTITY_FORMAT = "#,##0"
@@ -73,6 +85,8 @@ class OrderExportRow:
     quantity: int
     unit_price_cents: int
     shade: str | None = None
+    # A certificate line's face value: the sheet names it, "Сертификат, 3 000 сом".
+    face_value_cents: int | None = None
     # The live catalogue slug — what the admin checklist links to. None when the product
     # row is gone (a hard delete); the sheet does not use it.
     product_slug: str | None = None
@@ -90,7 +104,7 @@ class OrderExportRow:
         off the shelf, and the shade in a far-right column is one the eye has to travel
         to on every row.
         """
-        return product_label(self.product_name, self.volume_ml, self.shade)
+        return product_label(self.product_name, self.volume_ml, self.shade, self.face_value_cents)
 
 
 def _money(cents: int) -> float:
@@ -117,7 +131,13 @@ def _visible[T](values: list[T], *, include_prices: bool) -> list[T]:
     return [value for index, value in enumerate(values) if index not in MONEY_COLUMNS]
 
 
-def build_orders_workbook(rows: list[OrderExportRow], *, include_prices: bool = True) -> bytes:
+def build_orders_workbook(
+    rows: list[OrderExportRow],
+    *,
+    include_prices: bool = True,
+    paid_by_certificate_cents: int = 0,
+    to_transfer_cents: int = 0,
+) -> bytes:
     """Serializes the purchase list to xlsx bytes. Blocking CPU — call it off the event loop.
 
     write_only, because the default Workbook keeps every cell as a Python object until
@@ -127,6 +147,10 @@ def build_orders_workbook(rows: list[OrderExportRow], *, include_prices: bool = 
     memory. The trade-off is that the sheet cannot be read back or re-ordered afterwards,
     which no caller here does — hence the column widths being computed up front, before the
     first append, rather than measured while writing.
+
+    `to_transfer_cents` is passed in, not derived from «Итого»: that is the gross of the
+    lines, before order-level discounts and promo codes, while what is left to transfer is
+    over the orders' own `total_cents`.
     """
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet(title="Заказ")
@@ -154,9 +178,24 @@ def build_orders_workbook(rows: list[OrderExportRow], *, include_prices: bool = 
         [TOTAL_LABEL, "", total_quantity, "", _money(total_cents)],
         include_prices=include_prices,
     )
+    # Money only, and only when a certificate paid something: a sheet without one is unchanged.
+    certificate_footer: list[list[CellValue]] = (
+        [
+            _visible(
+                [PAID_BY_CERTIFICATE_LABEL, "", "", "", _money(paid_by_certificate_cents)],
+                include_prices=True,
+            ),
+            _visible(
+                [TO_TRANSFER_LABEL, "", "", "", _money(to_transfer_cents)],
+                include_prices=True,
+            ),
+        ]
+        if include_prices and paid_by_certificate_cents
+        else []
+    )
 
     widths = [len(str(title)) for title in header]
-    for values in (*body, footer):
+    for values in (*body, footer, *certificate_footer):
         for index, value in enumerate(values):
             widths[index] = max(widths[index], _rendered_width(value, formats[index]))
 
@@ -195,6 +234,8 @@ def build_orders_workbook(rows: list[OrderExportRow], *, include_prices: bool = 
     for values in body:
         sheet.append([cell(value, index=index) for index, value in enumerate(values)])
     sheet.append([cell(value, index=index, bold=True) for index, value in enumerate(footer)])
+    for values in certificate_footer:
+        sheet.append([cell(value, index=index, bold=True) for index, value in enumerate(values)])
 
     buffer = io.BytesIO()
     workbook.save(buffer)
@@ -252,11 +293,53 @@ class ExportService:
         # (seconds) to stall every other request in the process — the API is single-
         # threaded, so a blocking call here is downtime for the whole shop, not just for
         # the owner waiting on their download.
+        paid_by_certificate = 0
+        to_transfer = 0
+        if include_prices:
+            paid_by_certificate = await self._paid_by_certificate(cycle_id, status)
+            to_transfer = await self._to_transfer(cycle_id, status)
         content = await anyio.to_thread.run_sync(
-            functools.partial(build_orders_workbook, rows, include_prices=include_prices),
+            functools.partial(
+                build_orders_workbook,
+                rows,
+                include_prices=include_prices,
+                paid_by_certificate_cents=paid_by_certificate,
+                to_transfer_cents=to_transfer,
+            ),
         )
         filename = await self._filename(cycle_id)
         return content, filename
+
+    @staticmethod
+    def _order_scope(
+        cycle_id: uuid.UUID | None, status: OrderStatus | None
+    ) -> list[ColumnElement[bool]]:
+        """The orders the sheet's payment figures cover: its cycle and status scope, never
+        a cancelled order (it is owed nothing, and its certificate rows are released)."""
+        conditions: list[ColumnElement[bool]] = [Order.status.not_in(CANCELLED_STATUSES)]
+        if cycle_id is not None:
+            conditions.append(Order.cycle_id == cycle_id)
+        if status is not None:
+            conditions.append(Order.status == status)
+        return conditions
+
+    async def _paid_by_certificate(
+        self, cycle_id: uuid.UUID | None, status: OrderStatus | None
+    ) -> int:
+        """What gift certificates paid on the orders the sheet covers (the same scope as its
+        rows, cancelled ones apart); live `RESERVED`/`USED` rows only."""
+        return await paid_by_certificates_cents(self._session, *self._order_scope(cycle_id, status))
+
+    async def _to_transfer(self, cycle_id: uuid.UUID | None, status: OrderStatus | None) -> int:
+        """Σ `Order.total_cents` (after discounts and promo codes) of those orders, less what
+        certificates paid on them: what the customers still owe by transfer."""
+        conditions = self._order_scope(cycle_id, status)
+        total = await self._session.scalar(
+            select(func.coalesce(func.sum(Order.total_cents), 0)).where(*conditions)
+        )
+        return max(
+            int(total or 0) - await paid_by_certificates_cents(self._session, *conditions), 0
+        )
 
     async def _export_rows(
         self,
@@ -265,6 +348,7 @@ class ExportService:
         *,
         include_prices: bool = True,
         exclude_cancelled: bool = False,
+        exclude_certificates: bool = False,
     ) -> list[OrderExportRow]:
         """The purchase list: every ordered product summed across the orders in scope.
 
@@ -283,6 +367,8 @@ class ExportService:
         whoever gets the file. The price then stays 0 on the row: it is not written anywhere,
         and carrying one of the two real prices would make the row quietly wrong.
 
+        Certificate lines come last, as a group; the goods keep their brand / name order.
+
         Brand is not snapshotted on the item, so it comes from a LEFT JOIN on products —
         soft-deleted products keep their row, but an item whose product_id went NULL (a hard
         delete) still belongs on the list, with the same "—" the admin listing shows.
@@ -294,6 +380,7 @@ class ExportService:
                 OrderItem.product_name,
                 OrderItem.product_volume_ml,
                 OrderItem.product_shade,
+                OrderItem.product_face_value_cents,
                 Product.brand,
                 Product.slug,
                 price.label("unit_price_cents"),
@@ -306,24 +393,35 @@ class ExportService:
                 OrderItem.product_name,
                 OrderItem.product_volume_ml,
                 OrderItem.product_shade,
+                OrderItem.product_face_value_cents,
                 Product.brand,
                 Product.slug,
             )
             .order_by(
+                # Certificate lines go last, as a group: issued, not bought, so the goods
+                # keep their brand order and the owner's eye reaches them at the bottom.
+                OrderItem.product_face_value_cents.is_not(None),
                 Product.brand.nulls_last(),
                 OrderItem.product_name,
                 OrderItem.product_volume_ml.nulls_first(),
                 OrderItem.product_shade.nulls_first(),
+                OrderItem.product_face_value_cents.nulls_first(),
             )
         )
         if include_prices:
-            query = query.group_by(OrderItem.product_price_cents)
+            # Lines of one product at two prices are two rows; the price orders them, or
+            # Postgres would hand them back in whatever order its aggregation produced.
+            query = query.group_by(OrderItem.product_price_cents).order_by(
+                OrderItem.product_price_cents
+            )
         if cycle_id is not None:
             query = query.where(Order.cycle_id == cycle_id)
         if status is not None:
             query = query.where(Order.status == status)
         if exclude_cancelled:
             query = query.where(Order.status.not_in(CANCELLED_STATUSES))
+        if exclude_certificates:
+            query = query.where(OrderItem.product_face_value_cents.is_(None))
 
         result = await self._session.execute(query)
         return [
@@ -331,7 +429,10 @@ class ExportService:
                 product_name=product_name,
                 volume_ml=volume_ml,
                 shade=shade,
-                brand=brand if brand else "-",
+                face_value_cents=face_value_cents,
+                brand=(
+                    CERTIFICATE_MARK if face_value_cents is not None else (brand if brand else "-")
+                ),
                 quantity=int(total_quantity),
                 unit_price_cents=unit_price_cents,
                 product_slug=product_slug,
@@ -340,6 +441,7 @@ class ExportService:
                 product_name,
                 volume_ml,
                 shade,
+                face_value_cents,
                 brand,
                 product_slug,
                 unit_price_cents,
@@ -356,8 +458,11 @@ class ExportService:
         the row of the same variant when an order asks for it as well, priced at the
         catalogue's price for it (what the shop pays is the shop's own number, and the
         nearest the order knows). The xlsx is not changed: it is the customers' orders.
+
+        Gift certificates are not on it, as order lines or as gifts: the shop issues them,
+        it does not buy them from a supplier. The xlsx keeps them.
         """
-        rows = await self._export_rows(cycle_id, exclude_cancelled=True)
+        rows = await self._export_rows(cycle_id, exclude_cancelled=True, exclude_certificates=True)
 
         gift_result = await self._session.execute(
             select(
@@ -368,6 +473,7 @@ class ExportService:
                 Product.slug,
                 ProductVariant.volume_ml,
                 ProductVariant.shade,
+                ProductVariant.face_value_cents,
                 ProductVariant.price_cents,
             )
             .join(Order, Order.id == OrderGift.order_id)
@@ -377,15 +483,36 @@ class ExportService:
                 Order.cycle_id == cycle_id,
                 Order.status.not_in(CANCELLED_STATUSES),
                 OrderGift.kind == GiftKind.PRODUCT,
+                # A gone variant (outer join, no product) is still a gift to buy.
+                or_(Product.id.is_(None), GOODS_ONLY),
+                ProductVariant.face_value_cents.is_(None),
             )
         )
         gifts = gift_result.all()
         if not gifts:
             return rows
-        merged: dict[tuple[str, int | None, str | None, str, int], OrderExportRow] = {
-            (r.product_name, r.volume_ml, r.shade, r.brand, r.unit_price_cents): r for r in rows
+        merged: dict[tuple[str, int | None, str | None, int | None, str, int], OrderExportRow] = {
+            (
+                r.product_name,
+                r.volume_ml,
+                r.shade,
+                r.face_value_cents,
+                r.brand,
+                r.unit_price_cents,
+            ): r
+            for r in rows
         }
-        for title, quantity, name, brand, slug, volume_ml, shade, price_cents in gifts:
+        for (
+            title,
+            quantity,
+            name,
+            brand,
+            slug,
+            volume_ml,
+            shade,
+            face_value_cents,
+            price_cents,
+        ) in gifts:
             # The variant is gone: the gift is still to be handed out, under the name it
             # was given with.
             row = OrderExportRow(
@@ -395,9 +522,17 @@ class ExportService:
                 quantity=quantity,
                 unit_price_cents=price_cents if price_cents is not None else 0,
                 shade=shade,
+                face_value_cents=face_value_cents,
                 product_slug=slug,
             )
-            key = (row.product_name, row.volume_ml, row.shade, row.brand, row.unit_price_cents)
+            key = (
+                row.product_name,
+                row.volume_ml,
+                row.shade,
+                row.face_value_cents,
+                row.brand,
+                row.unit_price_cents,
+            )
             known = merged.get(key)
             merged[key] = (
                 row
@@ -409,6 +544,7 @@ class ExportService:
                     quantity=known.quantity + row.quantity,
                     unit_price_cents=known.unit_price_cents,
                     shade=known.shade,
+                    face_value_cents=known.face_value_cents,
                     product_slug=known.product_slug,
                 )
             )
@@ -422,6 +558,7 @@ class ExportService:
                 r.volume_ml or 0,
                 r.shade is not None,
                 r.shade or "",
+                r.face_value_cents or 0,
                 r.unit_price_cents,
             ),
         )

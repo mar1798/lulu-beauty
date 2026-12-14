@@ -8,7 +8,7 @@ import { EmptyState, PromoCodeField } from 'widgets/molecules'
 import { CheckoutForm, CheckoutPanel, ProductPicker } from 'widgets/organisms'
 import { ITEM_FORMS, orderNumber } from 'widgets/molecules'
 import { useToast } from 'widgets/contexts'
-import { pluralize } from 'widgets/utils'
+import { formatDate, pluralize } from 'widgets/utils'
 import { CartTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { CartTree, Decor, Snowfall } from '@/seasonal/NewYear'
@@ -17,11 +17,16 @@ import * as styles from '@/styles/layout.css'
 import { useAuth } from '@/contexts/AuthContext'
 import { useCart } from '@/contexts/CartContext'
 import { useProductSearch } from '@/hooks/useProductSearch'
-import { linesOfVariants, useDiscountLossConfirm } from '@/hooks/useDiscountLossConfirm'
+import {
+  linesOfVariants,
+  useCheckoutCertificateConfirm,
+  useDiscountLossConfirm,
+} from '@/hooks/useDiscountLossConfirm'
 import { isApiError, messageForError } from '@/services/apiErrors'
 import { addMyOrderItem, checkout, getMyOrder } from '@/services/endpoints/orders'
-import { isOrdersKey, isPromoCodesKey } from '@/services/swrKeys'
-import { usePromoCode } from '@/hooks/usePromoCode'
+import { isMyCertificatesKey, isOrdersKey, isPromoCodesKey } from '@/services/swrKeys'
+import { normalizeCodeInput, usePromoCode } from '@/hooks/usePromoCode'
+import { checkoutAmounts, isCertificateShaped } from '@/utils/promoCodeCheck'
 import { promoCodeSummary, usePromoCodeOptions } from '@/hooks/usePromoCodeOptions'
 import { useLoginHref } from '@/hooks/useLoginHref'
 import { useCycleExpiryRefresh } from '@/hooks/useCycleExpiryRefresh'
@@ -83,11 +88,41 @@ const CheckoutPage: React.FC = () => {
   )
   const codeOptions = usePromoCodeOptions(userId)
   const appliedCode = promo.applied
+  const appliedCertificate = promo.certificate
+  /*
+    Суммы экрана: с сертификатом акции корзины не действуют, остаётся только промокод, а
+    «К переводу» - то, что не покроет сертификат. Настоящее число сервер считает при отправке.
+  */
+  const amounts =
+    cart === null
+      ? null
+      : checkoutAmounts(cart.totalCents, cart.promotions, appliedCode, appliedCertificate)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [order, setOrder] = useState<IOrder | null>(null)
   const confirmDiscountLoss = useDiscountLossConfirm()
+  const confirmCertificate = useCheckoutCertificateConfirm()
+
+  /*
+    Сертификат в слот кладут после предупреждения: акции корзины с ним не действуют
+    (`checkoutAmounts`). Спрашиваем, только когда в слоте сертификата пусто и код им
+    выглядит - замена одного сертификата другим ничего нового не снимает.
+  */
+  const applyCode = async (code?: string): Promise<void> => {
+    const normalized = normalizeCodeInput(code ?? promo.value)
+
+    if (
+      cart !== null &&
+      appliedCertificate === null &&
+      isCertificateShaped(normalized) &&
+      !(await confirmCertificate(cart.promotions))
+    ) {
+      return
+    }
+
+    await promo.apply(code)
+  }
   /** Идёт добавление: подборщик блокируется целиком, чтобы не задвоить товар. */
   const [isAdding, setIsAdding] = useState(false)
 
@@ -173,6 +208,9 @@ const CheckoutPage: React.FC = () => {
       setOrder(await addMyOrderItem(current.id, current.revision, variantId))
       // Список заявок показывает состав — там та же заявка уже другая.
       void globalMutate(isOrdersKey)
+      // Сертификат следует за суммой заявки: остаток на /promocodes меняется.
+      void globalMutate(isPromoCodesKey)
+      void globalMutate(isMyCertificatesKey)
       notify({ tone: 'success', title: 'Товар добавлен в заявку' })
     } catch (cause: unknown) {
       notify({
@@ -198,7 +236,11 @@ const CheckoutPage: React.FC = () => {
       // Сервер снимает заявку с корзины — сперва пусть корзина догонит экран.
       await settled()
 
-      const placed = await checkout(note ?? undefined, appliedCode?.code.code)
+      const placed = await checkout(
+        note ?? undefined,
+        appliedCode?.code.code,
+        appliedCertificate?.certificate.code
+      )
 
       setOrder(placed)
       void router.replace(
@@ -213,8 +255,11 @@ const CheckoutPage: React.FC = () => {
         void globalMutate(isOrdersKey)
         // Код ушёл в резерв заявки: список «Промокоды» и подсказки читаются заново.
         void globalMutate(isPromoCodesKey)
+        // Сертификат ушёл в резерв заявки: остаток на «Промокодах» читается заново.
+        void globalMutate(isMyCertificatesKey)
       }
       promo.remove()
+      promo.removeCertificate()
     } catch (cause: unknown) {
       const message = messageForError(cause, 'checkout')
 
@@ -223,6 +268,10 @@ const CheckoutPage: React.FC = () => {
       // Отказ из-за кода: он больше не годится, и повторная отправка с ним упёрлась бы в то же.
       if (isApiError(cause) && cause.code.startsWith('promo_code_')) {
         promo.remove()
+      }
+      // Так же с сертификатом: он закончился, истёк или заявка уже оплачена им.
+      if (isApiError(cause) && cause.code.startsWith('certificate_')) {
+        promo.removeCertificate()
       }
       // Дублируем тостом: на телефоне форма длинная, и ошибка у кнопки может
       // оказаться под клавиатурой.
@@ -394,8 +443,10 @@ const CheckoutPage: React.FC = () => {
         <CheckoutPanel
           // Акции с учётом кода, если он принят: подарки и суммы - ответ его проверки.
           cart={
-            cart !== null && appliedCode !== null
-              ? { ...cart, promotions: appliedCode.promotions }
+            cart !== null &&
+            amounts !== null &&
+            (appliedCode !== null || appliedCertificate !== null)
+              ? { ...cart, promotions: amounts.promotions }
               : cart
           }
           buildProductHref={slug => `/catalog/${slug}`}
@@ -433,7 +484,16 @@ const CheckoutPage: React.FC = () => {
             <CheckoutForm
               totalCents={cart?.totalCents ?? 0}
               itemCount={cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0}
-              promotions={appliedCode?.promotions ?? cart?.promotions}
+              promotions={amounts?.promotions ?? cart?.promotions}
+              certificate={
+                appliedCertificate === null || amounts === null
+                  ? null
+                  : {
+                      code: appliedCertificate.certificate.code,
+                      amountCents: amounts.certificateCents,
+                    }
+              }
+              transferCents={amounts?.transferCents}
               code={
                 appliedCode === null
                   ? null
@@ -445,7 +505,7 @@ const CheckoutPage: React.FC = () => {
                   value={promo.value}
                   onChange={promo.setValue}
                   onApply={() => {
-                    void promo.apply()
+                    void applyCode()
                   }}
                   applied={
                     appliedCode === null
@@ -457,11 +517,21 @@ const CheckoutPage: React.FC = () => {
                         }
                   }
                   onRemove={promo.remove}
+                  appliedCertificate={
+                    appliedCertificate === null || amounts === null
+                      ? null
+                      : {
+                          code: appliedCertificate.certificate.code,
+                          amountCents: amounts.certificateCents,
+                          description: `Действует до ${formatDate(appliedCertificate.certificate.validUntil)}`,
+                        }
+                  }
+                  onRemoveCertificate={promo.removeCertificate}
                   isChecking={promo.isChecking}
                   error={promo.error}
                   options={codeOptions}
                   onPickOption={code => {
-                    void promo.apply(code)
+                    void applyCode(code)
                   }}
                   // Ссылка - к своим кодам; когда применить нечего, она ведёт в пустоту.
                   allCodesHref={codeOptions.length > 0 ? '/promocodes' : undefined}

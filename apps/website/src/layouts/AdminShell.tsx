@@ -6,6 +6,7 @@ import { Spinner } from 'widgets/atoms'
 import {
   IconBox,
   IconCalendar,
+  IconGift,
   IconChart,
   IconChecklist,
   IconImage,
@@ -47,6 +48,7 @@ const NAVIGATION: IAdminNavItem[] = [
   { label: 'Сборы', link: { href: '/admin/cycles' }, icon: <IconCalendar /> },
   { label: 'Акции', link: { href: '/admin/promotions' }, icon: <IconPercent /> },
   { label: 'Промокоды', link: { href: '/admin/promo-codes' }, icon: <IconTicket /> },
+  { label: 'Сертификаты', link: { href: '/admin/certificates' }, icon: <IconGift /> },
   { label: 'Баннеры', link: { href: '/admin/banners' }, icon: <IconImage /> },
   { label: 'Заявки', link: { href: '/admin/orders' }, icon: <IconCart /> },
   { label: 'Чек-лист', link: { href: '/admin/checklist' }, icon: <IconChecklist /> },

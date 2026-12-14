@@ -1,6 +1,6 @@
 import uuid
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from sqlalchemy import Select, delete, func, select
@@ -10,12 +10,18 @@ from sqlalchemy.orm import selectinload
 from app.auth.models import User
 from app.cart.models import Cart, CartItem
 from app.catalog.images import variant_image_url
-from app.catalog.models import Category, Product, ProductVariant
+from app.catalog.models import Category, Product, ProductKind, ProductVariant
+from app.catalog.service import ProductKindMismatchError
+from app.certificates.codes import normalize_certificate_code
+from app.certificates.models import GiftCertificate, OrderCertificateStatus
+from app.certificates.redemption import CertificateRedemptionService, OrderHasCertificateError
+from app.certificates.service import CertificatesService
 from app.cycles.models import CycleStatus, OrderCycle
 from app.cycles.service import CyclesService
 from app.orders.discounts import (
     anchor_discounts,
     clear_discount,
+    is_certificates_only,
     line_discount_cents,
     order_totals,
     settle_amounts,
@@ -114,6 +120,14 @@ class DiscountRoundsToZeroError(Exception):
     """
 
 
+class LineNotDiscountableError(Exception):
+    """A gift certificate is paid at its face value: nothing to take a discount from.
+
+    Raised for a discount on a certificate line, and for the order's own discount on an
+    order that holds certificates only (it is taken from the goods, and there are none).
+    """
+
+
 class OrderHasReceiptError(Exception):
     """The customer already sent a receipt for the bill, and it is waiting for a verdict.
 
@@ -123,12 +137,37 @@ class OrderHasReceiptError(Exception):
     """
 
 
+class OrderHasCertificatesError(Exception):
+    """The order holds live gift certificates: cancel it first (codes are revoked), then delete."""
+
+
 class LastOrderItemError(Exception):
     """Removing the only line would leave an order with nothing in it — cancel it instead."""
 
 
+class CertificateLineFrozenError(Exception):
+    """The order is paid, and the edit would change a gift-certificate line.
+
+    The codes are issued per paid unit: a raised quantity would let the sweep issue codes
+    nobody paid for, and a lower or removed line leaves issued ones behind — that goes
+    through revocation, not through the composition edit.
+    """
+
+
 class ProductNotFoundError(Exception):
     """No live product behind the id — it was soft-deleted between the search and the click."""
+
+
+def _refuse_certificates(rows: Iterable[tuple[ProductVariant, Product]]) -> None:
+    """A gift certificate is bought through the cart only: refuse it before anything is written.
+
+    Adding to a placed order (the customer's, or the owner's create and edit) takes goods.
+    A certificate line already in the order stays editable by quantity, which does not
+    come through here.
+    """
+    for variant, product in rows:
+        if product.kind != ProductKind.PRODUCT or variant.face_value_cents is not None:
+            raise ProductKindMismatchError
 
 
 class CustomerNotFoundError(Exception):
@@ -258,6 +297,7 @@ def _snapshot_line(product: Product, variant: ProductVariant, quantity: int) -> 
         product_price_cents=variant.price_cents,
         product_volume_ml=variant.volume_ml,
         product_shade=variant.shade,
+        product_face_value_cents=variant.face_value_cents,
         quantity=quantity,
     )
 
@@ -298,6 +338,7 @@ class OrderPriceChange:
     # messages about "Сыворотка" quoting two different numbers.
     product_volume_ml: int | None
     product_shade: str | None
+    product_face_value_cents: int | None
     old_price_cents: int
     new_price_cents: int
     total_cents: int
@@ -313,6 +354,7 @@ class OrderItemDrop:
     # Which volume and shade are gone — the whole news when only one was taken off.
     product_volume_ml: int | None
     product_shade: str | None
+    product_face_value_cents: int | None
     total_cents: int
     # The dropped line was the only one: an order with nothing in it is not an order, so
     # it is cancelled rather than left empty — and that is different news for the customer.
@@ -351,6 +393,7 @@ class DiscountLoss:
     product_name: str
     product_volume_ml: int | None
     product_shade: str | None
+    product_face_value_cents: int | None
     quantity_before: int
     quantity_after: int
     order_discount: tuple[DiscountKind, int] | None
@@ -369,6 +412,17 @@ class LostDiscount:
     product_name: str | None = None
     product_volume_ml: int | None = None
     product_shade: str | None = None
+    product_face_value_cents: int | None = None
+
+
+@dataclass(frozen=True)
+class CertificateDiscountLoss:
+    """Admin discounts a customer's gift certificate took off, for the owner's message.
+
+    By value (the rows are cleared): the order's own discount first, then every line's.
+    """
+
+    lost: tuple[LostDiscount, ...]
 
 
 @dataclass(frozen=True)
@@ -395,6 +449,9 @@ class PromotionImpact:
     lost: list[tuple[uuid.UUID, str]]
     gained: list[tuple[uuid.UUID, str]]
     total_cents: int
+    # What a gift certificate would cover of the order, for a preview of putting one on;
+    # None for every other edit.
+    certificate_cents: int | None = None
 
 
 @dataclass(frozen=True)
@@ -417,13 +474,28 @@ class OrdersService:
         self._cycles = CyclesService(session)
         self._promos = OrderPromotionsService(session)
         self._codes = PromoCodesService(session)
+        self._certificates = CertificatesService(session)
+        self._redeem = CertificateRedemptionService(session)
         # The promo codes the last status change issued (an order marked paid by hand): the
         # caller notifies their owners after the commit, as `ReviewedReceipt.issued_codes`
         # does for a receipt. Empty until something is issued.
         self.issued_codes: list[PromoCode] = []
+        # Likewise the gift certificates it issued.
+        self.issued_certificates: list[GiftCertificate] = []
+        # Whether the last `update_status` was the payment itself (the status the order ends
+        # on may be COMPLETED, or the owner's «Принять» may have paid it outright): the
+        # callers' notification says «оплата получена» instead of sending a bill.
+        self.paid_now = False
+        # ...and that a gift certificate alone paid it (PENDING → CONFIRMED).
+        self.paid_by_certificate = False
 
     async def checkout(
-        self, user_id: uuid.UUID, note: str | None, promo_code: str | None = None
+        self,
+        user_id: uuid.UUID,
+        note: str | None,
+        promo_code: str | None = None,
+        *,
+        certificate_code: str | None = None,
     ) -> Order:
         """Turn the cart into a PENDING order, with the promotions it qualifies for.
 
@@ -431,7 +503,18 @@ class OrdersService:
         theirs to use, unused and inside its dates, and the lines must meet its conditions — a
         `PromoCodeError` otherwise, and no order. It is reserved for this order (`RESERVED`)
         and counted in the total.
+
+        `certificate_code` is a gift certificate to pay with: reserved through the
+        redemption core (the same refusals, `CertificateError`) once the lines are in, and
+        the order then gets no promotions, only the promo code. The customer types one
+        field, so a `promo_code` that reads as a certificate's code (`GIFT` prefix) is
+        moved to this slot; with a certificate already named there it is
+        `OrderHasCertificateError`. A string without the prefix is never a certificate.
         """
+        if promo_code and normalize_certificate_code(promo_code) is not None:
+            if certificate_code:
+                raise OrderHasCertificateError
+            promo_code, certificate_code = None, promo_code
         cycle = await self._cycles.get_active_cycle()
         if cycle is None:
             raise NoActiveCycleError
@@ -512,6 +595,10 @@ class OrdersService:
         ordered_ids = [cart_item.id for cart_item, _, _ in rows]
         await self._session.execute(delete(CartItem).where(CartItem.id.in_(ordered_ids)))
         await self._session.flush()
+        if certificate_code:
+            # Before the promotions: with the reservation in, they ask again and keep only
+            # the codes. A refusal raises with nothing committed, the cart included.
+            await self._redeem.reserve(order, certificate_code)
         # The promotions the cart qualified for join the order here, at its price: the same
         # engine and the same arithmetic as the cart's preview.
         await self._promos.refresh(order)
@@ -523,6 +610,8 @@ class OrdersService:
             else:
                 await self._promos.attach_owner_code(order, code)
         order.total_cents = order_totals(order).total_cents
+        # The amount follows the total the promo code left.
+        await self._redeem.settle(order)
         await self._session.flush()
         # The lines went in in whatever order the cart rows came back; read them back
         # in `Order.items` order, the one every later fetch of this order has.
@@ -652,6 +741,7 @@ class OrdersService:
         found = {variant.id: (variant, product) for variant, product in result.all()}
         if not quantities or found.keys() != quantities.keys():
             raise ProductNotFoundError
+        _refuse_certificates(found.values())
 
         order = Order(
             user_id=customer.id,
@@ -701,6 +791,9 @@ class OrdersService:
         changed or it was removed. Lines left as they were keep theirs. The panel warns
         before saving, and the customer's message names what came off.
 
+        A certificate line of a paid order is frozen: any change to its quantity, or its
+        removal, is `CertificateLineFrozenError` (see there). Goods lines stay editable.
+
         `ADMIN_EDITABLE_STATUSES` only, and the status does not move: a paid order stays
         paid, and the customer is only told. `revision` is the one the panel read the
         order at — anything else is `OrderChangedError`.
@@ -724,6 +817,11 @@ class OrdersService:
             raise OrderChangedError
         if not kept.keys() <= {item.id for item in order.items}:
             raise OrderItemNotFoundError
+        if order.paid_at is not None and any(
+            item.product_face_value_cents is not None and kept.get(item.id) != item.quantity
+            for item in order.items
+        ):
+            raise CertificateLineFrozenError
 
         quantities: dict[uuid.UUID, int] = {}
         for variant_id, quantity in added:
@@ -749,6 +847,7 @@ class OrdersService:
             found = {variant.id: (variant, product) for variant, product in variants.all()}
             if found.keys() != quantities.keys():
                 raise ProductNotFoundError
+            _refuse_certificates(found.values())
 
         before = {item.id: item.quantity for item in order.items}
         for item in list(order.items):
@@ -793,6 +892,7 @@ class OrdersService:
                         product_name=item.product_name,
                         product_volume_ml=item.product_volume_ml,
                         product_shade=item.product_shade,
+                        product_face_value_cents=item.product_face_value_cents,
                     )
                 )
             clear_discount(item)
@@ -869,7 +969,11 @@ class OrdersService:
 
     async def load_codes(self, orders: list[Order]) -> dict[uuid.UUID, OrderCodes]:
         """The promo code each order holds and the ones it earned, for the responses."""
-        return await self._codes.for_orders(orders)
+        codes = await self._codes.for_orders(orders)
+        # The gift certificate each order pays with rides in the same envelope.
+        for order_id, certificate in (await self._redeem.for_orders(orders)).items():
+            codes[order_id] = replace(codes.get(order_id) or OrderCodes(), certificate=certificate)
+        return codes
 
     async def load_item_tags(self, orders: list[Order]) -> dict[uuid.UUID, ProductTags]:
         """Labels for every product behind these orders' lines — one query, keyed by product id.
@@ -1012,6 +1116,8 @@ class OrdersService:
         """
         delta = await self._promos.refresh(order)
         self._recalculate_total(order)
+        # The certificate covers `min(balance, total)`, so it follows the total.
+        await self._redeem.settle(order)
         return delta
 
     @staticmethod
@@ -1071,6 +1177,7 @@ class OrdersService:
         if row is None:
             raise ProductNotFoundError
         variant, product = row
+        _refuse_certificates([(variant, product)])
 
         # One line per *volume*: two volumes of one serum are two things to buy, and
         # collapsing them onto the product would put one price on both.
@@ -1159,6 +1266,7 @@ class OrdersService:
         else:
             await self._promos.attach_owner_code(order, found)
         self._recalculate_total(order)
+        await self._redeem.settle(order)
         await self._session.flush()
         return order
 
@@ -1172,6 +1280,68 @@ class OrdersService:
         order = await self._get_editable(user_id, order_id, revision)
         if await self._promos.release_codes(order):
             self._recalculate_total(order)
+            await self._redeem.settle(order)
+            await self._session.flush()
+        return order
+
+    async def add_certificate(
+        self, user_id: uuid.UUID, order_id: uuid.UUID, code: str, *, revision: int | None = None
+    ) -> tuple[Order, CertificateDiscountLoss | None]:
+        """Pay an order that's already been placed with a gift certificate.
+
+        The gate is the one every edit of the customer's has (`_get_editable`); the refusals
+        are `CertificateError`s (`CertificateRedemptionService.reserve`), and one leaves the
+        order as it was. The customer's promo code stays. What goes: every promotion the
+        order held, with its gifts, and every discount the owner gave (the order's own and
+        the lines') - an order paid with a certificate gets neither. The site warns about it
+        first (`preview_customer_edit` with a certificate code).
+
+        Amount: `min(balance, total after the promo code)`, worked out once the promotions
+        are gone. `total_cents` itself is never lowered: a certificate is a payment.
+
+        Returns the order and the discounts that came off (None when there were none), for
+        the owner's message after the commit, like every customer edit that takes one off.
+        """
+        order = await self._get_editable(user_id, order_id, revision)
+        await self._redeem.reserve(order, code)
+        lost: list[LostDiscount] = []
+        order_discount = _discount_of(order)
+        if order_discount is not None:
+            lost.append(LostDiscount(kind=order_discount[0], value=order_discount[1]))
+        clear_discount(order)
+        for item in order.items:
+            line_discount = _discount_of(item)
+            if line_discount is not None:
+                lost.append(
+                    LostDiscount(
+                        kind=line_discount[0],
+                        value=line_discount[1],
+                        product_name=item.product_name,
+                        product_volume_ml=item.product_volume_ml,
+                        product_shade=item.product_shade,
+                        product_face_value_cents=item.product_face_value_cents,
+                    )
+                )
+            clear_discount(item)
+        # The reservation is in, so the promotions ask again and keep only the codes.
+        await self._promos.refresh(order)
+        self._recalculate_total(order)
+        await self._redeem.settle(order)
+        await self._session.flush()
+        return order, CertificateDiscountLoss(tuple(lost)) if lost else None
+
+    async def remove_certificate(
+        self, user_id: uuid.UUID, order_id: uuid.UUID, *, revision: int | None = None
+    ) -> Order:
+        """Take the certificate off an order; its balance is the code's again.
+
+        The promotions are asked again like for any PENDING order, so the ones the order
+        qualifies for come back; the owner's discounts do not. An order without a
+        certificate is left as it is, revision included.
+        """
+        order = await self._get_editable(user_id, order_id, revision)
+        if await self._redeem.release(order):
+            await self._recount(order)
             await self._session.flush()
         return order
 
@@ -1201,6 +1371,7 @@ class OrdersService:
             product_name=item.product_name,
             product_volume_ml=item.product_volume_ml,
             product_shade=item.product_shade,
+            product_face_value_cents=item.product_face_value_cents,
             quantity_before=quantity_before,
             quantity_after=quantity_after,
             order_discount=order_discount,
@@ -1215,13 +1386,16 @@ class OrdersService:
         revision: int,
         item_id: uuid.UUID | None,
         variant_id: uuid.UUID | None,
-        quantity: int,
+        quantity: int | None = None,
+        certificate_code: str | None = None,
     ) -> PromotionImpact:
         """Make the customer's edit and report what it did to the promotions — **the caller
         rolls back**, nothing here is meant to be committed.
 
-        It is the edit itself that runs (`add_item`, `set_item_quantity`, `remove_item`), so
-        the answer cannot drift from what the real edit then does, refusals included.
+        It is the edit itself that runs (`add_item`, `set_item_quantity`, `remove_item`,
+        `add_certificate`), so the answer cannot drift from what the real edit then does,
+        refusals included. A certificate code asks what putting that certificate on would
+        cost: the promotions it takes off, and the amount it would cover.
         """
 
         def held(order: Order) -> dict[uuid.UUID, str]:
@@ -1233,7 +1407,16 @@ class OrdersService:
 
         order = await self.get_for_user(user_id, order_id)
         before = held(order)
-        if variant_id is not None:
+        certificate_cents: int | None = None
+        if certificate_code is not None:
+            order, _ = await self.add_certificate(
+                user_id, order_id, certificate_code, revision=revision
+            )
+            row = await self._redeem.live_row(order.id)
+            certificate_cents = row.amount_cents if row is not None else 0
+        elif quantity is None:
+            raise ValueError("a line or a volume is previewed with a quantity")
+        elif variant_id is not None:
             order, _ = await self.add_item(
                 user_id, order_id, variant_id, quantity, revision=revision
             )
@@ -1248,6 +1431,7 @@ class OrdersService:
             lost=[(key, title) for key, title in before.items() if key not in after],
             gained=[(key, title) for key, title in after.items() if key not in before],
             total_cents=order.total_cents,
+            certificate_cents=certificate_cents,
         )
 
     async def set_discount(
@@ -1268,12 +1452,16 @@ class OrdersService:
         Refused, with nothing changed:
         - outside `DISCOUNTABLE_STATUSES` (`OrderNotDiscountableError`), or with a receipt on
           the current bill waiting for a verdict (`OrderHasReceiptError`);
+        - setting a discount (not removing one) on an order that holds a live gift
+          certificate, `RESERVED` or `USED` (`OrderHasCertificateError`);
         - `revision` other than the order's (`OrderChangedError`): the admin confirmed a sum
           computed from the lines they saw;
         - an amount larger than what it is taken from (`DiscountExceedsTotalError`) — and
           the order's own amount, which a new line discount leaves less to come off, larger
           than what is left for it (`OrderDiscountNoRoomError`);
-        - a discount that rounds to nothing (`DiscountRoundsToZeroError`).
+        - a discount that rounds to nothing (`DiscountRoundsToZeroError`);
+        - a discount on a gift certificate line, or on the whole order when it holds
+          certificates only (`LineNotDiscountableError`) — before anything is written.
 
         Returns the order and the change, or None when nothing changed — the same discount
         set again, or one removed that was not there, is not news to send.
@@ -1299,10 +1487,20 @@ class OrdersService:
 
             if await PaymentsService(self._session).orders_with_receipts([order.id]):
                 raise OrderHasReceiptError
+        # The certificate was counted on the total as it stood: a discount now would be
+        # taken off money it already covers. Taking a discount back stays allowed.
+        if discount is not None and await self._redeem.live_row(order.id) is not None:
+            raise OrderHasCertificateError
 
         target: Order | OrderItem = order
         if item_id is not None:
             target = self._find_item(order, item_id)
+        if discount is not None:
+            if isinstance(target, OrderItem):
+                if target.product_face_value_cents is not None:
+                    raise LineNotDiscountableError
+            elif is_certificates_only(order):
+                raise LineNotDiscountableError
 
         kind, value = discount if discount is not None else (None, None)
         note = note if discount is not None else None
@@ -1337,6 +1535,8 @@ class OrdersService:
             raise
 
         self._recalculate_total(order)
+        # A held certificate covers the total as it now stands (a removal raises it).
+        await self._redeem.settle(order)
         await self._session.flush()
         return order, DiscountChange(
             previous_total_cents=previous_total,
@@ -1405,6 +1605,8 @@ class OrdersService:
         was_status = order.status
         order.status = OrderStatus.CANCELLED_BY_CUSTOMER
         await self._promos.release_all(order, was_status=was_status)
+        # The balance it held goes back to the certificate.
+        await self._redeem.release(order, cancelled=True)
         await self._session.flush()
         return order
 
@@ -1441,6 +1643,8 @@ class OrdersService:
         order.confirmed_at = None
         # Back in PENDING, it asks the promotions again like any other PENDING order: the
         # ones it let go are taken again if they still hold and are still the customer's.
+        # The certificate it let go is held again if it still can be.
+        await self._redeem.reattach(order)
         await self._recount(order)
         await self._session.flush()
         return order
@@ -1451,14 +1655,22 @@ class OrdersService:
         Returns what the customer has to be told, because after the commit there is
         nothing left to look it up from (see `DeletedOrder`).
         """
-        order = await self._session.get(Order, order_id)
+        order = await self._session.get(Order, order_id, with_for_update=True)
         if order is None:
             raise OrderNotFoundError
+        # Deleting would orphan the live codes (`source_order_id` goes NULL) beyond the
+        # owner's reach to revoke them with the order; cancelling revokes them first.
+        if await self._certificates.has_active_for_order(order.id):
+            raise OrderHasCertificatesError
 
         deleted = DeletedOrder(order_id=order.id, user_id=order.user_id, status=order.status)
         # A code reserved by this order goes back to its owner: the participation that
         # pointed at it is deleted with the order, and the code would be RESERVED for good.
         await self._promos.release_codes_of(order)
+        # An unpaid order takes its reservation with it: left behind it would hold the
+        # certificate's balance for good, with no order to release it. A USED row is
+        # history (the money was spent) and stays, its `order_id` going NULL.
+        await self._redeem.release(order)
         await self._session.delete(order)
         return deleted
 
@@ -1580,6 +1792,12 @@ class OrdersService:
                 if item.variant_id is None:
                     continue
 
+                # A gift certificate is paid at its face value, which is never edited
+                # (`certificate_face_value_immutable`): its line is not repriced even if a
+                # caller names its variant.
+                if item.product_face_value_cents is not None:
+                    continue
+
                 price_cents = prices.get(item.variant_id)
                 if price_cents is None or item.product_price_cents == price_cents:
                     continue
@@ -1598,6 +1816,7 @@ class OrdersService:
                     product_name=item.product_name,
                     product_volume_ml=item.product_volume_ml,
                     product_shade=item.product_shade,
+                    product_face_value_cents=item.product_face_value_cents,
                     old_price_cents=old_price_cents,
                     new_price_cents=item.product_price_cents,
                     total_cents=order.total_cents,
@@ -1628,6 +1847,9 @@ class OrdersService:
         for order in await self._pending_orders_with_variants(list(shades)):
             for item in order.items:
                 if item.variant_id is None or item.variant_id not in shades:
+                    continue
+                # A certificate variant has no shade to rename.
+                if item.product_face_value_cents is not None:
                     continue
                 shade = shades[item.variant_id]
                 if item.product_shade != shade:
@@ -1707,6 +1929,7 @@ class OrdersService:
                 else:
                     order.revision = (order.revision or 0) + 1
                 await self._promos.release_all(order, was_status=was_status)
+                await self._redeem.release(order, cancelled=True)
             else:
                 await self._recount(order)
 
@@ -1717,6 +1940,7 @@ class OrdersService:
                     product_name=item.product_name,
                     product_volume_ml=item.product_volume_ml,
                     product_shade=item.product_shade,
+                    product_face_value_cents=item.product_face_value_cents,
                     total_cents=order.total_cents,
                     is_cancelled=is_cancelled,
                 )
@@ -1832,10 +2056,28 @@ class OrdersService:
         )
         return {user.id: user for user in result.scalars().all()}
 
+    async def _fully_covered(self, order: Order) -> bool:
+        """The order holds a certificate that pays all of it: nothing to transfer.
+
+        A reservation is never above the total (`settle`), so it is equal to it. An order
+        with no total (every line gone) is not "covered" - it has no bill to skip either.
+        """
+        row = await self._redeem.live_row(order.id)
+        return (
+            row is not None
+            and row.status is OrderCertificateStatus.RESERVED
+            and order.total_cents > 0
+            and row.amount_cents >= order.total_cents
+        )
+
     async def update_status(
         self, order_id: uuid.UUID, new_status: OrderStatus
     ) -> tuple[Order, bool]:
         """Returns the order and whether the status actually moved.
+
+        An order a gift certificate pays in full goes straight from PENDING to CONFIRMED
+        (paid, no bill, no receipt) when the owner accepts it, whether they pressed
+        «Принять» (AWAITING_PAYMENT) or named CONFIRMED; `paid_now` tells the caller.
 
         The owner's UI lets them press the status they're already on, and re-sending
         "готова к выдаче" to the customer every time they do would train them to ignore
@@ -1857,10 +2099,34 @@ class OrdersService:
         if new_status is OrderStatus.CANCELLED_BY_CUSTOMER:
             raise StatusNotAssignableError
 
+        self.paid_now = False
+        self.paid_by_certificate = False
+        if order.status is OrderStatus.PENDING and new_status in (
+            OrderStatus.AWAITING_PAYMENT,
+            OrderStatus.CONFIRMED,
+        ):
+            # Last chance to bring the certificate to what the order costs: past this
+            # point the amount is frozen (`settle` is a no-op beyond PENDING). Once only,
+            # right before the bill or the payment, whichever the owner pressed.
+            await self._redeem.settle(order)
+            covered = await self._fully_covered(order)
+            if new_status is OrderStatus.AWAITING_PAYMENT and covered:
+                # «Принять» on an order the certificate pays whole: no bill, no receipt.
+                new_status = OrderStatus.CONFIRMED
+            elif new_status is OrderStatus.CONFIRMED and not covered:
+                # PENDING → CONFIRMED exists for the covered order alone; any other goes
+                # through the bill.
+                raise StatusTransitionError
+
         # Re-pressing the current status is not a transition and stays allowed: the UI
         # shows it next to the assignable ones, and refusing it would turn a harmless
         # tap into an error message.
-        if new_status is not order.status and new_status not in ALLOWED_TRANSITIONS[order.status]:
+        allowed = ALLOWED_TRANSITIONS[order.status]
+        if order.status is OrderStatus.COMPLETED and is_certificates_only(order):
+            # Nothing was handed over, so the owner can still take it back (the payment
+            # that finished it may have been a mistake).
+            allowed = allowed | {OrderStatus.CANCELLED_BY_OWNER}
+        if new_status is not order.status and new_status not in allowed:
             raise StatusTransitionError
 
         # The owner undoing their cancellation on an order that `drop_product` emptied:
@@ -1874,13 +2140,18 @@ class OrdersService:
         was_status = order.status
         order.status = new_status
         self.issued_codes = []
+        self.issued_certificates = []
         if changed and new_status is OrderStatus.AWAITING_PAYMENT:
             order.confirmed_at = datetime.now(UTC)
         if changed and new_status is OrderStatus.CONFIRMED and order.paid_at is None:
             # Marked paid by hand: the money came some other way than a receipt in the bot.
             order.paid_at = datetime.now(UTC)
+            self.paid_now = True
+            self.paid_by_certificate = was_status is OrderStatus.PENDING
             # The code it used is spent, and the codes it earns are issued.
+            await self._redeem.mark_used(order)
             self.issued_codes = await self._codes.on_paid(order)
+            self.issued_certificates = await self._certificates.on_paid(order)
         if new_status is OrderStatus.PENDING:
             # Back in PENDING the order is repriced and loses lines like any other, so a
             # payment taken against its old total no longer covers it. Taking it again
@@ -1889,10 +2160,24 @@ class OrdersService:
             order.confirmed_at = None
         if changed and new_status in CANCELLED_STATUSES:
             await self._promos.release_all(order, was_status=was_status)
+            # Withdrawn for good, a paid order too: the certificate is given back.
+            await self._redeem.release(order, cancelled=True)
+        if changed and (new_status in CANCELLED_STATUSES or new_status is OrderStatus.PENDING):
+            # The order stops being paid: its unused certificates are taken back. A partly
+            # spent one (`CertificatePartiallyUsedError`) refuses the whole transition: both
+            # callers drop the session without committing, so the writes above vanish and
+            # no notification is queued before the raise. Last on purpose - lock order is
+            # orders first, certificate last, never an order after a certificate. Keyed on
+            # the order, not on `paid_at` or the old status: a repeat finds nothing live.
+            await self._certificates.on_unpaid(order)
         if changed and new_status is OrderStatus.PENDING:
             # Undoing the owner's cancellation: the code the cancel gave back is taken
             # again if it is still free and valid, then the promotions are asked again.
             await self._promos.reattach_codes(order)
+            # The certificate likewise (a paid order's spent one included): held again if
+            # it is still active, unexpired and has the balance, otherwise dropped. The
+            # recount settles the amount to the new total and asks the promotions again.
+            await self._redeem.reattach(order)
             await self._recount(order)
         await self._session.flush()
         return order, changed

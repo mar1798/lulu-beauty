@@ -1,10 +1,12 @@
 import type { GetServerSideProps } from 'next'
 import type { IProduct } from 'widgets/types'
 import { listBrandPages, listCategories, listProducts } from '@/services/endpoints/catalog'
+import { listCertificates } from '@/services/endpoints/certificates'
 import { listPublicPromotions } from '@/services/endpoints/promotions'
 import {
   brandSitemapEntries,
   buildSitemap,
+  certificateSitemapEntries,
   STATIC_SITEMAP_ENTRIES,
   type ISitemapEntry,
 } from '@/utils/sitemap'
@@ -32,6 +34,9 @@ import { publicConfig } from '@/сonfig'
  * жива и отвечает 200, а вычеркнуть адрес из карты — сказать поисковику, что
  * его больше нет (`SEO_PLAN.md`, задача 2.4). Уходят из неё только снятые
  * товары, которых нет и в самом каталоге.
+ *
+ * Витрина сертификатов (`/certificates` и страницы дизайнов) - только пока она включена
+ * на API; дизайны не идут через `GET /products`, поэтому берутся из `GET /certificates`.
  *
  * Страницы идущих акций (`/promotions/<slug>`) стоят между статикой и товарами.
  *
@@ -147,6 +152,18 @@ async function collectBrandEntries(): Promise<ISitemapEntry[]> {
   }
 }
 
+/**
+ * Витрина сертификатов. Отказ API - записей нет: карту это не роняет
+ * (поисковик перечитает её через час).
+ */
+async function collectCertificateEntries(): Promise<ISitemapEntry[]> {
+  try {
+    return certificateSitemapEntries(await listCertificates())
+  } catch {
+    return []
+  }
+}
+
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
   let products: IProduct[]
 
@@ -171,6 +188,7 @@ export const getServerSideProps: GetServerSideProps = async ({ res }) => {
       ...(await collectPromotionEntries()),
       ...(await collectCategoryEntries(products)),
       ...(await collectBrandEntries()),
+      ...(await collectCertificateEntries()),
       ...products.map(productEntry),
     ])
   )

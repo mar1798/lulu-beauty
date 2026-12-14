@@ -7,6 +7,9 @@ from sqlalchemy import String, and_, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.certificates.models import GiftCertificate
+from app.certificates.redemption import CertificateRedemptionService
+from app.certificates.service import CertificatesService
 from app.orders.models import PAYABLE_STATUSES, Order, OrderStatus
 from app.payments.models import PaymentReceipt, ReceiptKind, ReceiptVerdict
 from app.promotions.codes import PromoCodesService
@@ -73,6 +76,8 @@ class ReviewedReceipt:
     # The promo codes this payment issued — to tell their owner once the transaction has
     # committed. Empty on a repeat press, and for an order that earns none.
     issued_codes: list[PromoCode] = field(default_factory=list)
+    # The gift certificates this payment issued — the buyer is told after the commit.
+    issued_certificates: list[GiftCertificate] = field(default_factory=list)
 
 
 class PaymentsService:
@@ -233,6 +238,7 @@ class PaymentsService:
 
         now = datetime.now(UTC)
         issued: list[PromoCode] = []
+        certificates: list[GiftCertificate] = []
         if accept:
             if order.paid_at is not None:
                 return ReviewedReceipt(receipt=receipt, order=order, changed=False)
@@ -240,7 +246,9 @@ class PaymentsService:
             order.status = OrderStatus.CONFIRMED
             receipt.verdict = ReceiptVerdict.ACCEPTED
             # The code the order used is spent, and the codes it earns are issued.
+            await CertificateRedemptionService(self._session).mark_used(order)
             issued = await PromoCodesService(self._session).on_paid(order)
+            certificates = await CertificatesService(self._session).on_paid(order)
         else:
             if order.paid_at is not None:
                 raise PaymentAlreadyAcceptedError
@@ -249,7 +257,13 @@ class PaymentsService:
             receipt.verdict = ReceiptVerdict.REJECTED
         receipt.reviewed_at = now
         await self._session.flush()
-        return ReviewedReceipt(receipt=receipt, order=order, changed=True, issued_codes=issued)
+        return ReviewedReceipt(
+            receipt=receipt,
+            order=order,
+            changed=True,
+            issued_codes=issued,
+            issued_certificates=certificates,
+        )
 
     async def orders_with_receipts(self, order_ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:
         """Which of these orders have a receipt waiting for the owner — for the admin

@@ -219,3 +219,36 @@ def test_order_discounts_report_what_is_left_to_pay() -> None:
 
     assert taken == {layer.key: 3_000}
     assert left == 7_000
+
+
+def _with_certificate(goods_cents: int, face_cents: int) -> Order:
+    order = _order((goods_cents, 1), (face_cents, 1))
+    order.items[1].product_face_value_cents = face_cents
+    return order
+
+
+def test_the_owners_and_a_promotions_percent_are_taken_from_the_goods_only() -> None:
+    """Goods 1 000 сом + a 3 000 сом certificate: 10% by the owner, then 10% by a promotion."""
+    order = _with_certificate(100_000, 300_000)
+    order.discount_kind = PERCENT
+    order.discount_value = 10
+    _join(order, [_reward(PERCENT, 10)])
+
+    totals = order_totals(order)
+
+    assert totals.order_discount_cents == 10_000
+    assert totals.promo_order_discount_cents == 9_000
+    assert totals.total_cents == 381_000
+    assert totals.exempt_cents == 300_000
+    assert totals.after_items_cents == 400_000
+    assert totals.goods_cents == 100_000
+
+
+def test_an_owners_amount_is_capped_by_the_goods_not_the_certificate() -> None:
+    order = _with_certificate(100_000, 300_000)
+    order.discount_kind = AMOUNT
+    order.discount_value = 150_000
+
+    # Only the 1 000 сом of goods can be taken from: a larger amount comes to what there is.
+    assert order_totals(order).order_discount_cents == 100_000
+    assert order_totals(order).total_cents == 300_000

@@ -23,7 +23,7 @@ import type {
   PromotionRewardType,
   PromotionStatus,
 } from '../types'
-import { formatPrice } from '../atoms/price/Price'
+import { formatPrice } from './money'
 import { formatDate, storeIso, toStoreParts } from './datetime'
 import { MAX_PRICE_CENTS, parsePrice, priceToInput } from './priceInput'
 import { pluralize } from './plural'

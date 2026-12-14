@@ -1,10 +1,14 @@
 import logging
+import uuid
 from datetime import UTC, datetime
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from sqlalchemy import update
 
 from app.auth.service import AuthService
 from app.auth.telegram_login import TelegramLoginService
+from app.certificates.models import GiftCertificate, GiftCertificateStatus
+from app.certificates.service import CertificatesService, issue_missing_certificates
 from app.config import settings
 from app.cycles.scheduler_service import CycleSchedulerService
 from app.db import async_session
@@ -12,6 +16,8 @@ from app.promotions.codes import issue_missing_promo_codes
 from app.promotions.sweep import expiring_promo_codes, unannounced_promotions
 from app.telegram.notify import (
     notify_carts_rescued,
+    notify_certificates_expiring,
+    notify_certificates_issued,
     notify_cycle_closed,
     notify_cycle_closed_for_customers,
     notify_cycle_opened,
@@ -86,7 +92,12 @@ async def _run_deadline_sweep() -> None:
         # and would tell customers their carts are in the wishlist when they aren't.
         for closure in closures:
             await notify_cycle_closed(
-                session, closure.cycle, closure.orders_count, closure.total_cents
+                session,
+                closure.cycle,
+                closure.orders_count,
+                closure.total_cents,
+                closure.certificates_cents,
+                closure.paid_by_certificate_cents,
             )
             await notify_carts_rescued(session, closure.cycle, closure.rescued_carts)
             # Cart holders have just been told the same thing with more detail; this is
@@ -195,6 +206,97 @@ async def _run_promotion_sweep() -> None:
         logger.exception("Promotion sweep: expiry reminders failed")
 
 
+async def _run_certificate_sweep() -> None:
+    """Missing gift certificates, then expiry reminders - two independent steps.
+
+    - Missing codes: a paid order's payment event may have failed. Committed before anything
+      else is done with them, so a certificate is never reported that then rolled back; the
+      buyers are told after, as the promo code sweep does.
+    - Reminders: `CertificatesService.expiring` picks codes running out within about 14 days
+      (13.5, so the message lands around midday shop time) and at least a day old; per
+      buyer one message lists them with their balance. As with promo codes the order is
+      send, then stamp `reminded_at` for what was settled, committed per buyer in a session
+      of its own: a failed send leaves the stamp empty and the next tick retries, while a
+      crash between the send and the commit costs a repeated reminder, not a lost one. A
+      buyer split across two batches gets two messages.
+    """
+    try:
+        async with async_session() as session:
+            issued = await issue_missing_certificates(session)
+            certificate_ids = [certificate.id for certificate in issued]
+            await session.commit()
+        if certificate_ids:
+            logger.warning(
+                "Certificate sweep issued %d certificate(s) the event missed", len(certificate_ids)
+            )
+            await notify_certificates_issued(certificate_ids)
+    except Exception:  # noqa: BLE001 - the loop must survive
+        logger.exception("Certificate sweep: issuing missing certificates failed")
+
+    now = datetime.now(UTC)
+    try:
+        async with async_session() as session:
+            due = await CertificatesService(session).expiring(now)
+            by_buyer: dict[uuid.UUID, list[uuid.UUID]] = {}
+            for certificate in due:
+                assert certificate.buyer_id is not None
+                by_buyer.setdefault(certificate.buyer_id, []).append(certificate.id)
+    except Exception:  # noqa: BLE001 - the loop must survive
+        logger.exception("Certificate sweep: loading expiring certificates failed")
+        return
+    reminded = 0
+    for buyer_id, ids in by_buyer.items():
+        # A session of its own per buyer: a database error inside one leaves the session
+        # unusable, and the buyers after it would otherwise wait for the next tick.
+        try:
+            async with async_session() as session:
+                service = CertificatesService(session)
+                # Re-read: the code may have been revoked, extended or reminded meanwhile.
+                certificates = [
+                    certificate
+                    for certificate in await service.expiring(now)
+                    if certificate.id in ids
+                ]
+                # The validity the message is about; the stamp below holds only while it stands.
+                read_until = {
+                    certificate.id: certificate.valid_until for certificate in certificates
+                }
+                # Nothing left on a code (fully spent: USED rows only, a reservation is not
+                # spending yet) is nothing to warn about; it is stamped all the same so it does
+                # not fill every batch again. A USED row that is given back later (a cancelled
+                # paid order, or one taken back to PENDING) clears the stamp again.
+                with_balance = [
+                    (certificate, balance)
+                    for certificate in certificates
+                    if (balance := await service.balance(certificate, reserved=False)) > 0
+                ]
+                settled = not with_balance or await notify_certificates_expiring(
+                    session, buyer_id, with_balance
+                )
+                if settled:
+                    # A conditional UPDATE, not an attribute: an extend committed while the
+                    # message was in flight (new `valid_until`, `reminded_at` cleared) must not
+                    # be overwritten with a stamp for the old date.
+                    for certificate_id, valid_until in read_until.items():
+                        await session.execute(
+                            update(GiftCertificate)
+                            .where(
+                                GiftCertificate.id == certificate_id,
+                                GiftCertificate.valid_until == valid_until,
+                                GiftCertificate.reminded_at.is_(None),
+                                GiftCertificate.status == GiftCertificateStatus.ACTIVE,
+                            )
+                            .values(reminded_at=now)
+                            .execution_options(synchronize_session=False)
+                        )
+                    reminded += len(with_balance)
+                await session.commit()
+        except Exception:  # noqa: BLE001 - one buyer's failure must not cost the others
+            logger.exception("Certificate sweep: reminding buyer %s failed", buyer_id)
+    if reminded:
+        logger.info("Certificate sweep reminded about %d expiring certificate(s)", reminded)
+
+
 async def _run_auth_session_cleanup() -> None:
     async with async_session() as session:
         deleted = await TelegramLoginService(session).cleanup_expired()
@@ -233,6 +335,12 @@ def start() -> None:
         "interval",
         seconds=settings.scheduler_interval_seconds,
         id="promotion_sweep",
+    )
+    scheduler.add_job(
+        _run_certificate_sweep,
+        "interval",
+        seconds=settings.scheduler_interval_seconds,
+        id="certificate_sweep",
     )
     scheduler.add_job(
         _run_auth_session_cleanup,

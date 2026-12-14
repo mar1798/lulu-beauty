@@ -5,6 +5,7 @@
  */
 
 import { BRANDS_PATH, brandPath, isListedBrandIndexable } from '@/utils/brandPages'
+import { CERTIFICATES_PATH } from '@/utils/certificatePaths'
 import { INFO_PAGES } from '@/utils/infoPages'
 
 /** Адрес в карте: путь и, если он известен, момент последней правки и главное фото. */
@@ -52,6 +53,29 @@ export function brandSitemapEntries(
   brands: readonly { slug: string; hasDescription: boolean; productCount: number }[]
 ): ISitemapEntry[] {
   return brands.filter(isListedBrandIndexable).map(brand => ({ path: brandPath(brand.slug) }))
+}
+
+/**
+ * Витрина сертификатов: `/certificates` и страница каждого дизайна. Дизайнов
+ * нет вовсе - страница списка пуста, и её не пишем.
+ *
+ * Дизайны не идут через `GET /products` (он их исключает), поэтому здесь они
+ * свои. `lastmod` нет: публичная выдача сертификатов даты правки не несёт.
+ */
+export function certificateSitemapEntries(
+  designs: readonly { slug: string; images: readonly { url: string; isPrimary: boolean }[] }[]
+): ISitemapEntry[] {
+  if (designs.length === 0) {
+    return []
+  }
+
+  return [
+    { path: CERTIFICATES_PATH },
+    ...designs.map(design => ({
+      path: `/catalog/${design.slug}`,
+      image: (design.images.find(image => image.isPrimary) ?? design.images[0])?.url,
+    })),
+  ]
 }
 
 const SITEMAP_NAMESPACE = 'http://www.sitemaps.org/schemas/sitemap/0.9'

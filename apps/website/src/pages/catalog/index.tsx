@@ -10,7 +10,7 @@ import type {
   ISelectOption,
 } from 'widgets/types'
 import { Alert, Button, Select } from 'widgets/atoms'
-import { CategoryFilter, Pagination, SearchField } from 'widgets/molecules'
+import { CategoryFilter, CertificateTeaser, Pagination, SearchField } from 'widgets/molecules'
 import { ProductGrid, PromoCarousel } from 'widgets/organisms'
 import { CatalogTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
@@ -43,6 +43,7 @@ import { getActiveCycleOrNull } from '@/services/endpoints/cycles'
 import { listBannerFeed } from '@/services/endpoints/banners'
 import { activeCycleFallback, isFreshRender, type ISwrFallback } from '@/services/swrFallback'
 import { toBannerSlides } from '@/utils/banners'
+import { CERTIFICATES_PATH } from '@/utils/certificatePaths'
 import { productListLd } from '@/utils/jsonLd'
 import { scrollToTop } from '@/utils/scroll'
 import { CATALOG_DESCRIPTION, CATALOG_TITLE } from '@/utils/seo'
@@ -404,6 +405,9 @@ const CatalogPage: React.FC<ICatalogPageProps> = ({
         pagination={
           <Pagination page={pageNumber} pageSize={PAGE_SIZE} total={total} onChange={goToPage} />
         }
+        // Сертификаты - подарок, когда не знаешь, что выбрать: предложение стоит
+        // в конце выдачи, где листать уже нечего.
+        footer={<CertificateTeaser href={CERTIFICATES_PATH} />}
       >
         {error === null ? (
           <ProductGrid

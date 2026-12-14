@@ -480,4 +480,26 @@ describe('OrderDetails', () => {
       expect(screen.queryByText(/вы получили промокод/)).toBeNull()
     })
   })
+
+  it('сертификат: строка оплаты и «К переводу» - итог минус сертификат, итог прежний', () => {
+    const item = feedOrderItem({ lineTotalCents: 300_000 })
+    const order = feedOrder({
+      items: [item],
+      certificate: { code: 'GIFT-ABCD-EFGH', amountCents: 100_000 },
+    })
+
+    renderWidget(<OrderDetails {...feedOrderDetails()} order={order} />)
+
+    expect(screen.getByText('Оплачено сертификатом GIFT-ABCD-EFGH')).toBeInTheDocument()
+    expect(screen.getByText('К переводу')).toBeInTheDocument()
+    expect(
+      screen.getAllByText(content => content.replace(/\s/g, '') === '2000сом').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('без сертификата «К переводу» нет', () => {
+    renderWidget(<OrderDetails {...feedOrderDetails()} order={feedOrder()} />)
+
+    expect(screen.queryByText('К переводу')).toBeNull()
+  })
 })

@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.catalog.models import Category, Product, ProductVariant
+from app.catalog.models import GOODS_ONLY, Category, Product, ProductVariant
 from app.catalog.rich_text import description_from_html
 from app.catalog.service import UNIQUE_VIOLATION
 from app.config import settings
@@ -331,14 +331,16 @@ class PromotionsService:
 
         Only on write: a product withdrawn later quietly stops matching instead (see
         `promotions/rules.py`). A gift is checked as a variant still on sale, because a
-        gift the owner cannot buy is a promise to the customer the shop cannot keep.
+        gift the owner cannot buy is a promise to the customer the shop cannot keep. A gift
+        certificate's design or face value is refused anywhere: it is not goods, and a
+        certificate line neither earns nor receives a promotion.
         """
         products, categories, variants = referenced_ids(list(conditions), list(rewards))
         if products:
             found = await self._session.scalar(
                 select(func.count())
                 .select_from(Product)
-                .where(Product.id.in_(products), Product.deleted_at.is_(None))
+                .where(Product.id.in_(products), Product.deleted_at.is_(None), GOODS_ONLY)
             )
             if found != len(products):
                 raise PromotionInvalidRulesError
@@ -357,6 +359,7 @@ class PromotionsService:
                     ProductVariant.id.in_(variants),
                     ProductVariant.deleted_at.is_(None),
                     Product.deleted_at.is_(None),
+                    GOODS_ONLY,
                 )
             )
             if found != len(variants):

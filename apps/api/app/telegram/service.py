@@ -8,12 +8,25 @@ from datetime import UTC, datetime
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
-from aiogram.types import InlineKeyboardMarkup, Message, MessageId, ReplyParameters
+from aiogram.types import (
+    BufferedInputFile,
+    InlineKeyboardMarkup,
+    Message,
+    MessageId,
+    ReplyParameters,
+)
 
 from app.auth.models import User
+from app.certificates.models import GiftCertificate
+from app.certificates.redemption import AppliedCertificate
 from app.cycles.models import OrderCycle
 from app.orders.models import Order, OrderStatus
-from app.orders.service import DiscountChange, DiscountLoss, LostDiscount
+from app.orders.service import (
+    CertificateDiscountLoss,
+    DiscountChange,
+    DiscountLoss,
+    LostDiscount,
+)
 from app.payments.models import PaymentReceipt, ReceiptKind
 from app.promotions.models import PromoCode, Promotion
 from app.promotions.names import RuleNames
@@ -45,6 +58,7 @@ class CartRescueNotice:
     user: User
     saved: int
     dropped: int
+    certificates: int
 
 
 @dataclass(frozen=True)
@@ -254,6 +268,26 @@ class NotificationsService:
             "%s; discount lost on order %s not announced", self._fallback_reason(owner), order.id
         )
 
+    async def send_certificate_discount_loss(
+        self, owner: User, order: Order, customer: User | None, loss: CertificateDiscountLoss
+    ) -> None:
+        """A gift certificate took the admin's discounts off an order; the panel is the way back."""
+        message = messages.certificate_discount_loss_for_owner(order, customer, loss)
+        if await self._try_send(
+            owner.telegram_chat_id, message, reply_markup=keyboards.admin_orders_link()
+        ):
+            logger.info(
+                "Notified owner %s that a certificate took discounts off order %s",
+                owner.phone,
+                order.id,
+            )
+            return
+        logger.warning(
+            "%s; certificate discount loss on order %s not announced",
+            self._fallback_reason(owner),
+            order.id,
+        )
+
     async def send_customer_cancellation(
         self, owner: User, order: Order, customer: User | None, *, restored: bool
     ) -> None:
@@ -299,17 +333,31 @@ class NotificationsService:
         )
 
     async def send_order_status(
-        self, user: User, order: Order, *, first_cycle: bool = False
+        self,
+        user: User,
+        order: Order,
+        *,
+        first_cycle: bool = False,
+        paid: bool = False,
+        by_certificate: bool = False,
+        certificate: AppliedCertificate | None = None,
     ) -> None:
+        """`certificate` is the gift certificate the order pays with, if any: the bill names
+        what it covered. `by_certificate` is the transition PENDING → CONFIRMED a certificate
+        paying whole makes, and only then is the customer told «оплачено сертификатом»."""
         # Always unpaid here: going back to PENDING clears `paid_at`, and only PENDING
         # leads to AWAITING_PAYMENT.
         if order.status is OrderStatus.AWAITING_PAYMENT:
-            await self._send_bill(user, order, first_cycle=first_cycle)
+            await self._send_bill(user, order, first_cycle=first_cycle, certificate=certificate)
             return
         # The owner marked the payment by hand. The same words as for an accepted receipt
         # (`send_payment_reviewed`): to the customer it is the same news.
-        if order.status is OrderStatus.CONFIRMED:
-            await self.send_payment_reviewed(user, order, accepted=True)
+        # `paid` is the payment transition itself; an order of certificates only ends it in
+        # COMPLETED, where the «выдана» thanks would be wrong for something never handed over.
+        if paid or order.status is OrderStatus.CONFIRMED:
+            await self.send_payment_reviewed(
+                user, order, accepted=True, certificate=certificate, by_certificate=by_certificate
+            )
             return
 
         message = messages.order_status_changed(order)
@@ -337,14 +385,23 @@ class NotificationsService:
             order.id,
         )
 
-    async def _send_bill(self, user: User, order: Order, *, first_cycle: bool) -> None:
+    async def _send_bill(
+        self,
+        user: User,
+        order: Order,
+        *,
+        first_cycle: bool,
+        certificate: AppliedCertificate | None = None,
+    ) -> None:
         """Taking the order is where the customer is asked to pay, so it carries the bill
         and the button that sends the receipt back.
 
         Every line is listed, so a big order outgrows one message: the bill then goes out
         in parts, with the button under the last — next to the total and the requisites.
         """
-        parts = split_message(messages.order_confirmed(order, first_cycle=first_cycle))
+        parts = split_message(
+            messages.order_confirmed(order, first_cycle=first_cycle, certificate=certificate)
+        )
         for index, part in enumerate(parts):
             last = index == len(parts) - 1
             keyboard = keyboards.receipt_actions(order.id) if last else None
@@ -362,14 +419,19 @@ class NotificationsService:
         logger.info("Sent the bill for order %s to %s", order.id, user.phone)
 
     async def send_receipt(
-        self, owner: User, receipt: PaymentReceipt, order: Order, customer: User | None
+        self,
+        owner: User,
+        receipt: PaymentReceipt,
+        order: Order,
+        customer: User | None,
+        certificate: AppliedCertificate | None = None,
     ) -> None:
         """The customer's receipt, re-sent by `file_id` with the order under it.
 
         Sent rather than forwarded: a forward carries no buttons, and a customer with
         forwarding privacy on would arrive as a name with no link anyway.
         """
-        caption = messages.receipt_for_owner(order, customer)
+        caption = messages.receipt_for_owner(order, customer, certificate)
         keyboard = keyboards.payment_actions(receipt.id)
 
         async def send(bot: Bot, chat_id: int) -> object:
@@ -391,13 +453,21 @@ class NotificationsService:
             order.id,
         )
 
-    async def send_payment_reviewed(self, user: User, order: Order, *, accepted: bool) -> None:
+    async def send_payment_reviewed(
+        self,
+        user: User,
+        order: Order,
+        *,
+        accepted: bool,
+        certificate: AppliedCertificate | None = None,
+        by_certificate: bool = False,
+    ) -> None:
         if accepted:
-            message = messages.payment_accepted(order)
+            message = messages.payment_accepted(order, certificate, by_certificate=by_certificate)
             keyboard = keyboards.orders_link()
         else:
             # The text sends them to the owner if the receipt was right after all.
-            message = messages.payment_rejected(order)
+            message = messages.payment_rejected(order, certificate)
             keyboard = keyboards.owner_contact_actions()
         if await self._try_send(user.telegram_chat_id, message, reply_markup=keyboard):
             logger.info(
@@ -639,6 +709,86 @@ class NotificationsService:
             logger.warning("%s; promo code %s not announced", self._fallback_reason(user), code.id)
         return outcome
 
+    async def send_certificates_issued(
+        self, user: User, order_id: uuid.UUID | None, certificates: Sequence[GiftCertificate]
+    ) -> Delivery:
+        """The codes a paid order of certificates earned, as one message or - past
+        Telegram's length limit - several, in order. Reports the delivery: the buyer has no
+        other way to learn the codes, and a blocked chat is worth unbinding.
+
+        A blocked chat or a missing binding stops the rest (they would fail the same way).
+        A failure of one part does not: the later parts still go out, and the worst outcome
+        is reported.
+        """
+        worst = Delivery.SENT
+        for text in messages.certificates_issued(order_id, certificates):
+            outcome = await self._deliver(user.telegram_chat_id, text, parse_mode="HTML")
+            if outcome is Delivery.SENT:
+                continue
+            worst = outcome
+            if outcome is not Delivery.FAILED:
+                break
+            logger.warning("Part of the certificate codes for %s was not delivered", user.phone)
+        if worst is Delivery.SENT:
+            logger.info("Told %s about %d certificate(s)", user.phone, len(certificates))
+        else:
+            logger.warning(
+                "%s; %d certificate(s) not announced",
+                self._fallback_reason(user),
+                len(certificates),
+            )
+        return worst
+
+    async def send_certificate_pdf(
+        self, user: User, certificate: GiftCertificate, content: bytes
+    ) -> Delivery:
+        """One certificate's PDF as a document, after the message with its code.
+
+        Best-effort by design: the code has already arrived in the text, so a failure here
+        is logged by `_attempt` and costs the buyer only the printable copy (the site offers
+        it again).
+        """
+        document = BufferedInputFile(content, filename=f"certificate-{certificate.code}.pdf")
+
+        async def send(bot: Bot, chat_id: int) -> object:
+            return await bot.send_document(
+                chat_id, document, caption=messages.CERTIFICATE_PDF_CAPTION
+            )
+
+        outcome = await self._attempt(user.telegram_chat_id, send)
+        if outcome is not Delivery.SENT:
+            logger.warning("Certificate %s PDF not delivered to %s", certificate.id, user.phone)
+        return outcome
+
+    async def send_certificates_expiring(
+        self, user: User, certificates: Sequence[tuple[GiftCertificate, int]]
+    ) -> Delivery:
+        """The "скоро истекает" nudge for one buyer's codes, as one message or several.
+        Reports the worst delivery, because the caller stamps on it.
+
+        Unlike `send_certificates_issued` it stops at the first part that did not go out: the
+        retry on the next tick resends the whole reminder, so going on would repeat the parts
+        already delivered every tick.
+        """
+        worst = Delivery.SENT
+        for text in messages.certificates_expiring(certificates):
+            outcome = await self._deliver(user.telegram_chat_id, text, parse_mode="HTML")
+            if outcome is Delivery.SENT:
+                continue
+            worst = outcome
+            break
+        if worst is Delivery.SENT:
+            logger.info(
+                "Reminded %s about %d expiring certificate(s)", user.phone, len(certificates)
+            )
+        else:
+            logger.warning(
+                "%s; expiry reminder for %d certificate(s) not sent",
+                self._fallback_reason(user),
+                len(certificates),
+            )
+        return worst
+
     async def send_personal_promo_code(
         self, user: User, promotion: Promotion, names: RuleNames | None = None
     ) -> Delivery:
@@ -684,9 +834,17 @@ class NotificationsService:
         return outcome
 
     async def send_cycle_closed(
-        self, owner: User, cycle: OrderCycle, orders_count: int, total_cents: int
+        self,
+        owner: User,
+        cycle: OrderCycle,
+        orders_count: int,
+        total_cents: int,
+        certificates_cents: int,
+        paid_by_certificate_cents: int = 0,
     ) -> None:
-        message = messages.cycle_closed_for_owner(cycle, orders_count, total_cents)
+        message = messages.cycle_closed_for_owner(
+            cycle, orders_count, total_cents, certificates_cents, paid_by_certificate_cents
+        )
         # The tally is read in the chat and worked through in the admin panel.
         if await self._try_send(
             owner.telegram_chat_id, message, reply_markup=keyboards.admin_orders_link()
@@ -796,7 +954,9 @@ class NotificationsService:
             [
                 (
                     notice.user,
-                    messages.cart_moved_to_wishlist(cycle_title, notice.saved, notice.dropped),
+                    messages.cart_moved_to_wishlist(
+                        cycle_title, notice.saved, notice.dropped, notice.certificates
+                    ),
                 )
                 for notice in notices
             ],

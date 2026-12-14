@@ -30,12 +30,15 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 from sqlalchemy import exists, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalog.service import UNIQUE_VIOLATION
+from app.certificates.models import GiftCertificate
 from app.orders.models import CANCELLED_STATUSES, Order, OrderStatus
 from app.promotions.code_errors import (
     PromoCodeAlreadyUsedError,
@@ -52,6 +55,9 @@ from app.promotions.rules import (
     load_rewards,
     promo_code_expiry,
 )
+
+if TYPE_CHECKING:
+    from app.certificates.redemption import AppliedCertificate
 
 logger = logging.getLogger(__name__)
 
@@ -97,9 +103,15 @@ OWNER_CODE_PATTERN = re.compile(r"^\S{4,16}$")
 
 def validate_owner_code(raw: str) -> str:
     """The code the owner typed, normalised; `PromoCodeInvalidError` if it is not 4-16
-    characters once the whitespace is gone."""
+    characters once the whitespace is gone, or if it starts with `GIFT-` or reads as a gift
+    certificate's code (those strings belong to certificates)."""
     code = normalize_code(raw)
     if not OWNER_CODE_PATTERN.fullmatch(code):
+        raise PromoCodeInvalidError
+    # Function-local: certificates.codes imports CODE_ALPHABET from this module.
+    from app.certificates.codes import PREFIX, normalize_certificate_code
+
+    if code.startswith(f"{PREFIX}-") or normalize_certificate_code(code) is not None:
         raise PromoCodeInvalidError
     return code
 
@@ -108,10 +120,13 @@ async def code_string_taken(
     session: AsyncSession, code: str, *, except_promotion_id: uuid.UUID | None = None
 ) -> bool:
     """Whether this string is a code already — an owner's (archived ones included, the way
-    slugs work) or one issued to a customer. A customer types one string into one field, so
-    the two kinds share a namespace. `except_promotion_id` is the owner code being edited."""
+    slugs work), one issued to a customer, or a gift certificate's. A customer types one
+    string into one field, so all three share a namespace. `except_promotion_id` is the
+    owner code being edited."""
     issued = await session.scalar(select(exists().where(PromoCode.code == code)))
     if issued:
+        return True
+    if await session.scalar(select(exists().where(GiftCertificate.code == code))):
         return True
     query = exists().where(Promotion.code == code)
     if except_promotion_id is not None:
@@ -143,6 +158,9 @@ class OrderCodes:
     used: PromoCode | None = None
     owner: OwnerCodeUse | None = None
     issued: list[PromoCode] = field(default_factory=list)
+    # The gift certificate paying for the order. Not a promo code, but it rides in the same
+    # envelope: every response already carries one per order (`OrdersService.load_codes`).
+    certificate: "AppliedCertificate | None" = None
 
 
 class PromoCodesService:
@@ -194,8 +212,8 @@ class PromoCodesService:
             if await self._has_standing_code(order.user_id, promotion_id):
                 return None
             generated = generate_code()
-            if await self._session.scalar(select(exists().where(Promotion.code == generated))):
-                # An owner's code holds this string: one namespace for both kinds.
+            if await code_string_taken(self._session, generated):
+                # Another code holds this string: one namespace for every kind.
                 continue
             code = PromoCode(
                 id=uuid.uuid4(),
@@ -213,7 +231,9 @@ class PromoCodesService:
                 async with self._session.begin_nested():
                     self._session.add(code)
                     await self._session.flush()
-            except IntegrityError:
+            except IntegrityError as error:
+                if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                    raise
                 # Either the code string was taken, or somebody issued this one first; the
                 # check at the top of the next round tells which.
                 continue

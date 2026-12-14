@@ -41,9 +41,9 @@ export function absoluteUrl(path: string): string {
 }
 
 /** Дальше поисковик всё равно обрежет — считаем это потолком, а не желаемым. */
-const TITLE_LIMIT = 60
+export const TITLE_LIMIT = 60
 
-const DESCRIPTION_LIMIT = 160
+export const DESCRIPTION_LIMIT = 160
 
 const CITY = 'Бишкеке'
 
@@ -64,7 +64,7 @@ const DELIVERY_NOTE = 'Доставка по Бишкеку, Кыргызста�
  * обрывается огрызком. Здесь строка укорачивается до последнего пробела,
  * с неё снимается повисшая запятая или тире, и ставится многоточие.
  */
-function clamp(text: string, limit: number): string {
+export function clamp(text: string, limit: number): string {
   if (text.length <= limit) {
     return text
   }
@@ -296,9 +296,7 @@ export function productDescription(product: IProduct): string {
         : `${brand} по выгодной цене - ${price}.`
   }
 
-  const head = [opening, benefit]
-    .filter((part): part is string => part !== null)
-    .join(' ')
+  const head = [opening, benefit].filter((part): part is string => part !== null).join(' ')
 
   const withNote = `${head} ${DELIVERY_NOTE}`
 

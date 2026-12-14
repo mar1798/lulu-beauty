@@ -10,7 +10,7 @@ unlike the user-facing copy — see [conventions.md](conventions.md#language) fo
 | Document                           | Read it when                                                                                                       |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | [architecture.md](architecture.md) | You need the shape of the system: what runs where, how a request travels, why the pieces are split this way.       |
-| [domain.md](domain.md)             | You touch business rules — order cycles, cart, orders, statuses, roles, money, limits.                             |
+| [domain.md](domain.md)             | You touch business rules — order cycles, cart, orders, gift certificates, statuses, roles, money, limits.          |
 | [backend.md](backend.md)           | You work in `apps/api`: module layout, endpoint list, service/schema patterns, migrations, error codes.            |
 | [frontend.md](frontend.md)         | You work in `apps/website`: pages, auth cookies, the proxy, SWR data layer, security headers.                      |
 | [widgets.md](widgets.md)           | You work in `packages/widgets`: atomic design tiers, vanilla-extract, theme tokens, barrels, Storybook.            |

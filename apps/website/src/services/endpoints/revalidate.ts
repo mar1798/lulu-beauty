@@ -23,6 +23,9 @@ export { productPath } from '@/utils/productPages'
 /** Оглавление брендов: его меняет любая правка справочника брендов. */
 export const BRANDS_HUB_PATH = '/brands'
 
+/** Страница «Подарочные сертификаты»: её меняет правка дизайна сертификата или его номиналов. */
+export const CERTIFICATES_PATH = '/certificates'
+
 /** Страница бренда; после смены слага пересобирается и прежний адрес - он станет переадресацией. */
 export const brandPagePath = (slug: string): string => `/brands/${slug}`
 
