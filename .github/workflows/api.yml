@@ -105,7 +105,7 @@ jobs:
           # `...` and not `..`: what this branch adds since it and master last
           # agreed, rather than everything master is missing.
           mapfile -t files < <(
-            git diff --name-only --diff-filter=AM origin/master...HEAD \
+            git diff --name-only --diff-filter=AMR origin/master...HEAD \
               -- apps/api/migrations/versions
           )
 

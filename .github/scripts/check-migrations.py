@@ -15,7 +15,7 @@ Called by .github/workflows/release-tag.yml with the migrations a release adds
 or changes; run it by hand the same way, before the release PR:
 
     python3 .github/scripts/check-migrations.py $(
-      git diff --name-only --diff-filter=AM origin/master...HEAD \
+      git diff --name-only --diff-filter=AMR origin/master...HEAD \
         -- apps/api/migrations/versions
     )
 
