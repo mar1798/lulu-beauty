@@ -4045,6 +4045,20 @@ export interface IFaceValuePickerProps {
   labelledBy?: string
 }
 
+/**
+ * Строка действий страницы товара и сертификата: количество, «в корзину» и
+ * второе действие. Все три - слоты из `apps/website`.
+ */
+export interface ICartActionRowProps {
+  /** Количество слева - показывается, только пока `isInCart`. */
+  quantity?: ReactNode
+  /** Позиция в корзине: кнопка ужимается в круг, выезжает количество. */
+  isInCart?: boolean
+  action?: ReactNode
+  /** Второе действие рядом с основным, круглое (`«в избранное»`). */
+  secondaryAction?: ReactNode
+}
+
 /** Страница дизайна сертификата: фото, описание, номиналы, действие. */
 export interface ICertificateDetailsProps {
   certificate: IPublicCertificate

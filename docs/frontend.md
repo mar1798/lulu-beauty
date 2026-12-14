@@ -644,7 +644,7 @@ is read-only text with an in-stock switch and «remove», only a new row has an 
   saying so), which plays the whole row back to the labelled button. The catalogue card is
   deliberately untouched: its footer has no room for a stepper on a narrow screen.
   The morph animates width — a documented exception to transform-only motion, same as
-  `FaqAccordion`'s height — and `ProductDetails` owns the four details that make it
+  `FaqAccordion`'s height — and `CartActionRow` (the widget `ProductDetails` renders) owns the four details that make it
   behave: the expanded width is **measured** rather than `auto` or `100%`, since neither
   equals what the layout actually gives the button, and a `ResizeObserver` on the row
   throws that measurement away whenever the row changes size, so the next one is taken

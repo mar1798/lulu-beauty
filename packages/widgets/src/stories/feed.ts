@@ -171,6 +171,7 @@ import {
   IToastViewportProps,
   ITooltipProps,
   IVisuallyHiddenProps,
+  ICartActionRowProps,
 } from '../types'
 
 export const repeatFeed = <T>(val: T, times: number): T[] => {
@@ -2580,6 +2581,13 @@ export const feedFaceValuePicker = (): IFaceValuePickerProps => {
 
   return { faceValues: certificate.faceValues, selectedId, onSelect }
 }
+
+export const feedCartActionRow = (): ICartActionRowProps => ({
+  quantity: '1 шт.',
+  isInCart: false,
+  action: 'В корзину',
+  secondaryAction: '♡',
+})
 
 export const feedCertificateDetails = (): ICertificateDetailsProps => {
   const { certificate, selectedId, onSelect } = feedCertificateCard()
