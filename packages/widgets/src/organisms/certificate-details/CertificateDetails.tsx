@@ -6,6 +6,7 @@ import { Heading } from '../../atoms/heading'
 import { Price } from '../../atoms/price'
 import { RichText } from '../../atoms/rich-text'
 import { Text } from '../../atoms/text'
+import { CartActionRow } from '../../molecules/cart-action-row'
 import { FaceValuePicker } from '../../molecules/face-value-picker'
 import { ProductGallery } from '../../molecules/product-gallery'
 import * as styles from './CertificateDetails.css'
@@ -14,9 +15,9 @@ import * as styles from './CertificateDetails.css'
  * Страница дизайна подарочного сертификата: галерея слева, справа название,
  * сумма выбранного номинала, описание, номиналы и действие.
  *
- * Номиналы вместо объёмов и тонов, а марки, категории, «в избранное» и
- * количества нет: сертификат в избранное не сохраняется, а количество набирают
- * в корзине. «В корзину» и пояснение «как это работает» приходят слотами
+ * Номиналы вместо объёмов и тонов, а марки, категории и «в избранное» нет:
+ * сертификат в избранное не сохраняется. Строка «в корзину» - та же
+ * `CartActionRow`, что у товара: номинал в корзине - кнопка в круг, рядом количество. «В корзину» и пояснение «как это работает» приходят слотами
  * `action` и `note` - корзина и копирайт сайта, не виджета. Цена - номинал
  * выбранного варианта, а не минимум по дизайну, как у товара с объёмами.
  */
@@ -24,6 +25,8 @@ export const CertificateDetails: FC<ICertificateDetailsProps & IBasicStyling> = 
   certificate,
   selectedId,
   onSelect,
+  quantity,
+  isInCart = false,
   action,
   note,
   className,
@@ -76,7 +79,14 @@ export const CertificateDetails: FC<ICertificateDetailsProps & IBasicStyling> = 
           )
         )}
 
-        {action !== undefined && action !== null && <div className={styles.action}>{action}</div>}
+        {action !== undefined && action !== null && (
+          <CartActionRow
+            className={styles.action}
+            quantity={quantity}
+            isInCart={isInCart}
+            action={action}
+          />
+        )}
 
         {note !== undefined && note !== null && <div className={styles.note}>{note}</div>}
       </div>

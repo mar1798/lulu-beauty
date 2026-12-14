@@ -14,9 +14,10 @@ import * as styles from '@/styles/cartButton.css'
  * избранное не сохраняется. Количество всегда одна штука - больше набирают в
  * корзине.
  *
- * В карточке (`isCompact`) кнопка та же, что у карточки товара: круглый «+»,
- * после добавления - галочка на `CONFIRMATION_MS`, затем корзина-ссылка. На
- * странице дизайна - кнопка с текстом.
+ * Ведёт себя как `AddToCartButton`: в карточке (`isCompact`) - круглый «+», на
+ * странице дизайна - подписанная кнопка во всю ширину слота. После добавления
+ * обе становятся кругом-ссылкой в корзину: галочка на `CONFIRMATION_MS`, затем
+ * знак корзины. Количество рядом рисует страница (`CartQuantityStepper`).
  *
  * При закрытом сборе кнопка гаснет с объяснением: `POST /cart/items` ответил бы
  * 409 `no_active_cycle`. Гонку это не закрывает, и отказ сервера показан тостом.
@@ -99,23 +100,18 @@ export const CertificateAddToCart: React.FC<{
   if (isInCart === true) {
     return (
       <span ref={wrapperRef} className={styles.wrapper}>
-        {isCompact ? (
-          <IconButton
-            icon={
-              <span key={isConfirming ? 'check' : 'cart'} className={styles.iconSwap}>
-                {isConfirming ? <IconCheck /> : <IconCart />}
-              </span>
-            }
-            label={`${isConfirming ? 'Добавлено' : 'В корзине'} - перейти в корзину: ${certificateName}`}
-            variant="solid"
-            size="md"
-            link={{ href: '/cart' }}
-          />
-        ) : (
-          <Button variant="secondary" link={{ href: '/cart' }}>
-            В корзине - перейти
-          </Button>
-        )}
+        <IconButton
+          icon={
+            <span key={isConfirming ? 'check' : 'cart'} className={styles.iconSwap}>
+              {isConfirming ? <IconCheck /> : <IconCart />}
+            </span>
+          }
+          label={`${isConfirming ? 'Добавлено' : 'В корзине'} - перейти в корзину: ${certificateName}`}
+          variant="solid"
+          /* На странице дизайна круг ровняется по высоте строки действий (52px). */
+          size={isCompact ? 'md' : 'lg'}
+          link={{ href: '/cart' }}
+        />
       </span>
     )
   }
@@ -135,15 +131,27 @@ export const CertificateAddToCart: React.FC<{
       onClick={onClick}
     />
   ) : (
-    <Button disabled={variantId === null} unavailableReason={reason} onClick={onClick}>
+    <Button
+      size="lg"
+      isFullWidth={true}
+      disabled={variantId === null}
+      unavailableReason={reason}
+      onClick={onClick}
+    >
       В корзину
     </Button>
   )
 
   // Подсказка только когда есть что объяснять, как у `AddToCartButton`.
   return (
-    <span ref={wrapperRef} className={styles.wrapper}>
-      {reason === null ? button : <Tooltip content={reason}>{button}</Tooltip>}
+    <span ref={wrapperRef} className={isCompact ? styles.wrapper : styles.wrapperBlock}>
+      {reason === null ? (
+        button
+      ) : (
+        <Tooltip content={reason} isBlock={!isCompact}>
+          {button}
+        </Tooltip>
+      )}
     </span>
   )
 }

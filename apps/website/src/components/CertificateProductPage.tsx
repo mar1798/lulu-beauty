@@ -6,10 +6,12 @@ import { Breadcrumbs } from 'widgets/molecules'
 import { CertificateDetails } from 'widgets/organisms'
 import { ProductTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
+import { CartQuantityStepper } from '@/components/CartQuantityStepper'
 import { CertificateAddToCart } from '@/components/CertificateAddToCart'
 import { ClosedCycleNotice } from '@/components/ClosedCycleNotice'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
+import { useCart } from '@/contexts/CartContext'
 import {
   CERTIFICATE_HOW_IT_WORKS,
   certificateBreadcrumbs,
@@ -45,6 +47,10 @@ export const CertificateProductPage: React.FC<{ product: IProduct }> = ({ produc
   */
   const selectedId = effectiveFaceValueId(certificate.faceValues, chosenId, queryId)
   const breadcrumbs = certificateBreadcrumbs(product)
+  const { cart } = useCart()
+  // Как на странице товара: от этого зависит вся строка - круг вместо кнопки и количество рядом.
+  const isInCart =
+    selectedId !== null && cart?.items.some(item => item.variantId === selectedId) === true
 
   /*
     Выбор номинала попадает и в адрес - `replace`, без новой записи в истории и
@@ -96,6 +102,8 @@ export const CertificateProductPage: React.FC<{ product: IProduct }> = ({ produc
           certificate={certificate}
           selectedId={selectedId}
           onSelect={selectFaceValue}
+          isInCart={isInCart}
+          quantity={<CartQuantityStepper variantId={selectedId} productName={product.name} />}
           action={<CertificateAddToCart variantId={selectedId} certificateName={product.name} />}
           note={<Text tone="secondary">{CERTIFICATE_HOW_IT_WORKS}</Text>}
         />

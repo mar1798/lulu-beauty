@@ -4065,6 +4065,10 @@ export interface ICertificateDetailsProps {
   /** Выбранный номинал (id варианта); `null` - выбрать нечего. */
   selectedId: string | null
   onSelect: (faceValueId: string) => void
+  /** Количество перед «В корзину» - как у товара, только у номинала в корзине. */
+  quantity?: ReactNode
+  /** Выбранный номинал уже в корзине: кнопка ужимается в круг, выезжает количество. */
+  isInCart?: boolean
   /** Слот под «В корзину»: знать про корзину виджету незачем. */
   action?: ReactNode
   /** Слот под действием: «как это работает» и подобное. */

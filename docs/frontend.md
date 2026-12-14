@@ -483,7 +483,9 @@ answers `409 product_kind_mismatch`). Both are ISR. An unreachable API gives `ce
 [domain.md](domain.md#gift-certificates) for the rules.
 
 **Around the cart and orders.** A certificate line carries `productFaceValueCents`, and `formatVariant` renders
-its face value; the page's «В корзину» is `CertificateAddToCart` (the face value's variant id). A guest's line is flagged
+its face value; the «В корзину» is `CertificateAddToCart` (the face value's variant id): a round «+» on the
+`/certificates` card (`isCompact`), and on the design page the same row as a product's — the labelled button shrinks
+into a cart circle and `CartQuantityStepper` slides in (`CertificateDetails` `isInCart`/`quantity`, both via `CartActionRow`). A guest's line is flagged
 `isCertificate` (`guestStorage.ts`, optional so older saved lines still parse) so `rescueGuestCart` skips it, like
 the scheduler's rescue of real carts. `EditableOrderNotice` moves goods only (`movableCartItems`): a certificate stays
 in the cart and is checked out as its own order. A removed certificate line gets no «Вернуть» (a placed order does not
@@ -644,7 +646,7 @@ is read-only text with an in-stock switch and «remove», only a new row has an 
   saying so), which plays the whole row back to the labelled button. The catalogue card is
   deliberately untouched: its footer has no room for a stepper on a narrow screen.
   The morph animates width — a documented exception to transform-only motion, same as
-  `FaqAccordion`'s height — and `CartActionRow` (the widget `ProductDetails` renders) owns the four details that make it
+  `FaqAccordion`'s height — and `CartActionRow` (the widget `ProductDetails` and `CertificateDetails` both render) owns the four details that make it
   behave: the expanded width is **measured** rather than `auto` or `100%`, since neither
   equals what the layout actually gives the button, and a `ResizeObserver` on the row
   throws that measurement away whenever the row changes size, so the next one is taken

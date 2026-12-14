@@ -37,10 +37,8 @@ export const descriptionRich = style({
   color: color.text('secondary'),
 })
 
-/** Кнопка слотом: на телефоне во всю ширину, на десктопе по содержимому. */
+/** Строка «в корзину» (`CartActionRow`): отступ сверху, как у товара. */
 export const action = style({
-  ...flexRow(12),
-  alignItems: 'center',
   marginTop: vars.space.xs,
 })
 
