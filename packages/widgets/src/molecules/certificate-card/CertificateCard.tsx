@@ -75,7 +75,9 @@ export const CertificateCard: FC<ICertificateCardProps & IBasicStyling> = ({
 
         <div className={styles.footer}>
           {!certificate.inStock && <Badge tone="neutral">Нет в наличии</Badge>}
-          {action !== undefined && action !== null && action}
+          {action !== undefined && action !== null && (
+            <span className={styles.action}>{action}</span>
+          )}
         </div>
       </div>
     </article>

@@ -54,3 +54,9 @@ export const footer = style({
   justifyContent: 'space-between',
   marginTop: 'auto',
 })
+
+/** Круглая «в корзину» - у правого края, как в `ProductCard`, даже когда бейджа «Нет в наличии» нет. */
+export const action = style({
+  display: 'flex',
+  marginLeft: 'auto',
+})

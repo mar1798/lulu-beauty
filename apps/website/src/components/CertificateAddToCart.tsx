@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef } from 'react'
-import { Button, Tooltip } from 'widgets/atoms'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, IconButton, Tooltip } from 'widgets/atoms'
 import { useToast } from 'widgets/contexts'
+import { IconCart, IconCheck, IconPlus } from 'widgets/svg'
 import { useCart } from '@/contexts/CartContext'
 import { useActiveCycle } from '@/hooks/useActiveCycle'
 import * as styles from '@/styles/cartButton.css'
@@ -13,16 +14,25 @@ import * as styles from '@/styles/cartButton.css'
  * избранное не сохраняется. Количество всегда одна штука - больше набирают в
  * корзине.
  *
+ * В карточке (`isCompact`) кнопка та же, что у карточки товара: круглый «+»,
+ * после добавления - галочка на `CONFIRMATION_MS`, затем корзина-ссылка. На
+ * странице дизайна - кнопка с текстом.
+ *
  * При закрытом сборе кнопка гаснет с объяснением: `POST /cart/items` ответил бы
  * 409 `no_active_cycle`. Гонку это не закрывает, и отказ сервера показан тостом.
  */
 const CLOSED_REASON = 'Сейчас нет открытого сбора - сертификат можно купить, когда он откроется'
 
+/** Сколько круглая кнопка держит галочку после добавления, мс - как в `AddToCartButton`. */
+const CONFIRMATION_MS = 1200
+
 export const CertificateAddToCart: React.FC<{
   /** Id варианта-номинала; `null` - номинал не выбран. */
   variantId: string | null
   certificateName: string
-}> = ({ variantId, certificateName }) => {
+  /** Круглая кнопка-иконка, как в карточке товара. */
+  isCompact?: boolean
+}> = ({ variantId, certificateName, isCompact = false }) => {
   const { cart, addItem, isItemBusy } = useCart()
   const { isClosed } = useActiveCycle()
   const { notify, announce } = useToast()
@@ -34,8 +44,20 @@ export const CertificateAddToCart: React.FC<{
    */
   const wrapperRef = useRef<HTMLSpanElement>(null)
   const shouldRefocus = useRef(false)
+  /** Номинал положили только что - круглая кнопка держит галочку. */
+  const [isConfirming, setIsConfirming] = useState(false)
 
   const isInCart = variantId !== null && cart?.items.some(item => item.variantId === variantId)
+
+  useEffect(() => {
+    if (!isConfirming) {
+      return
+    }
+
+    const timer = window.setTimeout(() => setIsConfirming(false), CONFIRMATION_MS)
+
+    return () => window.clearTimeout(timer)
+  }, [isConfirming])
 
   useEffect(() => {
     if (!isInCart || !shouldRefocus.current) {
@@ -58,6 +80,7 @@ export const CertificateAddToCart: React.FC<{
 
       if (result.ok) {
         shouldRefocus.current = wrapperRef.current?.contains(document.activeElement) === true
+        setIsConfirming(true)
         announce(`Сертификат «${certificateName}» добавлен в корзину`)
       } else {
         notify({
@@ -73,14 +96,46 @@ export const CertificateAddToCart: React.FC<{
 
   const reason = variantId !== null && isClosed ? CLOSED_REASON : null
 
-  const button = (
-    <Button
+  if (isInCart === true) {
+    return (
+      <span ref={wrapperRef} className={styles.wrapper}>
+        {isCompact ? (
+          <IconButton
+            icon={
+              <span key={isConfirming ? 'check' : 'cart'} className={styles.iconSwap}>
+                {isConfirming ? <IconCheck /> : <IconCart />}
+              </span>
+            }
+            label={`${isConfirming ? 'Добавлено' : 'В корзине'} - перейти в корзину: ${certificateName}`}
+            variant="solid"
+            size="md"
+            link={{ href: '/cart' }}
+          />
+        ) : (
+          <Button variant="secondary" link={{ href: '/cart' }}>
+            В корзине - перейти
+          </Button>
+        )}
+      </span>
+    )
+  }
+
+  const onClick = (): void => {
+    void add()
+  }
+
+  const button = isCompact ? (
+    <IconButton
+      icon={<IconPlus />}
+      label={`В корзину: ${certificateName}`}
+      variant="primary"
+      size="md"
       disabled={variantId === null}
       unavailableReason={reason}
-      onClick={() => {
-        void add()
-      }}
-    >
+      onClick={onClick}
+    />
+  ) : (
+    <Button disabled={variantId === null} unavailableReason={reason} onClick={onClick}>
       В корзину
     </Button>
   )
@@ -88,15 +143,7 @@ export const CertificateAddToCart: React.FC<{
   // Подсказка только когда есть что объяснять, как у `AddToCartButton`.
   return (
     <span ref={wrapperRef} className={styles.wrapper}>
-      {isInCart === true ? (
-        <Button variant="secondary" link={{ href: '/cart' }}>
-          В корзине - перейти
-        </Button>
-      ) : reason === null ? (
-        button
-      ) : (
-        <Tooltip content={reason}>{button}</Tooltip>
-      )}
+      {reason === null ? button : <Tooltip content={reason}>{button}</Tooltip>}
     </span>
   )
 }

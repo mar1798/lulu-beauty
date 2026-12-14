@@ -88,7 +88,13 @@ const Design: React.FC<{ certificate: IPublicCertificate; isPriority: boolean }>
       selectedId={effectiveId}
       onSelect={setSelectedId}
       isPriority={isPriority}
-      action={<CertificateAddToCart variantId={effectiveId} certificateName={certificate.name} />}
+      action={
+        <CertificateAddToCart
+          variantId={effectiveId}
+          certificateName={certificate.name}
+          isCompact={true}
+        />
+      }
     />
   )
 }
