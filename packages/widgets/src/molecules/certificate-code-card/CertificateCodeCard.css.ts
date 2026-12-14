@@ -190,20 +190,40 @@ export const usesTitle = style({
   color: color.text('muted'),
 })
 
+/**
+ * Списание - одна строка: дата, сумма, статус, ссылка на заявку. Перенос рвал
+ * запись на куски, и по второй строке не понять, к какой дате она относится.
+ * На узкой карточке сжимается только статус (с многоточием), ссылка прижата вправо.
+ */
 export const use = style({
-  ...flexRow(12),
-  alignItems: 'baseline',
-  flexWrap: 'wrap',
+  ...flexRow(8),
+  alignItems: 'center',
+  minWidth: 0,
   font: font('14/20'),
   color: color.text('primary'),
+  whiteSpace: 'nowrap',
+})
+
+export const useDate = style({
+  flexShrink: 0,
 })
 
 export const useAmount = style({
+  flexShrink: 0,
   fontWeight: 600,
 })
 
 export const useStatus = style({
+  minWidth: 0,
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
   color: color.text('muted'),
+})
+
+/** Ссылка на заявку в строке списания - справа; высота тапа от `orderLink` остаётся. */
+export const useLink = style({
+  flexShrink: 0,
+  marginLeft: 'auto',
 })
 
 /** «Скачать PDF» под подсказкой: отдельная строка, чтобы кнопка не растягивалась. */

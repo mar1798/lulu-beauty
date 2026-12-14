@@ -156,11 +156,11 @@ export const CertificateCodeCard: FC<ICertificateCodeCardProps & IBasicStyling> 
 
                 return (
                   <li key={`${use.orderId ?? 'foreign'}-${use.createdAt}`} className={styles.use}>
-                    <span>{formatShortDate(use.createdAt)}</span>
+                    <span className={styles.useDate}>{formatShortDate(use.createdAt)}</span>
                     <span className={styles.useAmount}>{formatPrice(use.amountCents)}</span>
                     <span className={styles.useStatus}>{USE_LABELS[use.status]}</span>
                     {href !== null && (
-                      <AppLink href={href} className={styles.orderLink}>
+                      <AppLink href={href} className={`${styles.orderLink} ${styles.useLink}`}>
                         Заявка
                       </AppLink>
                     )}
