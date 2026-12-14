@@ -296,9 +296,7 @@ export function productDescription(product: IProduct): string {
         : `${brand} по выгодной цене - ${price}.`
   }
 
-  const head = [opening, benefit]
-    .filter((part): part is string => part !== null)
-    .join(' ')
+  const head = [opening, benefit].filter((part): part is string => part !== null).join(' ')
 
   const withNote = `${head} ${DELIVERY_NOTE}`
 

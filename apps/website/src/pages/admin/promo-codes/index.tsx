@@ -84,7 +84,9 @@ const AdminPromoCodesPage: React.FC = () => {
 
       notify({
         tone: 'success',
-        title: typeof success === 'function' ? success(result) : success, description: promoCode.code })
+        title: typeof success === 'function' ? success(result) : success,
+        description: promoCode.code,
+      })
       await mutate()
       // Другие варианты списка (с архивом и без) тоже устарели.
       void globalMutate(isAdminPromoCodesKey)
