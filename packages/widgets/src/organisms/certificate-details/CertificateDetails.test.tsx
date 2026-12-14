@@ -21,7 +21,7 @@ describe('CertificateDetails', () => {
     expect(screen.getByText(props.certificate.description as string)).toBeVisible()
     expect(screen.getAllByRole('radio')).toHaveLength(3)
     expect(screen.getByRole('radiogroup')).toHaveAccessibleName(
-      new RegExp(`${props.certificate.name}.*Номинал`)
+      new RegExp(`${props.certificate.name}.*Сумма`)
     )
   })
 

@@ -11,7 +11,8 @@ describe('FaceValuePicker', () => {
 
     const options = screen.getAllByRole('radio')
     expect(options).toHaveLength(3)
-    expect(options[0]).toHaveTextContent(/3.000 сом/)
+    expect(options[0]).toHaveTextContent(/^3.000$/)
+    expect(options[0]).toHaveAccessibleName(/3.000 сом/)
     expect(options[0]).toHaveAttribute('aria-checked', 'true')
   })
 
@@ -47,10 +48,10 @@ describe('FaceValuePicker', () => {
     expect(options[1]).toHaveAttribute('tabindex', '-1')
   })
 
-  it('группа подписана словом «Номинал»; с labelledBy - и названием перед ним', () => {
+  it('группа подписана словом «Сумма»; с labelledBy - и названием перед ним', () => {
     const { rerender } = renderWidget(<FaceValuePicker {...feedFaceValuePicker()} />)
 
-    expect(screen.getByRole('radiogroup')).toHaveAccessibleName('Номинал')
+    expect(screen.getByRole('radiogroup')).toHaveAccessibleName('Сумма')
 
     rerender(
       <>
@@ -59,6 +60,6 @@ describe('FaceValuePicker', () => {
       </>
     )
 
-    expect(screen.getByRole('radiogroup')).toHaveAccessibleName('Весенний Номинал')
+    expect(screen.getByRole('radiogroup')).toHaveAccessibleName('Весенний Сумма')
   })
 })

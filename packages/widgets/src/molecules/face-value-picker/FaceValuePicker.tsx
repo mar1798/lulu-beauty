@@ -1,7 +1,7 @@
 import clsx from 'clsx'
 import { type FC, type KeyboardEvent, useId, useRef } from 'react'
 import type { IBasicStyling, IFaceValuePickerProps } from '../../types'
-import { formatPrice } from '../../atoms/price'
+import { formatAmount, formatPrice } from '../../utils/money'
 import { Text } from '../../atoms/text'
 import * as styles from './FaceValuePicker.css'
 
@@ -73,7 +73,7 @@ export const FaceValuePicker: FC<IFaceValuePickerProps & IBasicStyling> = ({
   return (
     <div className={clsx(styles.container, className)}>
       <Text as="span" id={`${id}-label`} size="sm" tone="secondary">
-        Номинал
+        Сумма
       </Text>
       <div
         className={styles.options}
@@ -94,13 +94,15 @@ export const FaceValuePicker: FC<IFaceValuePickerProps & IBasicStyling> = ({
             role="radio"
             className={styles.option}
             aria-checked={faceValue.id === selectedId}
+            // На бейдже только число: валюта и так понятна. Скринридеру - сумма целиком.
+            aria-label={formatPrice(faceValue.faceValueCents)}
             disabled={!faceValue.inStock}
             tabIndex={faceValue.id === tabStopId ? 0 : -1}
             onClick={() => onSelect(faceValue.id)}
             onKeyDown={event => handleKeyDown(event, faceValue.id)}
           >
             <Text as="span" className={styles.optionLabel} size="sm" weight="semibold">
-              {formatPrice(faceValue.faceValueCents)}
+              {formatAmount(faceValue.faceValueCents)}
             </Text>
           </button>
         ))}

@@ -30,7 +30,8 @@ describe('CertificateCard', () => {
 
     const options = screen.getAllByRole('radio')
     expect(options).toHaveLength(3)
-    expect(options[0]).toHaveTextContent(/3.000 сом/)
+    expect(options[0]).toHaveTextContent(/^3.000$/)
+    expect(options[0]).toHaveAccessibleName(/3.000 сом/)
     expect(options[0]).toHaveAttribute('aria-checked', 'true')
     expect(options[1]).toHaveAttribute('aria-checked', 'false')
   })
@@ -58,12 +59,12 @@ describe('CertificateCard', () => {
     expect(onSelect).toHaveBeenCalledWith(props.certificate.faceValues[1]?.id)
   })
 
-  it('радиогруппа подписана названием дизайна и словом «Номинал»', () => {
+  it('радиогруппа подписана названием дизайна и словом «Сумма»', () => {
     const props = feedCertificateCard()
 
     renderWidget(<CertificateCard {...props} />)
 
-    expect(screen.getByRole('radiogroup', { name: /Номинал/ })).toHaveAccessibleName(
+    expect(screen.getByRole('radiogroup', { name: /Сумма/ })).toHaveAccessibleName(
       new RegExp(props.certificate.name)
     )
   })

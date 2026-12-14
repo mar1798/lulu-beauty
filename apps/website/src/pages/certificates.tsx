@@ -127,7 +127,7 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
             <ClosedCycleNotice />
           </>
         }
-        summary="Выберите номинал и добавьте сертификат в корзину"
+        summary="Выберите сумму и добавьте сертификат в корзину"
       >
         <Text tone="secondary" className={styles.certificateIntro}>
           {CERTIFICATE_HOW_IT_WORKS}

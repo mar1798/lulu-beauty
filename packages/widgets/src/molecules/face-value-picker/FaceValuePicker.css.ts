@@ -16,7 +16,8 @@ export const option = style([
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: rem(44),
-    padding: `${rem(8)} ${vars.space.lg}`,
+    // Отступы вдвое меньше обычного: три суммы до пяти знаков помещаются в одну строку карточки.
+    padding: `${rem(4)} ${rem(12)}`,
     color: color.text('primary'),
     backgroundColor: color.surface('base'),
     border: border(1, color.border('subtle')),
