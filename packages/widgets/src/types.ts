@@ -1866,6 +1866,8 @@ export interface ICatalogTemplateProps {
   filter?: ReactNode
   children: ReactNode
   pagination?: ReactNode
+  /** Последний блок витрины, под пагинацией: плашка-предложение (сертификаты). Пустой - ничего. */
+  footer?: ReactNode
 }
 
 export interface IProductTemplateProps {
@@ -4102,6 +4104,11 @@ export interface ICertificateCodeCardProps {
   onDownloadPdf?: (certificate: IMyCertificate) => void
   /** Файл собирается: кнопка занята. */
   isPdfBusy?: boolean
+}
+
+/** Плашка «Подарите сертификат» под пагинацией каталога; вся плашка - ссылка. */
+export interface ICertificateTeaserProps {
+  href: string
 }
 
 /** Карточка дизайна сертификата на странице «Сертификаты». */

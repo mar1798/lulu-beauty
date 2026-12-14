@@ -13,6 +13,7 @@ import {
   IFaceValueRow,
   IAdminBrandsPanelProps,
   ICertificateCardProps,
+  ICertificateTeaserProps,
   ICertificateDetailsProps,
   ICertificateFaceValue,
   IFaceValuePickerProps,
@@ -2542,6 +2543,10 @@ export const feedCertificateCodeCard = (): ICertificateCodeCardProps => ({
   certificate: feedMyCertificate(),
   onCopy: noop,
   buildOrderHref: id => `/orders/${id}`,
+})
+
+export const feedCertificateTeaser = (): ICertificateTeaserProps => ({
+  href: '/certificates',
 })
 
 export const feedCertificateCard = (): ICertificateCardProps => {
