@@ -598,7 +598,6 @@ async def test_acting_on_a_deleted_order_answers_instead_of_raising(
     sent_status_notifications.assert_not_awaited()
 
 
-@pytest.mark.usefixtures("certificates_on_sale")
 async def test_owner_cancel_button_refuses_an_order_with_live_certificates(
     bot_session: AsyncSession,
     sent_status_notifications: AsyncMock,
@@ -624,7 +623,6 @@ async def test_owner_cancel_button_refuses_an_order_with_live_certificates(
     assert all(c.status is GiftCertificateStatus.ACTIVE for c in await _codes(bot_session, order))
 
 
-@pytest.mark.usefixtures("certificates_on_sale")
 async def test_a_partially_used_certificate_answers_an_alert_and_commits_nothing(
     bot_session: AsyncSession,
     sent_status_notifications: AsyncMock,

@@ -7,7 +7,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
-import pytest
 from openpyxl import load_workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,8 +20,6 @@ from app.orders.models import Order, OrderStatus
 from app.orders.service import OrdersService
 from app.telegram import messages
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
-
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
 
 NOW = datetime.now(UTC)
 PRICE = 10_000

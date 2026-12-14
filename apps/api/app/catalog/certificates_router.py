@@ -15,11 +15,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, s
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, require_admin
-from app.catalog.certificate_sale import (
-    CertificatesNotOnSaleError,
-    certificates_on_sale,
-    require_certificates_on_sale,
-)
 from app.catalog.certificate_schemas import (
     CertificateDesignCreateRequest,
     CertificateDesignResponse,
@@ -63,13 +58,7 @@ async def list_public_designs(
     is available is still listed, flagged out of stock. A design's page is
     `GET /products/{slug}`, which answers for certificates too.
 
-    `404 certificates_not_on_sale` while the storefront switch is off, which the site turns
-    into `notFound` (an empty list would be indistinguishable from "no designs yet").
     """
-    try:
-        require_certificates_on_sale()
-    except CertificatesNotOnSaleError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "certificates_not_on_sale") from error
     designs = await ProductService(session).list_certificates()
     return [public_certificate_response(design) for design in designs if design.live_variants]
 
@@ -101,13 +90,8 @@ def _http_error(error: Exception) -> HTTPException:
 
 
 def _announce(background_tasks: BackgroundTasks, slugs: list[str | None]) -> None:
-    """Tell IndexNow about a design's page - only while the storefront is on.
-
-    While the switch is off the page answers 404, and announcing a 404 is pointless. The
-    goods router does the same unconditionally; a design's page just may not exist yet.
-    """
-    if certificates_on_sale():
-        background_tasks.add_task(submit_urls, product_urls(slugs))
+    """Tell IndexNow about a design's page, as the goods router does for a product."""
+    background_tasks.add_task(submit_urls, product_urls(slugs))
 
 
 def _specs(rows: list[FaceValueRequest] | None) -> list[FaceValueSpec] | None:

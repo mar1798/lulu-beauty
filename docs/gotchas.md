@@ -263,12 +263,6 @@ gift certificate designs leak into it - listings, search, sitemaps, counts, the 
 import's lookups ([domain.md](domain.md#gift-certificates)). A design is a `Product` row, so
 nothing else keeps it out.
 
-**Tests that reach a certificate through the public API or the cart need the
-`certificates_on_sale` fixture** (`tests/conftest.py`). `GIFT_CERTIFICATES_ON_SALE` is off by
-default, so without it `GET /certificates` is a 404, a design's product page is a 404 and a
-face value is refused (`certificates_not_on_sale`) or hidden from the cart - which reads as a
-bug in the test, not in the switch.
-
 ## Docker and data
 
 **`docker compose down -v` orphans product images.** They live in the named `uploads` volume

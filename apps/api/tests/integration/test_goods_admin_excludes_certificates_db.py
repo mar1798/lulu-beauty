@@ -16,8 +16,6 @@ from app.db import get_session
 from app.main import app
 from tests.integration.factories import make_product, make_user
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 
 @pytest.fixture
 async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:

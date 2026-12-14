@@ -28,8 +28,6 @@ from app.telegram.notify import notify_certificates_issued
 from app.telegram.service import Delivery
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 FACE = 300_000
 BUYER_CHAT = 4242
 OWNER_CHAT = 555

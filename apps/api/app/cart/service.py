@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import ColumnElement, and_, delete, select
@@ -9,10 +9,6 @@ from sqlalchemy.orm import selectinload
 
 from app.cart.models import Cart, CartItem
 from app.cart.schemas import CartItemResponse, CartResponse, GuestCartLine
-from app.catalog.certificate_sale import (
-    CertificatesNotOnSaleError,
-    certificates_on_sale,
-)
 from app.catalog.images import variant_image_url
 from app.catalog.models import Category, Product, ProductVariant
 from app.certificates.codes import normalize_certificate_code
@@ -72,18 +68,12 @@ def _orderable() -> ColumnElement[bool]:
     its volumes is, so filtering on it would leave a sold-out 30 ml in the cart because
     the 50 ml is still available.
 
-    While the certificate storefront is off a face-value variant is not orderable either:
-    a line already in a cart is hidden quietly, like a withdrawn one, and comes back when
-    the switch is on. Built per call, because the switch is read on every call.
     """
-    conditions = [
+    return and_(
         Product.deleted_at.is_(None),
         ProductVariant.deleted_at.is_(None),
         ProductVariant.in_stock.is_(True),
-    ]
-    if not certificates_on_sale():
-        conditions.append(ProductVariant.face_value_cents.is_(None))
-    return and_(*conditions)
+    )
 
 
 def _guest_quantities(lines: Sequence[GuestCartLine]) -> dict[uuid.UUID, int]:
@@ -96,12 +86,6 @@ def _guest_quantities(lines: Sequence[GuestCartLine]) -> dict[uuid.UUID, int]:
     for line in lines:
         quantities[line.variant_id] = max(quantities.get(line.variant_id, 0), line.quantity)
     return quantities
-
-
-def _refuse_certificates(variants: Iterable[ProductVariant]) -> None:
-    """Adding a face-value variant while the certificate storefront is off: refused, no write."""
-    if not certificates_on_sale() and any(v.face_value_cents is not None for v in variants):
-        raise CertificatesNotOnSaleError
 
 
 class CartService:
@@ -212,7 +196,6 @@ class CartService:
             # the API happily took it — through a stale tab, or a card opened before the
             # owner unticked the box — and carried it into the order and the purchase sheet.
             raise ProductNotFoundError
-        _refuse_certificates([variant])
 
         cart = await self._find_or_create_cart(user_id, cycle.id)
 

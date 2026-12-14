@@ -48,7 +48,7 @@ export interface ILlmsTxtInput {
   /** Адрес сайта без завершающего `/` (`NEXT_PUBLIC_SITE_URL`). */
   siteUrl: string
   bot: ILlmsBot | null
-  /** Включена ли витрина сертификатов: нет - ссылки на `/certificates` нет (там 404). */
+  /** Есть ли дизайны сертификатов: нет - ссылки на пустую `/certificates` нет. */
   hasCertificates?: boolean
   /** Список `GET /brand-pages`; в файл попадают только индексируемые. Пусто - раздела нет. */
   brands: readonly {

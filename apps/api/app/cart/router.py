@@ -18,7 +18,6 @@ from app.cart.service import (
     NoActiveCycleError,
     ProductNotFoundError,
 )
-from app.catalog.certificate_sale import CertificatesNotOnSaleError
 from app.certificates.redemption import CertificateError
 from app.db import get_session
 from app.promotions.code_errors import PromoCodeError
@@ -100,8 +99,6 @@ async def add_item(
         raise HTTPException(status.HTTP_409_CONFLICT, "no_active_cycle") from error
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
-    except CertificatesNotOnSaleError as error:
-        raise HTTPException(status.HTTP_409_CONFLICT, "certificates_not_on_sale") from error
 
     await session.commit()
     return cart

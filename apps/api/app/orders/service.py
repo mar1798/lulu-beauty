@@ -9,7 +9,6 @@ from sqlalchemy.orm import selectinload
 
 from app.auth.models import User
 from app.cart.models import Cart, CartItem
-from app.catalog.certificate_sale import certificates_on_sale
 from app.catalog.images import variant_image_url
 from app.catalog.models import Category, Product, ProductKind, ProductVariant
 from app.catalog.service import ProductKindMismatchError
@@ -550,9 +549,6 @@ class OrdersService:
                 # of a 50 ml that is still on the shelf.
                 ProductVariant.deleted_at.is_(None),
                 ProductVariant.in_stock.is_(True),
-                # A certificate left in a cart after the storefront was switched off is
-                # skipped like a sold-out line: it stays in the cart, out of the order.
-                *([] if certificates_on_sale() else [ProductVariant.face_value_cents.is_(None)]),
             )
             .options(selectinload(Product.images))
         )

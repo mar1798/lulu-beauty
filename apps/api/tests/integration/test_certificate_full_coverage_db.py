@@ -30,8 +30,6 @@ from app.promotions.rules import DiscountReward, RewardType, dump_rewards
 from app.telegram.notify import notify_order_status
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 PRICE = 10_000
 NOW = datetime.now(UTC)
 

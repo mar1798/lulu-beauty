@@ -107,7 +107,7 @@ describe('витрина сертификатов в карте сайта', () 
     images: urls.map(([url, isPrimary]) => ({ url, isPrimary })),
   })
 
-  it('пока дизайнов нет (витрина выключена или пуста) - записей нет', () => {
+  it('пока дизайнов нет - записей нет', () => {
     expect(certificateSitemapEntries([])).toEqual([])
   })
 

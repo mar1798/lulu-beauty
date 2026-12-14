@@ -624,7 +624,7 @@ The buyer gets the PDF twice over: as a document from the bot right after the me
 (one per code), and as «Скачать PDF» in «Мои сертификаты» on the active ones. It is built from the certificate
 as it is at that moment (never stored), so an extended expiry shows in the next download.
 
-**Decisions** (agreed with the owner, 2026-12-10; the storefront switch 2026-12-11). They are the
+**Decisions** (agreed with the owner, 2026-12-10; no storefront switch, sales open with the release, 2026-12-14). They are the
 rules the sections below implement; change one only with the owner.
 
 | Question                        | Decision                                                                                                                                         |
@@ -662,15 +662,8 @@ order, priced at its face value; the shop owes what it is worth until it is spen
   admin goods routes (`GET`/`PATCH`/`DELETE`/restore by id) refuse a design by `kind`
   (`409 product_kind_mismatch`). Designs are served by `GET /certificates` and, by
   slug, `GET /products/{slug}` (`kind` and `faceValueCents` tell them apart).
-- **The storefront switch.** `GIFT_CERTIFICATES_ON_SALE` (default off, so the work can ship
-  before the owner opens sales) hides the customer side: `GET /certificates` and a design's page
-  are 404, `/certificates` is `notFound`, the sitemap and `llms.txt` list nothing, adding a face
-  value to the cart is `409 certificates_not_on_sale`, and a line already in a cart is
-  **quietly hidden** from the cart, the guest preview, the merge and the checkout, and comes
-  back when the switch is on. Orders already placed, and the admin, ignore it. Mechanics:
-  [backend.md](backend.md#storefront-switch); the variable: [environment.md](environment.md).
-- **Only through the cart.** The footer link to the page is the website constant `SHOW_CERTIFICATES_IN_NAV`
-  ([frontend.md](frontend.md#gift-certificates)).
+- **Only through the cart.** The page is linked from the footer and from a strip under the
+  catalog's pagination ([frontend.md](frontend.md#gift-certificates)).
 - **An order line names its face value**: the snapshot `order_items.product_face_value_cents`,
   rendered by `product_label` as «Подарочный сертификат, 3 000 сом»
   ([Price snapshots](#price-snapshots)).
@@ -706,7 +699,7 @@ Calling it again issues nothing (per unit, backed by `uq_gift_certificates_live_
 (`CONFIRMED`, `READY`, `COMPLETED`), `paid_at` set, and a certificate line with a unit not covered (no
 live code and none issued for this payment: `valid_from = paid_at`, revoked included, so the sweep never undoes a revoke); it locks the order, calls `on_paid` and commits.
 
-**The buyer's list.** `GET /me/certificates` shows the caller's own certificates (revoked and expired included) with balance, validity and a derived `state` (`ACTIVE`/`EXPIRED`/`REVOKED`/`SPENT`) and the history of its uses (the recipient's orders show as a date, an amount and a status only); it is not gated by the storefront switch ([backend.md](backend.md#the-buyers-list)).
+**The buyer's list.** `GET /me/certificates` shows the caller's own certificates (revoked and expired included) with balance, validity and a derived `state` (`ACTIVE`/`EXPIRED`/`REVOKED`/`SPENT`) and the history of its uses (the recipient's orders show as a date, an amount and a status only) ([backend.md](backend.md#the-buyers-list)).
 
 **Expiry reminder.** About 14 days (13.5, so it lands at midday) before `valid_until` the buyer is told once, with the balance, that the
 code is about to expire (`certificate_sweep`, `CertificatesService.expiring`): `ACTIVE`, `reminded_at`

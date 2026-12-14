@@ -14,7 +14,6 @@ os.environ.setdefault("TELEGRAM_BOT_TOKEN", "test-telegram-token")
 os.environ.setdefault("TELEGRAM_BOT_USERNAME", "test_bot")
 os.environ.setdefault("OWNER_PHONE", "+10000000000")
 os.environ.setdefault("OWNER_NAME", "Test Owner")
-os.environ.setdefault("GIFT_CERTIFICATES_ON_SALE", "false")
 
 import app.models  # noqa: E402, F401 - populates Base.metadata for TRUNCATE below
 from app.db import Base, async_session, engine  # noqa: E402 - must follow the env setup above
@@ -43,9 +42,3 @@ async def db_session() -> AsyncIterator[AsyncSession]:
 
     async with async_session() as session:
         yield session
-
-
-@pytest.fixture
-def certificates_on_sale(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Switches the gift certificate storefront on (`GIFT_CERTIFICATES_ON_SALE`, off by default)."""
-    monkeypatch.setattr("app.config.settings.gift_certificates_on_sale", True)

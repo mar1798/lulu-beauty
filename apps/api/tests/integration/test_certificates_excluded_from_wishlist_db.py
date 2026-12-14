@@ -20,8 +20,6 @@ from app.wishlist.models import WishlistItem
 from app.wishlist.service import WishlistService
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 
 async def _design(session: AsyncSession) -> Product:
     design = await make_product(session, name="Сертификат", price_cents=300000)

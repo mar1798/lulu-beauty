@@ -41,8 +41,7 @@ async def list_my_certificates(
 
     Revoked and expired ones included: the page shows why a code stopped working, and
     `state` says which is which (the client may group by it). Only the caller's own
-    (`buyer_id`), never anyone else's code. Not paginated - a buyer holds a handful. Not behind
-    the storefront switch: the codes of orders already paid must stay readable.
+    (`buyer_id`), never anyone else's code. Not paginated - a buyer holds a handful.
 
     `uses` lists what spent the code, newest first; an order that is not the caller's carries
     no order id (see `CertificatesService.uses_for`).

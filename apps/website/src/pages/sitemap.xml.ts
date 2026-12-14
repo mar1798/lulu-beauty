@@ -153,10 +153,8 @@ async function collectBrandEntries(): Promise<ISitemapEntry[]> {
 }
 
 /**
- * Витрина сертификатов. `GET /certificates` отвечает 404, пока она выключена на
- * API (`GIFT_CERTIFICATES_ON_SALE`), - тогда записей нет, как и страниц. Любой
- * отказ даёт то же: карту это не роняет (поисковик перечитает её через час), а
- * ссылку на несуществующую страницу она не получит.
+ * Витрина сертификатов. Отказ API - записей нет: карту это не роняет
+ * (поисковик перечитает её через час).
  */
 async function collectCertificateEntries(): Promise<ISitemapEntry[]> {
   try {

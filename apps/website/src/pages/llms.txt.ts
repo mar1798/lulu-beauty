@@ -36,7 +36,7 @@ function shopBot(): ILlmsBot | null {
   return url === null || handle === null ? null : { url, handle }
 }
 
-/** Витрина сертификатов: 404 (выключена на API) или отказ - строки о ней нет. */
+/** Витрина сертификатов: дизайнов нет или отказ API - строки о ней нет. */
 async function hasCertificates(): Promise<boolean> {
   return (await safely(listCertificates)).length > 0
 }

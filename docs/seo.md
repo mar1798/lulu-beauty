@@ -8,7 +8,7 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the gift certificate list (`/certificates`, while the storefront switch is on), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the gift certificate list (`/certificates`, once there is a design), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
@@ -53,12 +53,11 @@ promotion**, one URL per **indexable category page** and per **indexable brand p
 "Category pages" and "Brand pages"), and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
 cannot spin forever. `GET /products` excludes gift certificate designs, so they come from
-`GET /certificates` instead (`collectCertificateEntries`, `certificateSitemapEntries`): when the
-storefront is on and has designs, `/certificates` plus each design page `/catalog/<slug>` (with
-its primary photo, no `lastmod` — the public response carries no modification date) are listed.
-While the switch `GIFT_CERTIFICATES_ON_SALE` is off the API answers 404, the pages answer 404,
-and the sitemap has none of these entries; any failure of that call is treated the same and does
-not fail the sitemap. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
+`GET /certificates` instead (`collectCertificateEntries`, `certificateSitemapEntries`): when there
+are designs, `/certificates` plus each design page `/catalog/<slug>` (with its primary photo, no
+`lastmod` — the public response carries no modification date) are listed. With no designs, or
+when that call fails, the sitemap has none of these entries, and the failure does not fail the
+sitemap. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
 
 Two decisions worth keeping:
@@ -206,9 +205,7 @@ copy in `pages/certificates.tsx`: title «Подарочные сертифик�
 characters, no price: the page has several face values), a 152-character description that says
 what the visitor does (pick a face value, send a request, pay by transfer, get the code in the
 bot and forward it), and the usual self-`canonical` and `og:*` from `PageMeta` with the site
-image. While `GIFT_CERTIFICATES_ON_SALE` is off `GET /certificates` answers 404 and
-`getStaticProps` returns `notFound`, so there is no page, no sitemap entry and no `llms.txt`
-line to contradict. Its structured data is `BreadcrumbList` plus an `ItemList` of the designs
+image. Its structured data is `BreadcrumbList` plus an `ItemList` of the designs
 (`certificateListLd`: addresses and names only, no prices, like `productListLd`); each design's
 page carries the `Product` with the offers (`certificateLd`). A list of designs is not a page of
 one product, so it deliberately carries no `Offer`, no rating and no review.

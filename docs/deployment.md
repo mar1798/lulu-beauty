@@ -1214,12 +1214,8 @@ Once `Release tag` has finished for the first time, at
 
 ### Releasing the gift certificates
 
-The feature is complete in `development`, but its customer side stays dark until the owner opens
-sales: the API's `GIFT_CERTIFICATES_ON_SALE` is `false` by default and the footer link sits behind
-the website constant `SHOW_CERTIFICATES_IN_NAV` (`false`). While they are off, `GET /certificates`
-and a design's page answer 404, nothing is listed in the sitemap or `llms.txt`, and the cart refuses
-a face value; the admin works regardless, so the owner prepares designs ahead
-([domain.md](domain.md#gift-certificates), [backend.md](backend.md#storefront-switch)).
+Gift certificates have no switch: the release that carries them opens sales. The admin and the
+storefront go live together ([domain.md](domain.md#gift-certificates)).
 
 **1. The merge that carries the migrations needs `[contracting]`.** The first release holding
 migration `b8c2e4f6a130` (the certificate catalogue) recreates `uq_product_variants_live_key` with
@@ -1230,26 +1226,13 @@ afterwards); the migration's docstring is the justification to cite. Every other
 migration is expanding (`63e98f9277df`, `a3f7c1d9e582`, `c4a9e1d27b58`, `e5a1c7d93b46`,
 `f2d6b8a41c79`).
 
-**2. Opening sales is one release with both flags.** The two must go live together: the footer link
-without the API switch is a link to a 404, and the switch without the link is a page nobody finds.
+**2. Before approving the deploy** check on a development stack that a test purchase goes through
+payment and issues a code, and that `GET /me/certificates` and the register «Сертификаты →
+Выпущенные» open (a failed bot send leaves the register as the only copy of a code).
 
-1. In the release being prepared set `SHOW_CERTIFICATES_IN_NAV = true` in
-   `apps/website/src/utils/certificatePaths.ts` (the constant is baked into the website bundle).
-2. On the server, before approving that release, set `GIFT_CERTIFICATES_ON_SALE=true` in `.env.prod`.
-   `release.sh` recreates the `api` container, which re-reads the file; later on, a change to the
-   switch alone needs `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d api`
-   (a plain `restart` does not re-read `env_file`).
-3. Before the approval check that: at least one design exists with a photo and face values; the PDF
-   template is set (without one the buyer gets the code only); `GET /me/certificates` and the
-   register «Сертификаты → Выпущенные» open (a failed bot send leaves the register as the only
-   copy of a code, which is why sales never open without them); a test purchase on a development stack with the switch on
-   goes through payment and issues a code.
-4. After the release: `/certificates` opens, appears in `sitemap.xml` and `llms.txt` (both cached
-   for an hour), and a certificate can be put in the cart.
-
-To close sales again set `GIFT_CERTIFICATES_ON_SALE=false` and recreate `api`: orders already
-placed, issued codes and the admin keep working, and a face value left in a cart is hidden until the
-switch is back. Set the constant back to `false` in the next release, or the footer link 404s.
+**3. Right after the release** the owner adds at least one design with a photo and face values and
+sets the PDF template (without one the buyer gets the code only). Until then `/certificates` is an
+empty page and is left out of `sitemap.xml` and `llms.txt` (both cached for an hour).
 
 ### The one release that switches a running server over
 

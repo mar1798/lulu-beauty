@@ -10,8 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.catalog.models import ProductKind, ProductVariant
 from tests.integration.factories import make_product
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 
 async def test_a_product_is_a_regular_product_by_default(db_session: AsyncSession) -> None:
     product = await make_product(db_session, slug="serum")

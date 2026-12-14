@@ -18,8 +18,6 @@ from app.catalog.service import (
 )
 from tests.integration.factories import make_product
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 
 def _values(*cents: int) -> list[FaceValueSpec]:
     return [FaceValueSpec(face_value_cents=value) for value in cents]

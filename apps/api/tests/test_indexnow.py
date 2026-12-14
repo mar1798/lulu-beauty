@@ -275,7 +275,7 @@ def _patched_design_service(slug: str, old_slug: str | None = None) -> MagicMock
 
 @pytest.mark.usefixtures("production")
 @pytest.mark.parametrize(("method", "suffix", "body", "expected"), _design_routes())
-async def test_a_design_is_submitted_while_the_storefront_is_on(
+async def test_a_design_is_submitted(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
     method: str,
@@ -283,7 +283,6 @@ async def test_a_design_is_submitted_while_the_storefront_is_on(
     body: dict[str, str] | None,
     expected: int,
 ) -> None:
-    monkeypatch.setattr(settings, "gift_certificates_on_sale", True)
     with (
         patch(
             "app.catalog.certificates_router.ProductService",
@@ -301,29 +300,3 @@ async def test_a_design_is_submitted_while_the_storefront_is_on(
     # A renamed design is announced at both addresses, like goods.
     wanted = [f"{SITE}/catalog/gift"] + ([f"{SITE}/catalog/old-gift"] if method == "patch" else [])
     assert _submitted(submit) == wanted
-
-
-@pytest.mark.usefixtures("production")
-@pytest.mark.parametrize(("method", "suffix", "body", "expected"), _design_routes())
-async def test_a_design_is_not_submitted_while_the_storefront_is_off(
-    client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-    method: str,
-    suffix: str,
-    body: dict[str, str] | None,
-    expected: int,
-) -> None:
-    """Its page answers 404 then, and announcing a 404 is pointless."""
-    monkeypatch.setattr(settings, "gift_certificates_on_sale", False)
-    with (
-        patch("app.catalog.certificates_router.ProductService", _patched_design_service("gift")),
-        patch("app.catalog.certificates_router.OrdersService") as orders_cls,
-        patch("app.catalog.certificates_router.submit_urls", new_callable=AsyncMock) as submit,
-        patch("app.catalog.certificates_router.notify_orders_item_dropped", new_callable=AsyncMock),
-    ):
-        orders_cls.return_value.drop_variants = AsyncMock(return_value=[])
-        orders_cls.return_value.drop_product = AsyncMock(return_value=[])
-        status_code = await _call_design_route(client, method, suffix, body)
-
-    assert status_code == expected
-    submit.assert_not_awaited()

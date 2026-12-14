@@ -8,7 +8,6 @@ import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,8 +19,6 @@ from app.db import async_session
 from app.orders.models import Order, OrderStatus
 from app.orders.service import OrdersService
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
-
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
 
 PRICE = 10_000
 NOW = datetime.now(UTC)

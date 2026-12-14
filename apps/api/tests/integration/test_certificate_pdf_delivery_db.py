@@ -31,8 +31,6 @@ from app.telegram.notify import notify_certificates_issued
 from app.telegram.service import Delivery
 from tests.integration.factories import make_cycle, make_user
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 NOW = datetime.now(UTC)
 FACE = 500_000
 CHAT = 777

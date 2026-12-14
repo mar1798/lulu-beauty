@@ -10,7 +10,6 @@ import { CertificateAddToCart } from '@/components/CertificateAddToCart'
 import { ClosedCycleNotice } from '@/components/ClosedCycleNotice'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
-import { isApiError } from '@/services/apiErrors'
 import { listCertificates } from '@/services/endpoints/certificates'
 import { getActiveCycleOrNull } from '@/services/endpoints/cycles'
 import { activeCycleFallback, isFreshRender, type ISwrFallback } from '@/services/swrFallback'
@@ -26,14 +25,12 @@ import * as styles from '@/styles/layout.css'
  * Статика с ISR, как витрина: дизайны меняет владелец в админке, минута
  * устаревания приемлема. SWR берёт готовый список из `getStaticProps` как
  * `fallbackData` и перечитывает его, если копия старая или её нет вовсе
- * (`null` - API был недоступен при сборке). Пока витрина сертификатов выключена
- * на API, страница - `notFound`. Покупается
+ * (`null` - API был недоступен при сборке). Покупается
  * сертификат только отсюда (или со страницы дизайна): через корзину и
  * оформление, в избранное он не сохраняется.
  */
 
 const REVALIDATE_SECONDS = 60
-const NOT_FOUND = 404
 
 const TITLE = 'Подарочные сертификаты Sululu - купить в Бишкеке'
 const DESCRIPTION =
@@ -61,14 +58,8 @@ export const getStaticProps: GetStaticProps<ICertificatesPageProps> = async () =
       },
       revalidate: REVALIDATE_SECONDS,
     }
-  } catch (error) {
-    // Витрина выключена (`GIFT_CERTIFICATES_ON_SALE`): API отвечает 404, и страницы нет.
-    // Это не «API недоступен» (сеть, 5xx): там `null` и клиент перечитает список сам.
-    // Страница остаётся ISR - после включения она появится в пределах `REVALIDATE_SECONDS`.
-    if (isApiError(error) && error.status === NOT_FOUND) {
-      return { notFound: true, revalidate: REVALIDATE_SECONDS }
-    }
-
+  } catch {
+    // API недоступен (сеть, 5xx): `null`, и клиент перечитает список сам.
     return {
       props: { certificates: null, fallback: activeCycleFallback(cycle) },
       revalidate: REVALIDATE_SECONDS,

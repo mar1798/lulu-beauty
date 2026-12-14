@@ -16,8 +16,6 @@ from app.payments.models import ReceiptKind
 from app.payments.service import PaymentsService, ReceiptFile
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 FACE = 500_000
 
 

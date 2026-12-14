@@ -294,7 +294,7 @@ product_gone              product_image_not_found   product_not_found
 product_has_variants      product_variants_empty    slug_already_exists
 product_moved             slug_in_history
 product_kind_mismatch     certificate_face_value_immutable
-certificates_not_on_sale  certificate_line_frozen
+certificate_line_frozen
 face_value_invalid        duplicate_face_value
 certificate_field_not_allowed  certificate_partially_used
 certificate_reserved
@@ -578,8 +578,7 @@ body is never a certificate and cannot be confused with a promo code.
 
 `GET /me/certificates` (`certificates/router.py`, `get_current_user`, like `/me/promo-codes`; the global
 rate limiter applies) returns `CertificateResponse[]` for `buyer_id == caller`, newest first (`list_for_buyer`).
-Other buyers' codes never appear. It is **not behind the storefront switch**: the codes of orders already paid
-must stay readable. Not paginated. Fields (camelCase): `id`, `code`, `faceValueCents`, `balanceCents`
+Other buyers' codes never appear. Not paginated. Fields (camelCase): `id`, `code`, `faceValueCents`, `balanceCents`
 (`CertificatesService.balance`), `validFrom`, `validUntil`, `status` (`ACTIVE`|`REVOKED`, stored), `state`
 (derived at answer time: `REVOKED`, else `EXPIRED` when `validUntil <= now`, else `SPENT` when the balance is 0,
 else `ACTIVE`), `designName` (null when the design row is gone), `sourceOrderId` (null when the order was
@@ -699,27 +698,11 @@ refusal and is unreachable over HTTP while the schemas forbid extra fields.
 without regard to kind. A design has no volume or shade, so the photo tags stay empty (a tag
 would be `409 image_variant_unknown`). A design's page is announced to IndexNow like a product's
 (`submit_urls(product_urls(...))` in a background task after the commit on create, `DELETE` and
-restore, `[slug, old_slug]` on `PATCH`) - but only while the storefront switch below is on, since
-while it is off the page answers 404 and announcing a 404 is pointless.
-
-### Storefront switch
-
-`GIFT_CERTIFICATES_ON_SALE` (`settings.gift_certificates_on_sale`, default **off**; helpers in
-`catalog/certificate_sale.py`, read on every call) keeps the storefront dark until the owner's
-go-live, while the admin works regardless. Off means: `GET /certificates` is
-`404 certificates_not_on_sale` (not `[]`, so the site can tell "off" from "no designs yet");
-a design's `GET /products/{slug}` is `404 product_not_found` - behind its current slug, a
-former one and when archived alike; adding is refused (`POST /cart/items` answers
-`409 certificates_not_on_sale` for a face-value variant, `variant.face_value_cents is not None`,
-before any write); a line already in a cart (the switch turned off after being on) is quietly
-hidden from the cart, the guest preview, merge and checkout (`_orderable()` and the checkout
-`WHERE`, like a withdrawn line; a certificates-only cart is `cart_is_empty`) and comes back
-when the switch is on. Admin endpoints and order lines already placed never look at
-the switch. Tests turn it on with the `certificates_on_sale` fixture in `tests/conftest.py`.
+restore, `[slug, old_slug]` on `PATCH`).
 
 ### Public certificate endpoints
 
-`GET /certificates` (`public_router` in `certificates_router.py`, no auth, not paginated; 404 while the storefront switch is off):
+`GET /certificates` (`public_router` in `certificates_router.py`, no auth, not paginated):
 the live designs that have at least one live face value, **newest first** (the admin list's
 order, archived ones excluded). Each is a `PublicCertificateResponse`: `id`, `name`, `slug`,
 `description`, `descriptionHtml`, `priceCents` (the cheapest face value), `inStock` (any
@@ -737,8 +720,8 @@ the public listing and suggest, and any new storefront query over `products` mus
 The admin goods listing (`/admin/products`) applies it too; designs have `/admin/certificates/designs`. There is no facets endpoint:
 the filters are computed from the listing and the directories above.
 
-While the storefront switch is on, a design's page is the ordinary `GET /products/{slug}` (same
-404/410/`product_moved` answers, slug history included; off, it is `404 product_not_found`): `ProductResponse.kind` is `PRODUCT` or `GIFT_CERTIFICATE`,
+A design's page is the ordinary `GET /products/{slug}` (same
+404/410/`product_moved` answers, slug history included): `ProductResponse.kind` is `PRODUCT` or `GIFT_CERTIFICATE`,
 and each variant carries `faceValueCents` (null for goods; equal to `priceCents` for a
 design). Putting a face value in the cart needs no special case: it is a variant with no
 volume or shade, and an open cycle is required like for any product (`no_active_cycle`).

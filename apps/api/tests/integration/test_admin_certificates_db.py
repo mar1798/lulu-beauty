@@ -23,8 +23,6 @@ from app.orders.models import Order, OrderStatus
 from app.orders.service import OrdersService
 from tests.integration.factories import make_cycle, make_user
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 NOW = datetime.now(UTC)
 FACE = 500_000
 

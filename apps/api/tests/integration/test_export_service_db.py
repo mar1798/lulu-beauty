@@ -1,7 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
-import pytest
 from openpyxl import load_workbook
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -162,7 +161,6 @@ async def test_checklist_rows_leave_cancelled_orders_out(db_session: AsyncSessio
     assert rows[0].product_slug == product.slug
 
 
-@pytest.mark.usefixtures("certificates_on_sale")
 async def test_the_order_sheet_marks_a_certificate_line_and_leaves_goods_alone(
     db_session: AsyncSession,
 ) -> None:

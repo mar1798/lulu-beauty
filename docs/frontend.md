@@ -337,7 +337,8 @@ Rules: [domain.md](domain.md#promotions). The site side:
   `utils/banners.ts::toBannerSlides`; an API failure means an empty list), so the carousel is
   part of the ISR page and refreshed by `/catalog` revalidation. What is in it and in which
   order is decided by the backend (see [Catalog banners](#catalog-banners)); with no slides
-  there is no carousel.
+  there is no carousel. Under the pagination, in the template's `footer` slot, sits `CertificateTeaser`
+  (a link to `/certificates`).
 - `pages/index.tsx` — the same `PromoCarousel` and the same feed, in its own compact
   `HomeSection` right after the «Заявка вместо оплаты» section and before the fresh picks;
   refreshed by `/` revalidation. No slides — no section.
@@ -478,10 +479,7 @@ through `/certificates` → cart → checkout (the owner's decision). `pages/cer
 (photo or the `ProductCard` placeholder, description, a face-value picker, «В корзину»); a design's own
 page `/catalog/<slug>` is `catalog/[slug].tsx` forking on `kind` to `CertificateProductPage`, which shows face values
 instead of volumes and shades, keeps the choice in `?variant=<id>` and has no wishlist heart (the API
-answers `409 product_kind_mismatch`). Both are ISR. While `GIFT_CERTIFICATES_ON_SALE` is off on the API,
-`GET /certificates` is a 404 and `/certificates` answers `notFound` (turning the switch on shows the page within
-`REVALIDATE_SECONDS`; a stale ISR product page may linger after switching off, which is harmless: adding answers
-`409 certificates_not_on_sale`); an unreachable API stays distinct: `certificates: null` and the client refetches. See
+answers `409 product_kind_mismatch`). Both are ISR. An unreachable API gives `certificates: null` and the client refetches. See
 [domain.md](domain.md#gift-certificates) for the rules.
 
 **Around the cart and orders.** A certificate line carries `productFaceValueCents`, and `formatVariant` renders
@@ -496,9 +494,8 @@ removed, and `line_not_discountable` stays the guard. In the admin orders table 
 `order.certificate` is set the percent button is disabled with «В заявке подарочный сертификат - скидки не действуют»
 (checked after the status check and before the certificates-only one), and existing discounts cannot be removed from
 the table either; the API guard is `409 order_has_certificate` ([domain.md](domain.md#discounts)). **Footer**: «Подарочные сертификаты» (column «Магазин», after «Бренды»;
-not in the header) sits behind the constant `SHOW_CERTIFICATES_IN_NAV` in `utils/certificatePaths.ts`. It is `false`
-and is flipped in the same release that turns `GIFT_CERTIFICATES_ON_SALE` on, because while the switch is off
-`/certificates` is a 404. The sitemap and `llms.txt` follow the switch at runtime instead (see [seo.md](seo.md)).
+not in the header), plus the «Подарите сертификат» strip under the catalog's pagination (`CertificateTeaser`).
+The sitemap and `llms.txt` list `/certificates` once there is at least one design (see [seo.md](seo.md)).
 
 **«Выпущенные»** (`pages/admin/certificates/issued/index.tsx`) is the register of codes
 (`GET /admin/certificates`, `listAdminCertificates`, key `adminCertificatesKey(state, buyer, code, page)`,

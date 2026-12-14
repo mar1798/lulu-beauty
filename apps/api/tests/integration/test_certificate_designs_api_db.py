@@ -19,8 +19,6 @@ from app.orders.service import OrdersService
 from app.telegram import messages
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 BASE = "/admin/certificates/designs"
 
 

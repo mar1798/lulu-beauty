@@ -2,15 +2,12 @@
 
 from datetime import UTC, datetime
 
-import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.import_service import CatalogImportService
 from app.catalog.models import Product, ProductKind, ProductSlugHistory
 from tests.integration.factories import make_product
-
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
 
 
 async def _design(session: AsyncSession, slug: str, *, archived: bool = False) -> Product:

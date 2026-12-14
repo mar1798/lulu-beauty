@@ -3,7 +3,6 @@ summary leave them out of the shopping, while the order sheet and the money keep
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +16,6 @@ from app.orders.service import OrdersService
 from app.promotions.models import OrderGift, Promotion
 from app.promotions.rules import GiftKind, GiftReward, RewardType
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
-
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
 
 FACE = 500_000
 

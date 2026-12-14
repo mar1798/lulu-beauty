@@ -16,8 +16,6 @@ from app.db import get_session
 from app.main import app
 from tests.integration.factories import make_cycle, make_product, make_user
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 ADMIN = "/admin/certificates/designs"
 
 

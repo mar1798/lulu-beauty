@@ -24,11 +24,10 @@ from app.catalog.brands import (
     BrandService,
     BrandSlugTakenError,
 )
-from app.catalog.certificate_sale import certificates_on_sale
 from app.catalog.gtin import InvalidGtinError, normalize_gtin
 from app.catalog.import_service import CatalogImportService
 from app.catalog.indexnow import product_urls, submit_urls
-from app.catalog.models import Product, ProductKind
+from app.catalog.models import ProductKind
 from app.catalog.results import ImageArrangement, VariantSpec
 from app.catalog.schemas import (
     BrandAdminResponse,
@@ -135,11 +134,6 @@ _VARIANT_ERROR_CODES = {
     GtinDuplicateError: "variant_gtin_duplicate",
     GtinTakenError: "gtin_taken",
 }
-
-
-def _hidden_design(product: Product) -> bool:
-    """A certificate design while the storefront switch is off (`certificate_sale`)."""
-    return product.kind == ProductKind.GIFT_CERTIFICATE and not certificates_on_sale()
 
 
 def _variant_specs(variants: list[ProductVariantRequest] | None) -> list[VariantSpec] | None:
@@ -387,14 +381,8 @@ async def get_product(
     """
     service = ProductService(session)
     product = await service.get_by_slug(slug, include_deleted=True)
-    # While the certificate storefront is off a design does not exist for the public: the
-    # same 404 as an unknown slug, whether it is reached by its slug, an old one, or archived.
-    if product is not None and _hidden_design(product):
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
     if product is None:
         moved = await service.moved_to(slug)
-        if moved is not None and _hidden_design(moved):
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found")
         if moved is not None and moved.deleted_at is not None:
             raise HTTPException(status.HTTP_410_GONE, "product_gone")
         if moved is not None:

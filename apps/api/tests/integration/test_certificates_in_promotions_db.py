@@ -38,8 +38,6 @@ from app.promotions.service import (
 )
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 NOW = datetime.now(UTC)
 FACE = 500_000
 

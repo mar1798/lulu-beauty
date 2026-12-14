@@ -22,8 +22,6 @@ from app.promotions.owner_codes import OwnerCodeDraft, OwnerCodesService
 from app.promotions.rules import DiscountReward, RewardType, dump_rewards
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 NOW = datetime.now(UTC)
 FACE = 500_000
 UNTIL = NOW + timedelta(days=90)

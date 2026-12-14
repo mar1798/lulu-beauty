@@ -24,8 +24,6 @@ from app.orders.models import Order
 from app.orders.service import OrdersService
 from tests.integration.factories import make_cycle, make_user
 
-pytestmark = pytest.mark.usefixtures("certificates_on_sale")
-
 NOW = datetime.now(UTC)
 FACE = 500_000
 
@@ -198,20 +196,6 @@ async def test_newest_first_with_units_in_order(
 
     assert [i["id"] for i in items] == [str(newer.id), *(str(c.id) for c in older)]
     assert [c.unit_index for c in older] == [0, 1, 2]
-
-
-async def test_readable_with_the_storefront_switch_off(
-    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    await make_cycle(db_session)
-    user = await make_user(db_session)
-    await _bought(db_session, user.id)
-    monkeypatch.setattr("app.config.settings.gift_certificates_on_sale", False)
-
-    response = await client.get("/me/certificates", headers=_auth(user.id))
-
-    assert response.status_code == 200
-    assert len(response.json()) == 1
 
 
 async def test_archived_design_still_gives_its_name(
