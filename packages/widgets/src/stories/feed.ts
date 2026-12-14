@@ -14,6 +14,7 @@ import {
   IAdminBrandsPanelProps,
   ICertificateCardProps,
   ICertificateTeaserProps,
+  ICertificateGuideProps,
   ICertificateDetailsProps,
   ICertificateFaceValue,
   IFaceValuePickerProps,
@@ -2548,6 +2549,34 @@ export const feedCertificateCodeCard = (): ICertificateCodeCardProps => ({
 
 export const feedCertificateTeaser = (): ICertificateTeaserProps => ({
   href: '/certificates',
+})
+
+export const feedCertificateGuide = (): ICertificateGuideProps => ({
+  sections: [
+    {
+      title: 'Как приобрести сертификат?',
+      steps: [
+        'Выберите подходящий номинал сертификата из предложенных',
+        'Добавьте его в корзину и оформите заявку, как обычный заказ',
+        'После оплаты уникальный код сертификата придёт вам через Telegram-бота',
+        'Перешлите полученный код человеку, которому хотите сделать подарок',
+      ],
+    },
+    {
+      title: 'Как воспользоваться сертификатом?',
+      note: 'Для этого нужно войти на сайт через Telegram',
+      steps: [
+        'Выберите понравившиеся товары',
+        'Добавьте их в корзину и перейдите к оформлению заявки',
+        'Введите код сертификата в поле «Промокод»',
+      ],
+    },
+    {
+      title: 'Важно знать',
+      points: ['Сертификат действует 3 месяца', 'Сертификат не требует физической доставки'],
+    },
+  ],
+  closing: ['Дарите возможность выбрать то, что действительно хочется!', 'С заботой, Sululu♡'],
 })
 
 export const feedCertificateCard = (): ICertificateCardProps => {

@@ -476,7 +476,8 @@ cancel, and applying or removing a certificate move the balance shown on `/promo
 **The storefront.** Product pickers (`useProductSearch`: admin new/edit order, checkout add, a customer's
 `PENDING` order edit) search `GET /products`, which excludes designs, so certificates are bought only
 through `/certificates` → cart → checkout (the owner's decision). `pages/certificates.tsx` lists the designs
-(photo or the `ProductCard` placeholder, description, a face-value picker, «В корзину»); a design's own
+(photo or the `ProductCard` placeholder, description, a face-value picker, «В корзину») with the owner's
+how-to under the grid (`CertificateGuide`, copy in `utils/certificatePages.ts`); a design's own
 page `/catalog/<slug>` is `catalog/[slug].tsx` forking on `kind` to `CertificateProductPage`, which shows face values
 instead of volumes and shades, keeps the choice in `?variant=<id>` and has no wishlist heart (the API
 answers `409 product_kind_mismatch`). Both are ISR. An unreachable API gives `certificates: null` and the client refetches. See

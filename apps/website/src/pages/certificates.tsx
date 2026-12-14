@@ -3,7 +3,7 @@ import type { GetStaticProps } from 'next'
 import useSWR from 'swr'
 import type { IPublicCertificate } from 'widgets/types'
 import { Text } from 'widgets/atoms'
-import { Breadcrumbs, CertificateCard, EmptyState } from 'widgets/molecules'
+import { Breadcrumbs, CertificateCard, CertificateGuide, EmptyState } from 'widgets/molecules'
 import { CatalogTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { CertificateAddToCart } from '@/components/CertificateAddToCart'
@@ -14,13 +14,19 @@ import { listCertificates } from '@/services/endpoints/certificates'
 import { getActiveCycleOrNull } from '@/services/endpoints/cycles'
 import { activeCycleFallback, isFreshRender, type ISwrFallback } from '@/services/swrFallback'
 import { certificatesKey } from '@/services/swrKeys'
-import { CERTIFICATE_HOW_IT_WORKS } from '@/utils/certificatePages'
+import {
+  CERTIFICATES_GUIDE,
+  CERTIFICATES_INTRO,
+  CERTIFICATES_TAGLINE,
+} from '@/utils/certificatePages'
 import { CERTIFICATES_NAME, CERTIFICATES_PATH } from '@/utils/certificatePaths'
 import { breadcrumbsLd, certificateListLd } from '@/utils/jsonLd'
 import * as styles from '@/styles/layout.css'
 
 /**
- * Подарочные сертификаты: дизайны с номиналами, «В корзину».
+ * Подарочные сертификаты: дизайны с номиналами, «В корзину», под ними -
+ * пояснение, как купить и как воспользоваться (`CertificateGuide`). Пояснение
+ * стоит после сетки, а не над ней: за ним приходят реже, чем за покупкой.
  *
  * Статика с ISR, как витрина: дизайны меняет владелец в админке, минута
  * устаревания приемлема. SWR берёт готовый список из `getStaticProps` как
@@ -114,7 +120,7 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
       {designs.length > 0 && <JsonLd data={certificateListLd(designs)} />}
 
       <CatalogTemplate
-        title={CERTIFICATES_NAME}
+        title={`${CERTIFICATES_NAME} Sululu`}
         banner={
           <>
             <Breadcrumbs
@@ -127,10 +133,10 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
             <ClosedCycleNotice />
           </>
         }
-        summary="Выберите сумму и добавьте сертификат в корзину"
+        summary={CERTIFICATES_TAGLINE}
       >
         <Text tone="secondary" className={styles.certificateIntro}>
-          {CERTIFICATE_HOW_IT_WORKS}
+          {CERTIFICATES_INTRO}
         </Text>
 
         {designs.length > 0 && (
@@ -147,6 +153,8 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
             description="Загляните позже - или выберите подарок в каталоге"
           />
         )}
+
+        <CertificateGuide {...CERTIFICATES_GUIDE} />
       </CatalogTemplate>
     </SiteLayout>
   )

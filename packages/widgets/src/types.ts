@@ -4129,6 +4129,24 @@ export interface ICertificateTeaserProps {
   href: string
 }
 
+/**
+ * Раздел пояснения на странице «Сертификаты»: заголовок, затем по желанию абзац,
+ * шаги по порядку (`<ol>`) и пункты без порядка (`<ul>`).
+ */
+export interface ICertificateGuideSection {
+  title: string
+  note?: string
+  steps?: string[]
+  points?: string[]
+}
+
+/** Пояснение под дизайнами на странице «Сертификаты». */
+export interface ICertificateGuideProps {
+  sections: ICertificateGuideSection[]
+  /** Строки под разделами, по центру: пожелание и подпись магазина. */
+  closing?: string[]
+}
+
 /** Карточка дизайна сертификата на странице «Сертификаты». */
 export interface ICertificateCardProps {
   certificate: IPublicCertificate
