@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 
 from pydantic import Field, ValidationError
 
@@ -56,10 +57,35 @@ class PromoCodeCheckRequest(CamelModel):
     code: str = Field(max_length=64)
 
 
-class PromoCodeCheckResponse(CamelModel):
-    """A code that would work on the current cart, and what the cart would come to with it."""
+class CodeKind(StrEnum):
+    """What the one input field turned out to hold."""
 
-    code: OrderPromoCodeResponse
+    PROMO_CODE = "PROMO_CODE"
+    CERTIFICATE = "CERTIFICATE"
+
+
+class CertificateCheckResponse(CamelModel):
+    """A gift certificate that would pay for the current cart, and by how much."""
+
+    code: str
+    # What it would cover now: `min(balance not held by other orders, the cart's goods)`.
+    # Promotions are not counted (an order with a certificate gets none), and neither is a
+    # promo code typed beside it: the order's own amount is worked out at checkout.
+    amount_cents: int
+    valid_until: datetime
+
+
+class PromoCodeCheckResponse(CamelModel):
+    """A code that would work on the current cart, and what the cart would come to with it.
+
+    `kind` says which it is. For a promo code (`kind` PROMO_CODE) `code` and everything
+    below is filled; for a gift certificate (`kind` CERTIFICATE) `certificate` is, `code`
+    is null and the sums are the cart's own, without promotions.
+    """
+
+    kind: CodeKind = CodeKind.PROMO_CODE
+    certificate: CertificateCheckResponse | None = None
+    code: OrderPromoCodeResponse | None = None
     # What the code alone takes off, in money; a code that only gives a gift: 0.
     discount_cents: int
     gifts: list[GiftResponse]

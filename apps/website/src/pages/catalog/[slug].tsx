@@ -10,6 +10,7 @@ import { ProductTemplate } from 'widgets/templates'
 import { useCart } from '@/contexts/CartContext'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { AddToCartButton } from '@/components/AddToCartButton'
+import { CertificateProductPage } from '@/components/CertificateProductPage'
 import { CartQuantityStepper } from '@/components/CartQuantityStepper'
 import { ClosedCycleNotice } from '@/components/ClosedCycleNotice'
 import { JsonLd } from '@/components/JsonLd'
@@ -21,6 +22,7 @@ import { sharedActiveCycle, sharedCategories } from '@/services/staticData'
 import { activeCycleFallback, type ISwrFallback } from '@/services/swrFallback'
 import { brandPath } from '@/utils/brandPages'
 import { categoryPath, categorySection } from '@/utils/categoryPages'
+import { isCertificate } from '@/utils/certificatePages'
 import { breadcrumbsLd, productLd } from '@/utils/jsonLd'
 import {
   pickRelatedProducts,
@@ -547,4 +549,17 @@ const ProductPage: React.FC<IProductPageProps> = ({
   )
 }
 
-export default ProductPage
+/**
+ * Дизайн подарочного сертификата живёт по тому же адресу, что и товар, но
+ * страница у него своя (`CertificateProductPage`). Развилка снаружи, а не
+ * `if` внутри `ProductPage`: хуки товарной страницы нельзя пропустить, а
+ * сертификату они не нужны. Полки и «Коротко о покупке» он не получает.
+ */
+const ProductOrCertificatePage: React.FC<IProductPageProps> = props =>
+  isCertificate(props.product) ? (
+    <CertificateProductPage product={props.product} />
+  ) : (
+    <ProductPage {...props} />
+  )
+
+export default ProductOrCertificatePage

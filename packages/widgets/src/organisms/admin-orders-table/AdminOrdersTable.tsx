@@ -11,7 +11,12 @@ import { orderNumber } from '../../molecules/order-card'
 import { isAdminEditable, isDiscountable } from '../../molecules/order-status-badge'
 import { StatusSelect } from '../../molecules/status-select'
 import { formatDate, formatDateTime } from '../../utils/datetime'
-import { formatDiscount } from '../../utils/discount'
+import {
+  formatDiscount,
+  hasAnyDiscount,
+  hasDiscountableItems,
+  isCertificatesOnly,
+} from '../../utils/discount'
 import { PROMO_CODE_STATUS_LABELS } from '../../utils/promotion'
 import { formatVariant } from '../../utils/variants'
 import { type IPluralForms, pluralize } from '../../utils/plural'
@@ -54,7 +59,9 @@ const UNIT_FORMS: IPluralForms = ['товар', 'товара', 'товаров'
  * Заявка, которую оформил админ за покупателя, помечена под датой — с именем
  * того админа: их бывает несколько, и иначе не понять, откуда она взялась.
  *
- * «Скидка» (знак процента) — до оплаты (`isDiscountable`); у остальных заявок
+ * «Скидка» (знак процента) — до оплаты (`isDiscountable`), не для заявки с подарочным
+ * сертификатом и не для заявки из одних сертификатов (если на ней есть скидка -
+ * её ещё можно снять); у остальных заявок
  * кнопка на месте, но недоступна и говорит почему. Заявка со скидкой помечена
  * под суммой, а в раскрытом составе у строки со скидкой — зачёркнутая цена,
  * размер и причина, у скидки на всю заявку — своя строка под составом.
@@ -230,6 +237,7 @@ export const AdminOrdersTable: FC<IAdminOrdersTableProps & IBasicStyling> = ({
                           value={order.status}
                           isLabelHidden={true}
                           isEmpty={order.items.length === 0}
+                          isCertificatesOnly={isCertificatesOnly(order)}
                           disabled={busyId === order.id}
                           onChange={status => {
                             onStatusChange(order, status)
@@ -265,9 +273,13 @@ export const AdminOrdersTable: FC<IAdminOrdersTableProps & IBasicStyling> = ({
                                 hasPopup="dialog"
                                 disabled={busyId === order.id}
                                 unavailableReason={
-                                  isDiscountable(order.status)
-                                    ? null
-                                    : 'Скидку можно дать только до оплаты'
+                                  !isDiscountable(order.status)
+                                    ? 'Скидку можно дать только до оплаты'
+                                    : order.certificate !== null
+                                      ? 'В заявке подарочный сертификат - скидки не действуют'
+                                      : !hasDiscountableItems(order) && !hasAnyDiscount(order)
+                                        ? 'В заявке только подарочные сертификаты - скидку на неё не дают'
+                                        : null
                                 }
                                 onClick={() => {
                                   onDiscount(order)
@@ -315,16 +327,15 @@ export const AdminOrdersTable: FC<IAdminOrdersTableProps & IBasicStyling> = ({
                                 Вариант отдельной подписью, а не в названии: две
                                 строки одного товара — это два объёма или два
                                 тона, и без него владелец видит в закупке дубль.
-                                Ключ тоже по нему: у двух вариантов совпадают и
-                                slug, и имя.
                               */
-                              const volume = formatVariant(item.productVolumeMl, item.productShade)
+                              const volume = formatVariant(
+                                item.productVolumeMl,
+                                item.productShade,
+                                item.productFaceValueCents
+                              )
 
                               return (
-                                <li
-                                  key={`${item.productSlug}-${item.productVolumeMl ?? 'one'}-${item.productShade ?? ''}`}
-                                  className={styles.item}
-                                >
+                                <li key={item.id} className={styles.item}>
                                   <span className={styles.itemName}>
                                     {item.productId === null ? (
                                       item.productName
@@ -408,6 +419,13 @@ export const AdminOrdersTable: FC<IAdminOrdersTableProps & IBasicStyling> = ({
                           {order.promoCode !== null && (
                             <p className={styles.discount}>
                               {`Промокод ${order.promoCode.code} (${PROMO_CODE_STATUS_LABELS[order.promoCode.status]})`}
+                            </p>
+                          )}
+
+                          {/* Сертификат - оплата, а не скидка: итог прежний, переводить - остаток. */}
+                          {order.certificate !== null && (
+                            <p className={styles.discount}>
+                              {`Оплачено сертификатом ${order.certificate.code}: ${formatPrice(order.certificate.amountCents)}. К переводу: ${formatPrice(Math.max(0, order.totalCents - order.certificate.amountCents))}`}
                             </p>
                           )}
 

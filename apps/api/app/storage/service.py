@@ -24,6 +24,10 @@ class StorageService(Protocol):
         """Removes the file behind a stored url. A url that isn't ours is ignored."""
         ...
 
+    async def read_by_url(self, url: str) -> bytes | None:
+        """The bytes behind a stored url, or None when the url is not ours or the file is gone."""
+        ...
+
 
 class LocalDiskStorage:
     def __init__(self, upload_dir: Path, public_base_url: str) -> None:
@@ -61,6 +65,21 @@ class LocalDiskStorage:
         await anyio.to_thread.run_sync(
             functools.partial((self._upload_dir / key).unlink, missing_ok=True)
         )
+
+    async def read_by_url(self, url: str) -> bytes | None:
+        """The bytes of a file this storage wrote, found by the url stored with its row.
+
+        Same trust rule as `delete_by_url`: only an address this storage produced is
+        followed, and only its last segment.
+        """
+        key = self._key_from_url(url)
+        if key is None:
+            return None
+        try:
+            async with aiofiles.open(self._upload_dir / key, "rb") as file:
+                return await file.read()
+        except FileNotFoundError:
+            return None
 
     def _key_from_url(self, url: str) -> str | None:
         prefix = f"{self._public_base_url}/"

@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import RefreshToken, Role, User
 from app.auth.service import AuthService
 from app.auth.telegram_login import AuthSessionPendingError, TelegramLoginService
+from app.certificates.models import GiftCertificateStatus
+from app.certificates.service import CertificatesService
 from app.orders.models import Order, OrderStatus
 from app.orders.service import OrderPriceChange
 from app.telegram import messages, recipients
@@ -29,6 +31,8 @@ from app.telegram.keyboards import LoginAction, MenuAction, OrderAction
 from app.telegram.notify import notify_orders_repriced
 from app.telegram.service import BroadcastResult
 from tests.integration.factories import make_cycle, make_user
+from tests.integration.test_certificate_full_coverage_db import _certificate, _order_with
+from tests.integration.test_certificates_revoked_on_unpaid_db import _codes, _order, _pay
 
 
 @pytest.fixture
@@ -505,7 +509,42 @@ async def test_owner_confirms_an_order_from_the_notification(
     # The buttons go with the edit; leaving them would invite a second press.
     query.message.edit_text.assert_awaited_once()
     assert "Ожидает оплаты" in query.message.edit_text.await_args.args[0]
-    sent_status_notifications.assert_awaited_once_with(order.id)
+    sent_status_notifications.assert_awaited_once_with(order.id, paid=False, by_certificate=False)
+
+
+async def test_owner_accepting_a_covered_order_pays_it_without_a_bill(
+    bot_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await make_user(bot_session, phone="+996700111222", role=Role.ADMIN)
+    owner.telegram_chat_id = 555
+    order = await _order_with(bot_session, await _certificate(bot_session, 30_000))
+    await bot_session.commit()
+
+    @asynccontextmanager
+    async def factory() -> AsyncIterator[AsyncSession]:
+        yield bot_session
+
+    # The customer's message goes through the real notify -> for_orders -> service path.
+    monkeypatch.setattr("app.telegram.notify.async_session", factory)
+    sent = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.telegram.notify.notifications_service._try_send", sent)
+
+    query = _callback_query(555, order.id)
+    await handle_order_action(query, OrderAction(action="confirm", order_id=order.id))
+
+    await bot_session.refresh(order)
+    assert order.status is OrderStatus.CONFIRMED
+    assert order.paid_at is not None
+    assert query.answer.await_args.args[0] == messages.callback_applied(OrderStatus.CONFIRMED)
+    assert (
+        messages.order_resolution(OrderStatus.CONFIRMED)
+        in (query.message.edit_text.await_args.args[0])
+    )
+    sent.assert_awaited_once()
+    text = sent.await_args.args[1]
+    assert "оплачена сертификатом" in text
+    assert "К переводу" not in text
+    assert messages.PAYMENT_DETAILS not in text
 
 
 async def test_a_customer_pressing_the_owners_button_changes_nothing(
@@ -559,6 +598,68 @@ async def test_acting_on_a_deleted_order_answers_instead_of_raising(
     sent_status_notifications.assert_not_awaited()
 
 
+@pytest.mark.usefixtures("certificates_on_sale")
+async def test_owner_cancel_button_refuses_an_order_with_live_certificates(
+    bot_session: AsyncSession,
+    sent_status_notifications: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await make_user(bot_session, phone="+996700111222", role=Role.ADMIN)
+    owner.telegram_chat_id = 555
+    order = await _order(bot_session, 2, goods=True)
+    await _pay(bot_session, order)
+    await bot_session.commit()
+    commit = AsyncMock()
+    monkeypatch.setattr(bot_session, "commit", commit)
+
+    query = _callback_query(555, order.id)
+    await handle_order_action(query, OrderAction(action="cancel", order_id=order.id))
+
+    query.answer.assert_awaited_once_with(messages.CALLBACK_ORDER_HAS_CERTIFICATES, show_alert=True)
+    commit.assert_not_awaited()
+    query.message.edit_text.assert_not_awaited()
+    sent_status_notifications.assert_not_awaited()
+    await bot_session.refresh(order)
+    assert order.status is OrderStatus.CONFIRMED
+    assert all(c.status is GiftCertificateStatus.ACTIVE for c in await _codes(bot_session, order))
+
+
+@pytest.mark.usefixtures("certificates_on_sale")
+async def test_a_partially_used_certificate_answers_an_alert_and_commits_nothing(
+    bot_session: AsyncSession,
+    sent_status_notifications: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The guard in the button handler is the first line; `on_unpaid` refusing is the
+    second, and it must also end in an alert with nothing committed or announced."""
+    owner = await make_user(bot_session, phone="+996700111222", role=Role.ADMIN)
+    owner.telegram_chat_id = 555
+    order = await _order(bot_session, 1, goods=True)
+    await _pay(bot_session, order)
+    await bot_session.commit()
+    commit = AsyncMock()
+    monkeypatch.setattr(bot_session, "commit", commit)
+
+    async def has_none(_self: CertificatesService, _order_id: uuid.UUID) -> bool:
+        return False
+
+    async def is_used(_self: CertificatesService, _certificate: object) -> bool:
+        return True
+
+    monkeypatch.setattr(CertificatesService, "has_active_for_order", has_none)
+    monkeypatch.setattr(CertificatesService, "_is_used", is_used)
+
+    query = _callback_query(555, order.id)
+    await handle_order_action(query, OrderAction(action="cancel", order_id=order.id))
+
+    query.answer.assert_awaited_once_with(
+        messages.CALLBACK_CERTIFICATE_PARTIALLY_USED, show_alert=True
+    )
+    commit.assert_not_awaited()
+    query.message.edit_text.assert_not_awaited()
+    sent_status_notifications.assert_not_awaited()
+
+
 async def test_get_owners_returns_every_admin(db_session: AsyncSession) -> None:
     admin = await make_user(db_session, phone="+996700111222", role=Role.ADMIN)
     await make_user(db_session, phone="+996700333444")
@@ -595,6 +696,7 @@ async def test_repricing_sends_one_notice_per_customer_not_per_order(
             product_name="Rose Serum",
             product_volume_ml=None,
             product_shade=None,
+            product_face_value_cents=None,
             old_price_cents=1000,
             new_price_cents=1500,
             total_cents=total_cents,

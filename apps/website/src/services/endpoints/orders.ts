@@ -7,9 +7,22 @@ import { api } from '../api'
  * `promoCode` - код, который покупатель ввёл на оформлении и сервер уже проверил
  * (`checkPromoCode`): его условия перепроверяются при оформлении, а сам код
  * резервируется за заявкой. Без кода - `null`, ничего не применяется.
+ *
+ * `certificateCode` - подарочный сертификат из своего слота: он платит заявку рядом с
+ * промокодом (один и один), сумму сервер считает при оформлении.
  */
-export const checkout = (note?: string, promoCode?: string): Promise<IOrder> =>
-  api.post('/orders/checkout', { body: { note: note ?? null, promoCode: promoCode ?? null } })
+export const checkout = (
+  note?: string,
+  promoCode?: string,
+  certificateCode?: string
+): Promise<IOrder> =>
+  api.post('/orders/checkout', {
+    body: {
+      note: note ?? null,
+      promoCode: promoCode ?? null,
+      certificateCode: certificateCode ?? null,
+    },
+  })
 
 export interface IMyOrderListParams {
   page?: number
@@ -107,6 +120,22 @@ export const addMyOrderPromoCode = (
 export const removeMyOrderPromoCode = (orderId: string, revision: number): Promise<IOrder> =>
   api.remove(`/orders/${encodeURIComponent(orderId)}/promo-code`, { query: { revision } })
 
+/**
+ * Подарочный сертификат в уже поданную заявку: применяется сразу и снимает акции заявки
+ * (о потере предупреждает `edit-preview`), отказ (`certificate_*`, `order_has_certificate`)
+ * заявку не трогает.
+ */
+export const addMyOrderCertificate = (
+  orderId: string,
+  revision: number,
+  code: string
+): Promise<IOrder> =>
+  api.post(`/orders/${encodeURIComponent(orderId)}/certificate`, { body: { revision, code } })
+
+/** Снимает сертификат с заявки - его остаток снова свободен. У DELETE нет тела. */
+export const removeMyOrderCertificate = (orderId: string, revision: number): Promise<IOrder> =>
+  api.remove(`/orders/${encodeURIComponent(orderId)}/certificate`, { query: { revision } })
+
 export const updateMyOrderNote = (orderId: string, note: string | null): Promise<IOrder> =>
   api.patch(`/orders/${encodeURIComponent(orderId)}`, { body: { note } })
 
@@ -150,10 +179,15 @@ export interface IOrderEditTarget {
   quantity: number
 }
 
+/** Сертификат, которым собираются оплатить заявку: сервер скажет, что он снимет. */
+export interface IOrderCertificateTarget {
+  certificateCode: string
+}
+
 export const previewMyOrderEdit = (
   orderId: string,
   revision: number,
-  target: IOrderEditTarget
+  target: IOrderEditTarget | IOrderCertificateTarget
 ): Promise<IOrderEditPreview> =>
   api.post(`/orders/${encodeURIComponent(orderId)}/edit-preview`, {
     body: { revision, ...target },

@@ -3,6 +3,7 @@ import {
   absoluteImageUrl,
   brandSitemapEntries,
   buildSitemap,
+  certificateSitemapEntries,
   STATIC_SITEMAP_ENTRIES,
 } from './sitemap'
 
@@ -94,5 +95,35 @@ describe('страницы брендов в карте сайта', () => {
         { slug: 'anua', hasDescription: false, productCount: 20 },
       ])
     ).toEqual([{ path: '/brands/b-lab' }])
+  })
+})
+
+describe('витрина сертификатов в карте сайта', () => {
+  const design = (
+    slug: string,
+    urls: [string, boolean][]
+  ): { slug: string; images: { url: string; isPrimary: boolean }[] } => ({
+    slug,
+    images: urls.map(([url, isPrimary]) => ({ url, isPrimary })),
+  })
+
+  it('пока дизайнов нет (витрина выключена или пуста) - записей нет', () => {
+    expect(certificateSitemapEntries([])).toEqual([])
+  })
+
+  it('список и страница каждого дизайна, без lastmod, с главным фото', () => {
+    expect(
+      certificateSitemapEntries([
+        design('sert-rose', [
+          ['https://x/a.webp', false],
+          ['https://x/b.webp', true],
+        ]),
+        design('sert-plain', []),
+      ])
+    ).toEqual([
+      { path: '/certificates' },
+      { path: '/catalog/sert-rose', image: 'https://x/b.webp' },
+      { path: '/catalog/sert-plain', image: undefined },
+    ])
   })
 })

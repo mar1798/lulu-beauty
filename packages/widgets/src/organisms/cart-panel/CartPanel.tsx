@@ -12,6 +12,7 @@ import { GiftLine } from '../../molecules/gift-line'
 import { ItemRow } from '../../molecules/item-row'
 import { PromotionLines } from '../../molecules/promotion-lines'
 import { cartPayableCents, giftSource } from '../../utils/promotion'
+import { lineName } from '../../utils/variants'
 import * as styles from './CartPanel.css'
 
 /**
@@ -117,7 +118,7 @@ export const CartPanel: FC<ICartPanelProps & IBasicStyling> = ({
               пропадать под курсором вместе с подсветкой кнопок.
             */
             isBusy={isItemBusy === undefined ? isBusy : isItemBusy(item.variantId)}
-            removeLabel={`Убрать из корзины: ${item.productName}`}
+            removeLabel={`Убрать из корзины: ${lineName(item)}`}
             onQuantityChange={quantity => onQuantityChange(item.variantId, quantity)}
             onRemove={() => onRemove(item.variantId)}
           />

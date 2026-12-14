@@ -42,4 +42,24 @@ describe('CheckoutForm', () => {
 
     expect(screen.getByText('Промокод K7M2XQ9R')).toBeInTheDocument()
   })
+
+  it('с сертификатом показывает «Оплачено сертификатом» и «К переводу» с сервера', () => {
+    renderWidget(
+      <CheckoutForm
+        {...feedCheckoutForm()}
+        certificate={{ code: 'GIFT-ABCD-EFGH', amountCents: 100_000 }}
+        transferCents={50_000}
+      />
+    )
+
+    expect(screen.getByText('Оплачено сертификатом GIFT-ABCD-EFGH')).toBeInTheDocument()
+    expect(screen.getByText('К переводу')).toBeInTheDocument()
+    expect(screen.getByText(/-1\s?000 сом/)).toBeInTheDocument()
+  })
+
+  it('без сертификата «К переводу» нет', () => {
+    renderWidget(<CheckoutForm {...feedCheckoutForm()} />)
+
+    expect(screen.queryByText('К переводу')).toBeNull()
+  })
 })

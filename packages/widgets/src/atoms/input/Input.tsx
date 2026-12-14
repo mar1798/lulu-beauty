@@ -35,6 +35,8 @@ export const Input: FC<IInputProps & IBasicStyling> = ({
   inputMode,
   enterKeyHint,
   maxLength,
+  min,
+  max,
   disabled = false,
   required = false,
   readOnly = false,
@@ -78,6 +80,8 @@ export const Input: FC<IInputProps & IBasicStyling> = ({
           inputMode={inputMode}
           enterKeyHint={enterKeyHint}
           maxLength={maxLength}
+          min={min}
+          max={max}
           disabled={disabled}
           required={required}
           readOnly={readOnly}

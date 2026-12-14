@@ -203,7 +203,7 @@ export interface ICartContextValue {
    * чинятся по-разному.
    */
   /* Всё адресуется объёмом: строка корзины — это объём товара, а не товар. */
-  addItem: (variantId: string, quantity?: number) => Promise<ICartResult>
+  addItem: (variantId: string, quantity?: number, scope?: ErrorScope) => Promise<ICartResult>
   updateItem: (variantId: string, quantity: number) => Promise<ICartResult>
   removeItem: (variantId: string) => Promise<ICartResult>
   empty: () => Promise<ICartResult>
@@ -463,7 +463,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const lines =
         twin === undefined
-          ? [...base.lines, { variantId, productId: item.productId, quantity }]
+          ? [
+              ...base.lines,
+              {
+                variantId,
+                productId: item.productId,
+                quantity,
+                ...(item.productFaceValueCents != null ? { isCertificate: true } : {}),
+              },
+            ]
           : base.lines.map(line =>
               line === twin
                 ? { ...line, quantity: Math.min(line.quantity + quantity, MAX_ITEM_QUANTITY) }
@@ -523,7 +531,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [])
 
   const addItem = useCallback(
-    async (variantId: string, quantity = 1): Promise<ICartResult> =>
+    async (variantId: string, quantity = 1, scope: ErrorScope = 'cart.add'): Promise<ICartResult> =>
       /*
         Пока `/api/auth/me` не ответил, неизвестно, чья корзина. Ждём ответа прямо
         здесь, а не гасим кнопки на это время: сетка каталога мигала бы
@@ -533,20 +541,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const owner = isAuthLoading ? ((await reloadSession())?.id ?? null) : userId
 
         return owner === null
-          ? runGuest(variantId, () => addGuestItem(variantId, quantity), 'cart.add')
+          ? runGuest(variantId, () => addGuestItem(variantId, quantity), scope)
           : /*
               Без оптимистичного слепка: состав позиции (название, цена, картинка)
               знает только ответ, а рисовать полустроку ради 200 мс не стоит. Кнопка
               в каталоге эти миллисекунды просто не отыгрывает — спиннер на ней
               читался как мигание (см. `AddToCartButton`).
             */
-            runMutation(
-              variantId,
-              () => addCartItem(variantId, quantity),
-              'cart.add',
-              undefined,
-              owner
-            )
+            runMutation(variantId, () => addCartItem(variantId, quantity), scope, undefined, owner)
       },
     [isAuthLoading, reloadSession, userId, runGuest, addGuestItem, runMutation]
   )

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -13,19 +13,27 @@ from app.catalog.brands import BrandService, normalize_description
 from app.catalog.gtin import gtin_key
 from app.catalog.images import image_shade_keys
 from app.catalog.models import (
+    GOODS_ONLY,
     Category,
     Product,
     ProductImage,
+    ProductKind,
     ProductSlugHistory,
     ProductVariant,
 )
-from app.catalog.results import CatalogSuggestions, ImageArrangement, VariantSpec
+from app.catalog.results import (
+    CatalogSuggestions,
+    FaceValueSpec,
+    ImageArrangement,
+    VariantSpec,
+)
 from app.catalog.rich_text import Description, description_from_html
 from app.catalog.search import normalize_search
 from app.catalog.shades import ShadeLabel, normalize_shade, shade_key
 from app.catalog.sorting import DEFAULT_ORDER, ProductOrder
 from app.common.limits import (
     MAX_FEATURED_PRODUCTS,
+    MAX_PRICE_CENTS,
     MAX_PRODUCT_IMAGES,
     MAX_PRODUCT_VARIANTS,
 )
@@ -51,7 +59,11 @@ UNIQUE_VIOLATION = "23505"
 
 
 def _variant_key(variant: ProductVariant) -> tuple[int | None, str | None]:
-    """What identifies a variant within its product — the unique index's own key."""
+    """What identifies a variant within its product: the unique index's key for goods.
+
+    Their `face_value_cents` is always NULL: certificate variants are reconciled by
+    `ProductService._apply_face_values`, never through here.
+    """
     return variant.volume_ml, shade_key(variant.shade)
 
 
@@ -229,6 +241,37 @@ class ProductHasVariantsError(Exception):
     xlsx import and every older client working. Once the owner adds a second volume,
     those fields are derived and the only way to move them is the variants list itself;
     silently applying one price to every volume would undo the split.
+    """
+
+
+class ProductKindMismatchError(Exception):
+    """A goods operation was aimed at a certificate design, or the other way round.
+
+    The two share a table and photos but not rules: a certificate has no brand, category,
+    volume, shade or barcode, and its variants are face values that are never edited. So
+    the regular product endpoints refuse a certificate and the certificate ones refuse
+    goods, which is what keeps either from being turned into the other.
+    """
+
+
+class CertificateFieldNotAllowedError(Exception):
+    """A goods-only field (brand, category, volume, ...) was sent for a certificate."""
+
+
+class FaceValueInvalidError(Exception):
+    """A face value that is not a positive whole amount the database can hold."""
+
+
+class DuplicateFaceValueError(Exception):
+    """The same face value twice in one certificate's list."""
+
+
+class FaceValueImmutableError(Exception):
+    """A line addressed an existing variant (by id) with a different face value.
+
+    A face value is what a customer paid for and what an issued code is worth, so it is
+    never rewritten in place: the new amount is a new variant, and the old one is taken
+    off the list.
     """
 
 
@@ -422,8 +465,11 @@ class ProductService:
         search_category_ids: Sequence[uuid.UUID] = (),
         featured: bool | None = None,
         brand_ids: Sequence[uuid.UUID] = (),
+        goods_only: bool = False,
     ) -> Select[tuple[Product]]:
         query = select(Product)
+        if goods_only:
+            query = query.where(GOODS_ONLY)
         if not include_deleted:
             query = query.where(Product.deleted_at.is_(None))
         if category_slug is not None:
@@ -505,6 +551,7 @@ class ProductService:
             search_category_ids=await self._search_category_ids(search) if search else (),
             featured=featured,
             brand_ids=await BrandService(self._session).ids_for_filter(brand) if brand else (),
+            goods_only=True,
         )
         return await self._paginate(query, page, page_size, order)
 
@@ -520,7 +567,10 @@ class ProductService:
         order: ProductOrder = DEFAULT_ORDER,
         featured: bool | None = None,
     ) -> tuple[list[Product], int]:
-        """Admin listing — unlike list_public it can surface soft-deleted products."""
+        """Admin goods listing — unlike list_public it can surface soft-deleted products.
+
+        Certificate designs have their own listing (`list_certificates`).
+        """
         query = self._filtered_query(
             category_slug,
             in_stock,
@@ -530,6 +580,7 @@ class ProductService:
             search_category_ids=await self._search_category_ids(search) if search else (),
             featured=featured,
             brand_ids=await BrandService(self._session).ids_for_filter(brand) if brand else (),
+            goods_only=True,
         )
         return await self._paginate(query, page, page_size, order)
 
@@ -567,10 +618,10 @@ class ProductService:
                 Category.id.in_(category_ids),
                 Category.name_norm.ilike(pattern, escape="\\"),
                 or_(
-                    Category.products.any(Product.deleted_at.is_(None)),
+                    Category.products.any(and_(Product.deleted_at.is_(None), GOODS_ONLY)),
                     Category.id.in_(
                         select(subcategory.parent_id).where(
-                            subcategory.products.any(Product.deleted_at.is_(None))
+                            subcategory.products.any(and_(Product.deleted_at.is_(None), GOODS_ONLY))
                         )
                     ),
                 ),
@@ -591,6 +642,7 @@ class ProductService:
                 Product.brand != "",
                 Product.brand_norm.ilike(pattern, escape="\\"),
                 Product.deleted_at.is_(None),
+                GOODS_ONLY,
             )
             .distinct()
             .order_by(Product.brand)
@@ -620,6 +672,7 @@ class ProductService:
                 search,
                 include_deleted=False,
                 search_category_ids=category_ids,
+                goods_only=True,
             )
             # Variants too: the row says "от N ₽" for a product sold in several, and
             # `volume_ml` alone cannot tell that apart from a product with no volume.
@@ -696,7 +749,8 @@ class ProductService:
         else:
             leaving.product_id = product.id
 
-    async def get_by_id(self, product_id: uuid.UUID) -> Product:
+    async def get_by_id(self, product_id: uuid.UUID, *, kind: ProductKind | None = None) -> Product:
+        """A live product by id; with `kind`, the other kind is `ProductKindMismatchError`."""
         result = await self._session.execute(
             select(Product)
             .where(Product.id == product_id, Product.deleted_at.is_(None))
@@ -705,7 +759,45 @@ class ProductService:
         product = result.scalar_one_or_none()
         if product is None:
             raise ProductNotFoundError
+        if kind is not None and product.kind is not kind:
+            raise ProductKindMismatchError
         return product
+
+    async def get_certificate(
+        self, product_id: uuid.UUID, *, include_deleted: bool = False
+    ) -> Product:
+        """A certificate design by id; goods under the same id are `ProductKindMismatchError`.
+
+        Archived designs only with `include_deleted`, which is what restoring one needs.
+        """
+        query = (
+            select(Product)
+            .where(Product.id == product_id)
+            .options(selectinload(Product.images), selectinload(Product.variants))
+        )
+        if not include_deleted:
+            query = query.where(Product.deleted_at.is_(None))
+        product = (await self._session.execute(query)).scalar_one_or_none()
+        if product is None:
+            raise ProductNotFoundError
+        if product.kind is not ProductKind.GIFT_CERTIFICATE:
+            raise ProductKindMismatchError
+        return product
+
+    async def list_certificates(self, include_deleted: bool = False) -> list[Product]:
+        """Every certificate design, live ones first and the newest first within each.
+
+        Not paginated: a shop has a handful of designs, and the admin list shows them all.
+        """
+        query = (
+            select(Product)
+            .where(Product.kind == ProductKind.GIFT_CERTIFICATE)
+            .options(selectinload(Product.images), selectinload(Product.variants))
+            .order_by(Product.deleted_at.is_not(None), Product.created_at.desc(), Product.id)
+        )
+        if not include_deleted:
+            query = query.where(Product.deleted_at.is_(None))
+        return list((await self._session.execute(query)).scalars().all())
 
     async def create(
         self,
@@ -797,6 +889,8 @@ class ProductService:
         shade — see `_apply_specs`.
         """
         product = await self.get_by_id(product_id)
+        if product.kind is not ProductKind.PRODUCT:
+            raise ProductKindMismatchError
 
         new_slug: str | None = updates.get("slug")
         if new_slug == product.slug:
@@ -863,6 +957,179 @@ class ProductService:
         async with _slug_conflict_as_error(self._session):
             await self._session.flush()
         return product
+
+    # What a certificate design may have edited besides its face values: nothing that means
+    # "goods". Anything else in `update_certificate`'s dict is refused, not ignored.
+    _CERTIFICATE_FIELDS = frozenset(
+        {"name", "slug", "description", "description_html", "search_name", "alt_names"}
+    )
+
+    @staticmethod
+    def _require_face_values(specs: Sequence[FaceValueSpec]) -> list[FaceValueSpec]:
+        """The face values of a certificate, checked before anything is written."""
+        specs = list(specs)
+        if not specs:
+            raise EmptyVariantsError
+        if len(specs) > MAX_PRODUCT_VARIANTS:
+            raise TooManyVariantsError
+        for spec in specs:
+            if not 0 < spec.face_value_cents <= MAX_PRICE_CENTS:
+                raise FaceValueInvalidError
+            # Whole soms only: a certificate is sold in round amounts.
+            if spec.face_value_cents % 100 != 0:
+                raise FaceValueInvalidError
+        values = [spec.face_value_cents for spec in specs]
+        if len(set(values)) != len(values):
+            raise DuplicateFaceValueError
+        return specs
+
+    async def create_certificate(
+        self,
+        name: str,
+        slug: str,
+        face_values: Sequence[FaceValueSpec],
+        description: str | None = None,
+        description_html: str | None = None,
+        search_name: str | None = None,
+        alt_names: Sequence[str] = (),
+    ) -> Product:
+        """A new gift certificate design: a product of kind `GIFT_CERTIFICATE`.
+
+        No brand, category, volume, shade or barcode - the signature has none to give.
+        Each face value becomes a variant priced at that value; the product's own price is
+        the cheapest of them, as for goods. Stock is per face value only: the product's own
+        `in_stock` is derived from them. Photos go through the same `add_image`.
+        """
+        if await self._slug_taken(slug):
+            raise SlugAlreadyExistsError
+        if await self.slug_history_owner(slug) is not None:
+            raise SlugInHistoryError
+        specs = self._require_face_values(face_values)
+        rich = (
+            description_from_html(description_html)
+            if description_html is not None
+            else Description(html=None, text=description)
+        )
+        product = Product(
+            name=name,
+            slug=slug,
+            description=rich.text,
+            description_html=rich.html,
+            price_cents=min(spec.face_value_cents for spec in specs),
+            alt_names=list(alt_names),
+            search_name=search_name,
+            kind=ProductKind.GIFT_CERTIFICATE,
+        )
+        self._apply_face_values(product, specs)
+        async with _slug_conflict_as_error(self._session):
+            self._session.add(product)
+        await self._session.refresh(product, attribute_names=["images", "variants"])
+        return product
+
+    async def update_certificate(
+        self,
+        product_id: uuid.UUID,
+        updates: dict[str, Any],
+        face_values: Sequence[FaceValueSpec] | None = None,
+    ) -> Product:
+        """Edit a certificate design and, when `face_values` is given, its list of values.
+
+        `face_values` is a full replacement, like goods' `variants`: a value missing from
+        it is withdrawn, a new one is added, one withdrawn earlier comes back as itself.
+        A line carrying a variant `id` with another face value is refused
+        (`FaceValueImmutableError`).
+        """
+        product = await self.get_by_id(product_id)
+        if product.kind is not ProductKind.GIFT_CERTIFICATE:
+            raise ProductKindMismatchError
+        if not set(updates) <= self._CERTIFICATE_FIELDS:
+            raise CertificateFieldNotAllowedError
+
+        new_slug: str | None = updates.get("slug")
+        if new_slug == product.slug:
+            new_slug = None
+        if new_slug is not None:
+            if await self._slug_taken(new_slug):
+                raise SlugAlreadyExistsError
+            history_owner = await self.slug_history_owner(new_slug)
+            if history_owner is not None and history_owner != product.id:
+                raise SlugInHistoryError
+
+        if "description_html" in updates:
+            rich = description_from_html(updates["description_html"])
+            updates["description_html"] = rich.html
+            updates["description"] = rich.text
+        elif "description" in updates:
+            updates["description_html"] = None
+
+        specs = self._require_face_values(face_values) if face_values is not None else None
+        if specs is not None:
+            self._require_unchanged_face_values(product, specs)
+
+        if new_slug is not None:
+            await self._record_rename(product, new_slug)
+        for field, value in updates.items():
+            setattr(product, field, value)
+
+        if specs is not None:
+            # Dropped values leave the live unique index first, and are flushed, so a
+            # revived or new row can take a key in the same save.
+            keep = {spec.face_value_cents for spec in specs}
+            now = datetime.now(UTC)
+            dropped = [v for v in product.live_variants if v.face_value_cents not in keep]
+            for variant in dropped:
+                variant.deleted_at = now
+            if dropped:
+                async with _slug_conflict_as_error(self._session):
+                    await self._session.flush()
+            self._apply_face_values(product, specs)
+
+        self.refresh_display_fields(product)
+        async with _slug_conflict_as_error(self._session):
+            await self._session.flush()
+        return product
+
+    @staticmethod
+    def _require_unchanged_face_values(product: Product, specs: Sequence[FaceValueSpec]) -> None:
+        """A line naming an existing variant by id must carry that variant's face value.
+
+        An unknown id is ignored and the line is matched by value, as for goods.
+        """
+        by_id = {variant.id: variant for variant in product.variants}
+        for spec in specs:
+            existing = by_id.get(spec.id) if spec.id is not None else None
+            if existing is not None and existing.face_value_cents != spec.face_value_cents:
+                raise FaceValueImmutableError
+
+    @staticmethod
+    def _apply_face_values(product: Product, specs: Sequence[FaceValueSpec]) -> None:
+        """Make the live variants exactly the given face values; see `update_certificate`.
+
+        Matched by face value: the live row if there is one, else a withdrawn row with
+        that value (revived), else a new variant. Price is always the face value.
+        """
+        by_value: dict[int, ProductVariant] = {}
+        for variant in product.variants:
+            if variant.face_value_cents is None:
+                continue
+            # A live row wins over a withdrawn twin of the same value.
+            if variant.face_value_cents not in by_value or variant.deleted_at is None:
+                by_value[variant.face_value_cents] = variant
+        for sort_order, spec in enumerate(specs):
+            found = by_value.get(spec.face_value_cents)
+            if found is None:
+                found = ProductVariant()
+                product.variants.append(found)
+            variant = found
+            variant.deleted_at = None
+            variant.volume_ml = None
+            variant.shade = None
+            variant.gtin = None
+            variant.face_value_cents = spec.face_value_cents
+            variant.price_cents = spec.face_value_cents
+            variant.in_stock = spec.in_stock
+            variant.sort_order = sort_order
+        ProductService.refresh_display_fields(product)
 
     async def variant_prices(self, product_id: uuid.UUID) -> dict[uuid.UUID, int]:
         """What each of this product's variants costs right now, keyed by variant id.
@@ -1172,13 +1439,14 @@ class ProductService:
     async def _require_featured_slot(self) -> None:
         """Refuse a new pin while the home page already holds as many as it shows.
 
-        Counted over live products only — `soft_delete` unpins, but a row pinned before
-        that rule, or by hand in the database, must not hold a slot from nowhere.
+        Counted over live goods only — a certificate design never shows on the home page.
+        `soft_delete` unpins, but a row pinned before that rule, or by hand in the database,
+        must not hold a slot from nowhere.
         """
         pinned = await self._session.scalar(
             select(func.count())
             .select_from(Product)
-            .where(Product.is_featured.is_(True), Product.deleted_at.is_(None))
+            .where(Product.is_featured.is_(True), Product.deleted_at.is_(None), GOODS_ONLY)
         )
         if (pinned or 0) >= MAX_FEATURED_PRODUCTS:
             raise FeaturedLimitError
@@ -1195,8 +1463,11 @@ class ProductService:
         if await self._session.get(Category, category_id) is None:
             raise CategoryNotFoundError
 
-    async def soft_delete(self, product_id: uuid.UUID) -> Product:
-        product = await self.get_by_id(product_id)
+    async def soft_delete(
+        self, product_id: uuid.UUID, *, kind: ProductKind = ProductKind.PRODUCT
+    ) -> Product:
+        """Archive a product of `kind` (goods by default); the other kind is refused unwritten."""
+        product = await self.get_by_id(product_id, kind=kind)
         product.deleted_at = datetime.now(UTC)
         # A withdrawn product leaves the home page with the catalogue, and gives its slot
         # back: kept pinned, it would hold one of the three while showing nowhere, and the
@@ -1205,8 +1476,13 @@ class ProductService:
         product.is_featured = False
         return product
 
-    async def restore(self, product_id: uuid.UUID) -> Product:
-        """Undo a soft-delete. Mirrors what a catalog re-import already does by slug."""
+    async def restore(
+        self, product_id: uuid.UUID, *, kind: ProductKind = ProductKind.PRODUCT
+    ) -> Product:
+        """Undo a soft-delete. Mirrors what a catalog re-import already does by slug.
+
+        Only a product of `kind` (goods by default); the other kind is refused unwritten.
+        """
         result = await self._session.execute(
             select(Product)
             .where(Product.id == product_id)
@@ -1215,6 +1491,8 @@ class ProductService:
         product = result.scalar_one_or_none()
         if product is None:
             raise ProductNotFoundError
+        if product.kind is not kind:
+            raise ProductKindMismatchError
 
         product.deleted_at = None
         await self._session.flush()

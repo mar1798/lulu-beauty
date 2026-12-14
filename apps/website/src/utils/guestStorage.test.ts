@@ -78,4 +78,41 @@ describe('guestStorage', () => {
     expect(cart.lines).toEqual([])
     expect(wishlist.map(item => item.productId)).toEqual(['p1', 'p2'])
   })
+
+  it('флаг сертификата читается из хранилища, а у старых строк его нет', () => {
+    window.localStorage.setItem(
+      CART_KEY,
+      JSON.stringify({
+        cycleId: 'c1',
+        lines: [
+          { variantId: 'v1', productId: 'p1', quantity: 1 },
+          { variantId: 'v2', productId: 'p2', quantity: 1, isCertificate: true },
+          { variantId: 'v3', productId: 'p3', quantity: 1, isCertificate: 'yes' },
+        ],
+      })
+    )
+
+    expect(readGuestState().cart.lines).toEqual([
+      { variantId: 'v1', productId: 'p1', quantity: 1 },
+      { variantId: 'v2', productId: 'p2', quantity: 1, isCertificate: true },
+      { variantId: 'v3', productId: 'p3', quantity: 1 },
+    ])
+  })
+
+  it('дизайн сертификата в избранное не переносится', () => {
+    writeGuestCart({
+      cycleId: 'c1',
+      lines: [
+        { variantId: 'v1', productId: 'p1', quantity: 1 },
+        { variantId: 'v2', productId: 'design', quantity: 1, isCertificate: true },
+      ],
+    })
+
+    rescueGuestCart()
+
+    const { cart, wishlist } = readGuestState()
+
+    expect(cart.lines).toEqual([])
+    expect(wishlist.map(item => item.productId)).toEqual(['p1'])
+  })
 })

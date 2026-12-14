@@ -210,6 +210,11 @@ export interface IProductVariant {
    * У каждого объёма и тона свой. Виден только в админке и в микроразметке.
    */
   gtin?: string | null
+  /**
+   * Номинал варианта подарочного сертификата, в копейках (равен `priceCents`);
+   * `null` у обычного товара.
+   */
+  faceValueCents?: number | null
 }
 
 /**
@@ -274,6 +279,12 @@ export interface IProduct {
   categoryId: string | null
   inStock: boolean
   /**
+   * Вид товара: `GIFT_CERTIFICATE` - дизайн подарочного сертификата, у чьих
+   * вариантов есть `faceValueCents` вместо объёма и тона. Нет в ответе -
+   * обычный товар (`PRODUCT`).
+   */
+  kind?: 'PRODUCT' | 'GIFT_CERTIFICATE'
+  /**
    * Отмечен владельцем для героя главной — не больше трёх товаров сразу
    * (сверх того бэкенд отвечает `featured_limit_reached`).
    */
@@ -325,6 +336,8 @@ export interface IItemRowItem {
   productVolumeMl: number | null
   /** Тон — снимок, как и объём: это то, что покупатель выбрал. */
   productShade?: string | null
+  /** Номинал сертификата - снимок, как и тон; у обычного товара `null`. */
+  productFaceValueCents?: number | null
 }
 
 /**
@@ -462,6 +475,8 @@ export interface IOrder extends IDiscountFields {
    * (например, скидку, о снятии которой правка не предупредила).
    */
   revision: number
+  /** Подарочный сертификат, которым оплачена заявка (в резерве или уже потрачен); иначе `null`. */
+  certificate: IOrderCertificate | null
   /** Акции, в которых заявка участвует (живые участия), и подарки к ней. */
   promotions: IOrderPromotion[]
   gifts: IOrderGift[]
@@ -541,6 +556,8 @@ export interface IAdminOrderDraftLine {
   productBrand: string | null
   productVolumeMl: number | null
   productShade?: string | null
+  /** Номинал сертификата - снимок, как и тон; у обычного товара `null`. */
+  productFaceValueCents?: number | null
   priceCents: number
   quantity: number
 }
@@ -720,6 +737,9 @@ export interface IInputProps {
   /** Подпись клавиши ввода на экранной клавиатуре. */
   enterKeyHint?: 'enter' | 'done' | 'go' | 'next' | 'previous' | 'search' | 'send'
   maxLength?: number
+  /** Границы для `type="date"` и `number`: `YYYY-MM-DD` у даты. */
+  min?: string
+  max?: string
   disabled?: boolean
   required?: boolean
   readOnly?: boolean
@@ -763,6 +783,11 @@ export interface ITextareaProps {
 export interface IRichTextProps {
   /** HTML описания товара из `IProduct.descriptionHtml`. */
   html: string
+  /**
+   * Уровень, в который превращается подзаголовок `h2` из описания. По
+   * умолчанию 2; карточка, где свой заголовок уже `h2`, ставит 3.
+   */
+  headingLevel?: 2 | 3 | 4
 }
 
 export interface IRichTextEditorProps {
@@ -928,6 +953,8 @@ export interface ITextProps {
   tone?: ITone
   /** Обрезка в N строк — названия товаров в карточках. */
   clamp?: 1 | 2 | 3
+  /** Чтобы на текст можно было сослаться из `aria-labelledby`. */
+  id?: string
 }
 
 export interface IChipProps {
@@ -1618,6 +1645,7 @@ export interface ISearchFieldProps {
    * сказать нечем.
    */
   isBusy?: boolean
+  maxLength?: number
   /**
    * `false` - обёртка `div role="search"` вместо `<form>`: для поля внутри чужой
    * формы, где вложенный `<form>` невалиден. Enter при этом не отправляет
@@ -1999,6 +2027,10 @@ export interface ICheckoutFormProps {
    */
   promotions?: ICartPromotions
   code?: { code: string; discountCents: number } | null
+  /** Сертификат, которым оплатится заявка: строка «Оплачено сертификатом». */
+  certificate?: { code: string; amountCents: number } | null
+  /** «К переводу» с учётом сертификата; рисуется только вместе с `certificate`. */
+  transferCents?: number
   buildPromotionHref?: (slug: string) => string
   /** Поле промокода: над комментарием. Слот, потому что проверку кода ведёт страница. */
   promoCode?: ReactNode
@@ -2132,6 +2164,12 @@ export interface IItemRowProps {
    * складываться (2 → 3 → 4), а не пропадать под курсором.
    */
   isQuantityBusy?: boolean
+  /**
+   * Пояснение внутри строки, под метками: почему у позиции нет управления.
+   * Лежит в самой строке, а не соседом после неё, — иначе соседи удаления
+   * перестают быть строками.
+   */
+  note?: ReactNode
 }
 
 export interface IOrderCardProps {
@@ -2439,6 +2477,12 @@ export interface IAdminOrderEditLine extends Omit<IAdminOrderDraftLine, 'variant
   itemId: string | null
   /** `null` — объём с тех пор удалён из каталога насовсем; строка остаётся. */
   variantId: string | null
+  /**
+   * Строка заморожена: сертификат в оплаченной заявке. Количество и убрать её
+   * нельзя - выпущенные коды отзываются отдельно. Рисуется без счётчика и
+   * кнопки, с пояснением.
+   */
+  isFrozen?: boolean
 }
 
 /**
@@ -2665,6 +2709,11 @@ export interface IStatusSelectProps {
    * переход отклоняет — значит, и предлагать его не надо.
    */
   isEmpty?: boolean
+  /**
+   * Заявка из одних сертификатов: из «Выдана» её можно отменить (бэкенд это
+   * разрешает), потому что физически ничего не выдавалось.
+   */
+  isCertificatesOnly?: boolean
   disabled?: boolean
 }
 
@@ -3722,9 +3771,32 @@ export interface IPromoCode extends IOrderPromoCode {
   createdAt: string
 }
 
-/** Ответ `POST /cart/promo-code/check`: код работает, и вот что будет с суммой. */
+/** Что оказалось в едином поле ввода: промокод или подарочный сертификат. */
+export type PromoCodeCheckKind = 'PROMO_CODE' | 'CERTIFICATE'
+
+/** Сертификат из проверки: сколько покроет сейчас и до какого числа действует. */
+export interface ICertificateCheck {
+  code: string
+  amountCents: number
+  validUntil: string
+}
+
+/** Сертификат заявки: сколько он оплачивает от `totalCents` (сам итог не уменьшает). */
+export interface IOrderCertificate {
+  code: string
+  amountCents: number
+}
+
+/**
+ * Ответ `POST /cart/promo-code/check`: код работает, и вот что будет с суммой.
+ *
+ * `kind` говорит, что ввели. У промокода (`PROMO_CODE`) заполнен `code`, у сертификата
+ * (`CERTIFICATE`) - `certificate`, а `code` равен `null`, суммы тогда - корзины без акций.
+ */
 export interface IPromoCodeCheck {
-  code: IOrderPromoCode
+  kind: PromoCodeCheckKind
+  certificate: ICertificateCheck | null
+  code: IOrderPromoCode | null
   discountCents: number
   gifts: ICartGift[]
   cartTotalCents: number
@@ -3742,6 +3814,8 @@ export interface IOrderEditPreview {
   lostPromotions: IPromotionRef[]
   gainedPromotions: IPromotionRef[]
   totalCents: number
+  /** Сколько покроет сертификат запроса; у остальных правок `null` или нет. */
+  certificateCents?: number | null
 }
 
 export interface IGiftLineProps {
@@ -3783,9 +3857,16 @@ export interface IPromoCodeFieldProps {
   value: string
   onChange: (value: string) => void
   onApply: () => void
-  /** Применённый и проверенный код: показывается вместо поля. */
+  /** Применённый и проверенный промокод: показывается строкой над полем. */
   applied: { code: string; discountCents: number; description: string } | null
   onRemove: () => void
+  /**
+   * Применённый сертификат: вторая строка, у заявки он живёт в своём слоте рядом с
+   * промокодом. `null` - слот свободен, `undefined` - слота нет. Поле ввода уходит,
+   * когда заняты все слоты.
+   */
+  appliedCertificate?: { code: string; amountCents: number; description?: string } | null
+  onRemoveCertificate?: () => void
   /** Идёт проверка (на оформлении) или применение к поданной заявке. */
   isChecking?: boolean
   error?: string | null
@@ -3924,4 +4005,327 @@ export interface IPromotionDetailsProps {
   promotion: IPublicPromotion
   /** Куда ведёт кнопка под условиями: каталог, где акция и работает. */
   catalogHref: string
+}
+
+/** Один номинал сертификата: вариант, цена которого - сам номинал. */
+export interface ICertificateFaceValue {
+  /** Id варианта - именно его витрина кладёт в корзину. */
+  id: string
+  faceValueCents: number
+  inStock: boolean
+}
+
+/** Дизайн сертификата на витрине, как его отдаёт `GET /certificates`. */
+export interface IPublicCertificate {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  descriptionHtml: string | null
+  /** Меньший из номиналов. */
+  priceCents: number
+  /** Есть ли хоть один номинал в наличии. */
+  inStock: boolean
+  faceValues: ICertificateFaceValue[]
+  images: IProductImage[]
+}
+
+/** Переключатель номинала: радиогруппа, общая у карточки и страницы дизайна. */
+export interface IFaceValuePickerProps {
+  faceValues: ICertificateFaceValue[]
+  /** Выбранный номинал (id варианта); `null` - ничего не выбрано. */
+  selectedId: string | null
+  onSelect: (faceValueId: string) => void
+  /**
+   * Id элемента, чьё имя идёт перед словом «Номинал» в имени группы (название
+   * дизайна); без него группа подписана одним «Номинал».
+   */
+  labelledBy?: string
+}
+
+/** Страница дизайна сертификата: фото, описание, номиналы, действие. */
+export interface ICertificateDetailsProps {
+  certificate: IPublicCertificate
+  /** Выбранный номинал (id варианта); `null` - выбрать нечего. */
+  selectedId: string | null
+  onSelect: (faceValueId: string) => void
+  /** Слот под «В корзину»: знать про корзину виджету незачем. */
+  action?: ReactNode
+  /** Слот под действием: «как это работает» и подобное. */
+  note?: ReactNode
+}
+
+/** Состояние сертификата покупателя: считает сервер на момент ответа. */
+export type MyCertificateState = 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'SPENT'
+
+export type MyCertificateUseStatus = 'RESERVED' | 'USED' | 'RELEASED'
+
+/** Одно списание с сертификата: заявка, сумма и судьба резерва. */
+export interface IMyCertificateUse {
+  /** `null` у списания из чужой заявки (получателя): адреса её покупателю не отдают. */
+  orderId: string | null
+  /** Заявка принадлежит самому покупателю; ссылка на неё есть только у своей. */
+  isOwnOrder: boolean
+  amountCents: number
+  status: MyCertificateUseStatus
+  createdAt: string
+}
+
+/** Сертификат покупателя на странице «Промокоды» (`GET /me/certificates`). */
+export interface IMyCertificate {
+  id: string
+  code: string
+  faceValueCents: number
+  balanceCents: number
+  validFrom: string
+  validUntil: string
+  createdAt: string
+  /** Хранимый статус; для показа нужен `state`. */
+  status: 'ACTIVE' | 'REVOKED'
+  state: MyCertificateState
+  /** Название дизайна; `null`, если запись дизайна пропала. */
+  designName: string | null
+  /** Заявка, в которой куплен сертификат; `null`, если её удалили. */
+  sourceOrderId: string | null
+  uses: IMyCertificateUse[]
+  /** У дизайна есть шаблон: `GET /me/certificates/{id}/pdf` отдаст файл. */
+  pdfAvailable: boolean
+}
+
+export interface ICertificateCodeCardProps {
+  certificate: IMyCertificate
+  /** Копирование уходит наружу: буфер обмена и тост - дело сайта. */
+  onCopy?: (code: string) => void
+  /** Адрес заявки; `null` - заявка не своя или адрес неизвестен, строка остаётся без ссылки. */
+  buildOrderHref?: (orderId: string) => string | null
+  /** «Скачать PDF»: скачивание (запрос с токеном) - дело сайта. Кнопка есть только при `pdfAvailable`. */
+  onDownloadPdf?: (certificate: IMyCertificate) => void
+  /** Файл собирается: кнопка занята. */
+  isPdfBusy?: boolean
+}
+
+/** Карточка дизайна сертификата на странице «Сертификаты». */
+export interface ICertificateCardProps {
+  certificate: IPublicCertificate
+  /** Страница дизайна - `/catalog/{slug}`; на неё ведёт название. */
+  href: string
+  /** Выбранный номинал (id варианта); `null` - ничего не выбрано. */
+  selectedId: string | null
+  onSelect: (faceValueId: string) => void
+  /** Слот под «В корзину»: знать про корзину карточке незачем. */
+  action?: ReactNode
+  sizes?: ISizes
+  isPriority?: boolean
+}
+
+/** Дизайн сертификата для админки: `GET /admin/certificates/designs`. */
+export interface ICertificateDesign extends IPublicCertificate {
+  searchName: string | null
+  altNames: string[]
+  /** Заполнено у архивного дизайна; только список с `includeDeleted` его вернёт. */
+  deletedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** Строка списка номиналов в форме: `id` - у уже сохранённого (его сумма не меняется). */
+export interface ICertificateFaceValueInput {
+  id?: string
+  faceValueCents: number
+  inStock: boolean
+}
+
+export interface ICertificateDesignCreate {
+  name: string
+  slug: string
+  description?: string | null
+  descriptionHtml?: string | null
+  searchName?: string | null
+  altNames?: string[]
+  faceValues: ICertificateFaceValueInput[]
+}
+
+/** PATCH: пропущенное поле не меняется, `faceValues` заменяет список целиком. */
+export type ICertificateDesignUpdate = Partial<ICertificateDesignCreate>
+
+/* --- Админка: дизайны подарочных сертификатов --- */
+
+/**
+ * Строка списка номиналов в форме. Сохранённый номинал (`id`) неизменяем:
+ * сумма показана текстом, строку можно только убрать или переключить наличие.
+ * Новая строка (`id` нет) - поле «Номинал, сом».
+ */
+export interface IFaceValueRow {
+  /** Стабильный ключ строки в списке: у новой `id` ещё нет. */
+  key: string
+  /** Id варианта сохранённого номинала; у новой строки его нет. */
+  id?: string
+  /** Сумма сохранённого номинала, копейки; у новой строки - `null`. */
+  faceValueCents: number | null
+  /** Набранная сумма новой строки, в сомах. */
+  price: string
+  inStock: boolean
+}
+
+export interface IAdminFaceValuesEditorProps {
+  rows: IFaceValueRow[]
+  onChange: (rows: IFaceValueRow[]) => void
+  /** Ошибки строк, по порядку: показываются у поля своей строки. */
+  rowErrors?: (string | null)[]
+  /** Ошибка списка целиком («добавьте хотя бы один номинал»). */
+  error?: string | null
+}
+
+export interface IAdminTabsProps {
+  items: ILinkedLabel[]
+  /** Адрес текущей вкладки: она подсвечена и помечена `aria-current`. */
+  currentHref: string
+  /** Имя навигации для скринридера: «Разделы сертификатов». */
+  label: string
+}
+
+export interface IAdminCertificateDesignValues {
+  name: string
+  slug: string
+  /** HTML из редактора; пустая строка - «без описания». */
+  descriptionHtml: string
+  /** Короткое название для поиска; пустая строка - его нет. */
+  searchName: string
+  altNames: string[]
+  /** Весь список номиналов: сохранённые с `id`, новые без. Хотя бы один. */
+  faceValues: ICertificateFaceValueInput[]
+  /** Фото, выбранные при создании, по порядку: первое станет главным. Пусто при правке. */
+  images: IProductImageUpload[]
+}
+
+export interface IAdminCertificateDesignFormProps {
+  /** Редактирование; `undefined` - новый дизайн. */
+  design?: ICertificateDesign
+  onSubmit: (values: IAdminCertificateDesignValues) => void
+  isSubmitting?: boolean
+  error?: string | null
+  /** Галерея сохранённого дизайна; при создании фото копятся в форме. */
+  images?: IProductImage[]
+  onImagesUpload?: (uploads: IProductImageUpload[]) => void
+  onImageDelete?: (image: IProductImage) => void
+  onImagesArrange?: (arrangement: IProductImageArrangement[]) => void
+  isImageBusy?: boolean
+  imageError?: string | null
+  /** Слот под «В архив» / «Восстановить». */
+  footer?: ReactNode
+  /** Только просмотр (архивный дизайн): поля недоступны, «Сохранить» нет, фото без управления. */
+  isReadOnly?: boolean
+}
+
+export interface IAdminCertificateDesignsTableProps {
+  designs: ICertificateDesign[]
+  buildEditHref: (design: ICertificateDesign) => string
+  onArchive: (design: ICertificateDesign) => void
+  onRestore: (design: ICertificateDesign) => void
+  isLoading?: boolean
+  skeletonRows?: number
+  busyId?: string | null
+  emptyState?: ReactNode
+}
+
+/** Покупатель сертификата в реестре владельца; `null` у записи - аккаунта больше нет. */
+export interface IAdminCertificateBuyer {
+  id: string
+  name: string
+  phone: string
+}
+
+/** Строка реестра выпущенных сертификатов: `GET /admin/certificates`. */
+export interface IAdminCertificate extends IMyCertificate {
+  buyer: IAdminCertificateBuyer | null
+}
+
+/** Итог по всему реестру, а не по выбранным фильтрам. */
+export interface IAdminCertificatesSummary {
+  /** Сколько сертификатов действует сейчас. */
+  activeCount: number
+  /** Сумма остатков действующих - то, что магазин ещё должен погасить, копейки. */
+  outstandingCents: number
+}
+
+export interface IAdminCertificatePage extends IPage<IAdminCertificate> {
+  summary: IAdminCertificatesSummary
+}
+
+export interface IAdminIssuedCertificatesTableProps {
+  certificates: IAdminCertificate[]
+  /** Адрес заявки, в которой куплен сертификат; `null` - ссылки нет. */
+  buildOrderHref: (orderId: string) => string | null
+  /** Копирование уходит наружу: буфер обмена и тост - дело сайта. */
+  onCopy: (certificate: IAdminCertificate) => void
+  onExtend: (certificate: IAdminCertificate) => void
+  onRevoke: (certificate: IAdminCertificate) => void
+  isLoading?: boolean
+  skeletonRows?: number
+  busyId?: string | null
+  emptyState?: ReactNode
+}
+
+export interface IAdminCertificateExtendDialogProps {
+  isOpen: boolean
+  /** Код сертификата - в шапке окна. */
+  code: string
+  /** Выбранный последний день, `YYYY-MM-DD`; снаружи, чтобы окно не хранило черновик. */
+  value: string
+  onChange: (value: string) => void
+  /** Сегодня по магазину, `YYYY-MM-DD`: от него считаются границы выбора. */
+  today: string
+  isBusy?: boolean
+  /** Почему не продлилось (ответ сервера): остаётся в окне. */
+  error?: string | null
+  onSubmit: () => void
+  onClose: () => void
+}
+
+/** Какой из трёх текстов лежит в рамке шаблона PDF. */
+export type CertificateBoxKey = 'code' | 'faceValue' | 'expiry'
+
+export type CertificateBoxAlign = 'left' | 'center' | 'right'
+
+/**
+ * Рамка текста на шаблоне PDF. `x`, `y`, `w`, `h` - доли картинки от 0 до 1, начало в
+ * левом верхнем углу; `fontSize` - доля высоты картинки.
+ */
+export interface ICertificateBox {
+  x: number
+  y: number
+  w: number
+  h: number
+  fontSize: number
+  /** `#RRGGBB`. */
+  color: string
+  align: CertificateBoxAlign
+  bold: boolean
+}
+
+export type ICertificateBoxes = Record<CertificateBoxKey, ICertificateBox>
+
+/** Шаблон PDF дизайна: `GET /admin/certificates/designs/{id}/template`. */
+export interface ICertificateTemplate {
+  imageUrl: string
+  widthPx: number
+  heightPx: number
+  boxes: ICertificateBoxes
+}
+
+export interface IAdminCertificateTemplateEditorProps {
+  /** `null` - шаблона ещё нет: редактор предлагает загрузить картинку. */
+  template: ICertificateTemplate | null
+  /** Загрузка или замена картинки; рамки при замене сохраняются. */
+  onUploadImage: (file: File) => void
+  onSaveBoxes: (boxes: ICertificateBoxes) => void
+  /** «Пример PDF»: сайт скачивает файл с токеном. */
+  onPreview: () => void
+  onDelete: () => void
+  /** Идёт запрос: всё недоступно. */
+  isBusy?: boolean
+  isPreviewing?: boolean
+  error?: string | null
+  /** Архивный дизайн: рамки и картинка только на просмотр. */
+  isReadOnly?: boolean
 }

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.catalog.brands import require_description, require_names
 from app.catalog.gtin import MAX_RAW_GTIN_LENGTH
+from app.catalog.models import ProductKind
 from app.catalog.rich_text import html_to_text
 from app.catalog.shades import ShadeLabel, normalize_shade
 from app.common.limits import (
@@ -127,6 +128,8 @@ class ProductVariantResponse(CamelModel):
     in_stock: bool
     # The barcode (`catalog/gtin.py`); None until the owner fills it in.
     gtin: str | None = None
+    # The face value of a certificate design's variant (equal to `price_cents`); None on goods.
+    face_value_cents: int | None = None
 
 
 class ProductVariantRequest(CamelModel):
@@ -343,6 +346,9 @@ class ProductResponse(CamelModel):
     volume_ml: int | None
     category_id: uuid.UUID | None
     in_stock: bool
+    # `GIFT_CERTIFICATE` for a certificate design, whose variants carry `face_value_cents`
+    # instead of a volume or shade; the site renders such a page differently.
+    kind: ProductKind = ProductKind.PRODUCT
     # Pinned by the owner to the home page's hero (at most `MAX_FEATURED_PRODUCTS`).
     is_featured: bool
     # What the variants' shades are called on the page — "Тон", "Цвет" (see `ShadeLabel`).

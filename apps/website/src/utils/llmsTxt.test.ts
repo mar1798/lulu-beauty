@@ -117,3 +117,17 @@ describe('llms.txt', () => {
     expect(odd).toContain(`- [A\\[b\\]c](${SITE}/brands/abc)`)
   })
 })
+
+describe('llms.txt: сертификаты', () => {
+  it('без витрины - ни строки, ни ссылки на /certificates', () => {
+    expect(text).not.toContain('/certificates')
+    expect(buildLlmsTxt({ ...INPUT, hasCertificates: false })).not.toContain('/certificates')
+  })
+
+  it('с витрины - одна строка с абсолютной ссылкой', () => {
+    const withCertificates = buildLlmsTxt({ ...INPUT, hasCertificates: true })
+
+    expect(withCertificates.match(/\/certificates/gu)).toHaveLength(1)
+    expect(linkUrls(withCertificates)).toContain(`${SITE}/certificates`)
+  })
+})

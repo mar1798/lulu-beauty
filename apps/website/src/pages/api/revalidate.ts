@@ -61,7 +61,7 @@ const PROMOTION_PATH = /^\/promotions\/[a-z0-9]+(?:-[a-z0-9]+)*$/
 const BRAND_PATH = /^\/brands\/[a-z0-9]+(?:-[a-z0-9]+)*$/
 /** Страница категории (`/catalog/category/<slug>`, `SEO_PLAN.md` 3.1): тот же `SLUG_PATTERN`. */
 const CATEGORY_PATH = /^\/catalog\/category\/[a-z0-9]+(?:-[a-z0-9]+)*$/
-const STATIC_PATHS = new Set(['/', '/catalog', '/brands'])
+const STATIC_PATHS = new Set(['/', '/catalog', '/brands', '/certificates'])
 
 const isPublicPath = (path: string): boolean =>
   STATIC_PATHS.has(path) ||

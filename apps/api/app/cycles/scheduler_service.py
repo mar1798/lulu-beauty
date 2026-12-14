@@ -9,12 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.cart.models import Cart, CartItem
-from app.catalog.models import Product
+from app.catalog.models import Product, ProductKind
+from app.certificates.redemption import paid_by_certificates_cents
 from app.common.limits import MAX_WISHLIST_ITEMS
 from app.cycles.models import CycleStatus, OrderCycle
 from app.cycles.reminders import REMINDER_STAGES, WIDEST_REMINDER_WINDOW
 from app.cycles.service import CycleAlreadyClosedError, CycleNotFoundError
-from app.orders.models import CANCELLED_STATUSES, UNFULFILLED_AFTER, Order, OrderStatus
+from app.orders.models import CANCELLED_STATUSES, UNFULFILLED_AFTER, Order, OrderItem, OrderStatus
 from app.wishlist.models import WishlistItem
 
 
@@ -43,12 +44,15 @@ class CartRescue:
     `saved` counts the products that are in their wishlist now — including any that were
     already there, because "3 товара сохранены" has to match the three they had in the
     cart, not the subset that happened to be new. `dropped` is the overflow past
-    MAX_WISHLIST_ITEMS, which the message owes them honestly.
+    MAX_WISHLIST_ITEMS, which the message owes them honestly. `certificates` counts the
+    gift-certificate lines the cart held: they are never saved, but a mixed cart's message
+    owes the customer a word about them.
     """
 
     user_id: uuid.UUID
     saved: int
     dropped: int
+    certificates: int
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,11 @@ class CycleClosure:
     cycle: OrderCycle
     orders_count: int
     total_cents: int
+    # The part of `total_cents` that is gift certificates: money, but nothing to buy.
+    certificates_cents: int
+    # What gift certificates paid of `total_cents`: a payment, not a discount, so the total
+    # stays and «К переводу» is the total less this.
+    paid_by_certificate_cents: int
     rescued_carts: list[CartRescue]
 
 
@@ -310,15 +319,19 @@ class CycleSchedulerService:
 
     async def _abandoned_products(
         self, cart_ids: list[uuid.UUID]
-    ) -> dict[uuid.UUID, list[uuid.UUID]]:
-        """Live products per cart, in the order they'd be saved.
+    ) -> tuple[dict[uuid.UUID, list[uuid.UUID]], dict[uuid.UUID, int]]:
+        """Live products per cart, in the order they'd be saved, and the certificate lines.
 
         Discontinued ones are left out for the same reason the cart response and checkout
         leave them out: they are already not part of the cart the customer can see, so
         neither moving nor counting them would mean anything to them.
+
+        Certificate designs are never saved to a wishlist, so they are only counted per cart
+        (second value). Their lines are still deleted with the rest of the cart, and a cart
+        holding only certificates produces no rescue, so no "moved to wishlist" note.
         """
         result = await self._session.execute(
-            select(CartItem.cart_id, CartItem.product_id)
+            select(CartItem.cart_id, CartItem.product_id, Product.kind)
             .join(Product, Product.id == CartItem.product_id)
             .where(CartItem.cart_id.in_(cart_ids), Product.deleted_at.is_(None))
             # Only decides who survives the MAX_WISHLIST_ITEMS cut, which all but never
@@ -326,14 +339,18 @@ class CycleSchedulerService:
             .order_by(Product.name)
         )
         by_cart: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
-        for cart_id, product_id in result.all():
-            by_cart[cart_id].append(product_id)
-        return by_cart
+        certificates: dict[uuid.UUID, int] = defaultdict(int)
+        for cart_id, product_id, kind in result.all():
+            if kind == ProductKind.PRODUCT:
+                by_cart[cart_id].append(product_id)
+            else:
+                certificates[cart_id] += 1
+        return by_cart, certificates
 
     async def _save_to_wishlists(
         self, user_by_cart: dict[uuid.UUID, uuid.UUID]
     ) -> list[CartRescue]:
-        by_cart = await self._abandoned_products(list(user_by_cart))
+        by_cart, certificate_lines = await self._abandoned_products(list(user_by_cart))
         result = await self._session.execute(
             select(WishlistItem.user_id, WishlistItem.product_id).where(
                 WishlistItem.user_id.in_(list(user_by_cart.values()))
@@ -364,14 +381,37 @@ class CycleSchedulerService:
                     saved += 1
                 else:
                     dropped += 1
-            rescues.append(CartRescue(user_id=user_id, saved=saved, dropped=dropped))
+            rescues.append(
+                CartRescue(
+                    user_id=user_id,
+                    saved=saved,
+                    dropped=dropped,
+                    certificates=certificate_lines.get(cart_id, 0),
+                )
+            )
 
         await self._session.flush()
         return rescues
 
     async def _tally(self, cycle: OrderCycle, rescued: list[CartRescue]) -> CycleClosure:
         """What the owner now has to buy. Cancelled orders are excluded — they're the one
-        thing on the list that isn't going to be purchased."""
+        thing on the list that isn't going to be purchased. The total keeps gift certificates
+        (real money), and reports them apart so the message can say they are not bought."""
+        # price × qty is what a certificate is paid at: no line discount is allowed on one, no
+        # promotion matches it, and order/cart-wide discounts come off goods only.
+        certificates_cents = (
+            await self._session.execute(
+                select(
+                    func.coalesce(func.sum(OrderItem.product_price_cents * OrderItem.quantity), 0)
+                )
+                .join(Order, Order.id == OrderItem.order_id)
+                .where(
+                    Order.cycle_id == cycle.id,
+                    Order.status.notin_(CANCELLED_STATUSES),
+                    OrderItem.product_face_value_cents.is_not(None),
+                )
+            )
+        ).scalar_one()
         row = (
             await self._session.execute(
                 select(
@@ -381,7 +421,16 @@ class CycleSchedulerService:
             )
         ).one()
         return CycleClosure(
-            cycle=cycle, orders_count=row[0], total_cents=row[1], rescued_carts=rescued
+            cycle=cycle,
+            orders_count=row[0],
+            total_cents=row[1],
+            certificates_cents=int(certificates_cents),
+            paid_by_certificate_cents=await paid_by_certificates_cents(
+                self._session,
+                Order.cycle_id == cycle.id,
+                Order.status.notin_(CANCELLED_STATUSES),
+            ),
+            rescued_carts=rescued,
         )
 
     async def _activate_next_upcoming(self, now: datetime) -> None:

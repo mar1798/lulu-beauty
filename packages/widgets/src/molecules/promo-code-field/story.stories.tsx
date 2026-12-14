@@ -42,6 +42,26 @@ Applied.args = {
   applied: { code: 'K7M2XQ9R', discountCents: 52_000, description: 'Скидка 15%' },
 }
 
+/** Сертификат в своём слоте: поле остаётся для промокода. */
+export const AppliedCertificate = Template.bind({})
+AppliedCertificate.parameters = Default.parameters
+AppliedCertificate.args = {
+  ...feedPromoCodeField(),
+  appliedCertificate: {
+    code: 'GIFT-ABCD-EFGH',
+    amountCents: 150_000,
+    description: 'До 12.03.2027',
+  },
+}
+
+/** Оба слота заняты: один промокод и один сертификат, ввода нет. */
+export const BothApplied = Template.bind({})
+BothApplied.parameters = Default.parameters
+BothApplied.args = {
+  ...AppliedCertificate.args,
+  applied: { code: 'K7M2XQ9R', discountCents: 52_000, description: 'Скидка 15%' },
+}
+
 export const Mobile = Template.bind({})
 Mobile.parameters = { layout: 'fullscreen', viewport: { defaultViewport: 'mobile1' } }
 Mobile.args = Default.args

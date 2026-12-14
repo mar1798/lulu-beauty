@@ -15,11 +15,13 @@ export const Text: FC<ITextProps & IBasicStyling> = ({
   weight = 'regular',
   tone = 'primary',
   clamp,
+  id,
   className,
 }) =>
   createElement(
     as,
     {
+      id,
       className: clsx(
         styles.container,
         styles.size[size],

@@ -11,12 +11,15 @@ from app.cart.schemas import (
     UpdateCartItemRequest,
 )
 from app.cart.service import (
+    CartEmptyError,
     CartItemNotFoundError,
     CartService,
     GuestCartCycleChangedError,
     NoActiveCycleError,
     ProductNotFoundError,
 )
+from app.catalog.certificate_sale import CertificatesNotOnSaleError
+from app.certificates.redemption import CertificateError
 from app.db import get_session
 from app.promotions.code_errors import PromoCodeError
 from app.promotions.code_schemas import PromoCodeCheckRequest, PromoCodeCheckResponse
@@ -48,15 +51,21 @@ async def check_promo_code(
     session: AsyncSession = Depends(get_session),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> PromoCodeCheckResponse:
-    """Validate a promo code against the signed-in customer's cart, before checkout.
+    """Validate what was typed in the one code field against the signed-in customer's cart.
 
-    A code that is not theirs answers `promo_code_not_found`, exactly like one that does
-    not exist.
+    A string that reads as a gift certificate's code (`GIFT` prefix, however it is spelled)
+    is a certificate: `kind` CERTIFICATE and what it would cover. Anything else is a promo
+    code; one that is not theirs answers `promo_code_not_found`, exactly like one that does
+    not exist. A promo code on a cart of certificates only is `promo_code_goods_only`.
     """
     try:
         return await CartService(session).check_promo_code(current_user.id, body.code)
-    except PromoCodeError as error:
+    except (PromoCodeError, CertificateError) as error:
         raise HTTPException(error.status_code, error.code) from error
+    except NoActiveCycleError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "no_active_cycle") from error
+    except CartEmptyError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "cart_is_empty") from error
 
 
 @router.post("/merge", response_model=CartResponse)
@@ -91,6 +100,8 @@ async def add_item(
         raise HTTPException(status.HTTP_409_CONFLICT, "no_active_cycle") from error
     except ProductNotFoundError as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except CertificatesNotOnSaleError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "certificates_not_on_sale") from error
 
     await session.commit()
     return cart

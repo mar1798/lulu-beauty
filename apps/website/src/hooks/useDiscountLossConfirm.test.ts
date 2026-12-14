@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { IOrder, IOrderItem } from 'widgets/types'
+import type { ICartPromotions, IOrder, IOrderItem } from 'widgets/types'
 import { previewMyOrderEdit } from '@/services/endpoints/orders'
 import {
+  certificateLoss,
+  checkoutCertificateLoss,
   discountLoss,
   linesOfVariants,
   lostPromotions,
@@ -66,6 +68,7 @@ const order = (overrides: Partial<IOrder> = {}): IOrder => ({
   totalCents: 200_000,
   subtotalCents: 200_000,
   revision: 1,
+  certificate: null,
   promotions: [],
   gifts: [],
   promoItemsDiscountCents: 0,
@@ -190,5 +193,129 @@ describe('lostPromotions', () => {
     preview.mockRejectedValue(new Error('network'))
 
     expect(await lostPromotions(withPromotion(), [{ itemId: 'a', quantity: 0 }])).toEqual([])
+  })
+})
+
+describe('certificateLoss', () => {
+  const held = (): IOrder =>
+    order({
+      promotions: [
+        {
+          id: 'op',
+          promotionId: 'p1',
+          promoCodeId: null,
+          isPromoCode: false,
+          title: 'Весна',
+          discountCents: 100,
+        },
+      ],
+      gifts: [
+        {
+          id: 'g',
+          orderPromotionId: 'op',
+          kind: 'PRODUCT',
+          title: 'Тушь',
+          imageUrl: null,
+          productId: null,
+          variantId: null,
+          quantity: 1,
+        },
+      ],
+    })
+
+  it('молчит, когда терять нечего', () => {
+    expect(certificateLoss(order({ items: [line('a', 'Balm')] }), [])).toBeNull()
+  })
+
+  it('называет акцию, её подарок и скидки владельца - на заявку и на любую строку', () => {
+    const text = certificateLoss({ ...held(), discountKind: 'PERCENT', discountValue: 10 }, [
+      { promotionId: 'p1', title: 'Весна' },
+    ])
+
+    expect(text).toBe(
+      'Будут сняты: акция «Весна», подарок «Тушь», скидка 10% на всю заявку, ' +
+        'скидка 500 сом на «Serum». С сертификатом акции и скидки не действуют, промокод останется'
+    )
+  })
+
+  it('подарок акции, которая остаётся, не называет', () => {
+    expect(certificateLoss({ ...held(), items: [line('a', 'Balm')] }, [])).toBeNull()
+  })
+})
+
+describe('checkoutCertificateLoss', () => {
+  const promotions = (): ICartPromotions => ({
+    applied: [
+      {
+        promotionId: 'p1',
+        slug: 'spring',
+        title: 'Весна',
+        discountCents: 100,
+        gifts: [
+          {
+            kind: 'PRODUCT',
+            title: 'Тушь',
+            imageUrl: null,
+            productId: null,
+            variantId: null,
+            quantity: 1,
+          },
+        ],
+      },
+    ],
+    hints: [],
+    gifts: [],
+    itemsDiscountCents: 100,
+    orderDiscountCents: 0,
+    discountCents: 100,
+    payableCents: 0,
+  })
+
+  it('молчит для корзины без акций', () => {
+    expect(checkoutCertificateLoss({ ...promotions(), applied: [] })).toBeNull()
+  })
+
+  it('называет акцию и подарок', () => {
+    expect(checkoutCertificateLoss(promotions())).toBe(
+      'Не будут действовать: акция «Весна», подарок «Тушь». Заявка с сертификатом акций не получает, промокод останется'
+    )
+  })
+
+  it('подарки акций называет независимо от промокода', () => {
+    expect(checkoutCertificateLoss(promotions())).toBe(
+      'Не будут действовать: акция «Весна», подарок «Тушь». Заявка с сертификатом акций не получает, промокод останется'
+    )
+  })
+})
+
+describe('lostPromotions для сертификата', () => {
+  it('спрашивает сервер про certificateCode', async () => {
+    const preview = vi.mocked(previewMyOrderEdit)
+
+    preview.mockReset()
+    preview.mockResolvedValue({
+      lostPromotions: [{ promotionId: 'p1', title: 'Весна' }],
+      gainedPromotions: [],
+      totalCents: 0,
+      certificateCents: 100,
+    })
+
+    const held = order({
+      promotions: [
+        {
+          id: 'op',
+          promotionId: 'p1',
+          promoCodeId: null,
+          isPromoCode: false,
+          title: 'Весна',
+          discountCents: 1,
+        },
+      ],
+    })
+
+    expect(await lostPromotions(held, [{ certificateCode: 'GIFT-AAAA-BBBB' }])).toEqual([
+      { promotionId: 'p1', title: 'Весна' },
+    ])
+    expect(preview).toHaveBeenCalledWith('order', 1, { certificateCode: 'GIFT-AAAA-BBBB' })
   })
 })

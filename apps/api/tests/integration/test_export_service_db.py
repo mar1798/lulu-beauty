@@ -1,12 +1,18 @@
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 
+import pytest
+from openpyxl import load_workbook
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.cart.service import CartService
+from app.catalog.labels import product_label
 from app.catalog.models import Product
-from app.export.service import ExportService
+from app.catalog.results import FaceValueSpec
+from app.catalog.service import ProductService
+from app.export.service import CERTIFICATE_MARK, ExportService
 from app.orders.models import OrderStatus
 from app.orders.service import OrdersService
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
@@ -154,3 +160,44 @@ async def test_checklist_rows_leave_cancelled_orders_out(db_session: AsyncSessio
     assert [(row.quantity, row.unit_price_cents) for row in rows] == [(2, 1000)]
     # The checklist links each row to the product page by its live slug.
     assert rows[0].product_slug == product.slug
+
+
+@pytest.mark.usefixtures("certificates_on_sale")
+async def test_the_order_sheet_marks_a_certificate_line_and_leaves_goods_alone(
+    db_session: AsyncSession,
+) -> None:
+    face = 500_000
+    user = await make_user(db_session)
+    cycle = await make_cycle(db_session)
+    design = await ProductService(db_session).create_certificate(
+        name="Весна", slug="gift", face_values=[FaceValueSpec(face_value_cents=face)]
+    )
+    branded = await make_product(
+        db_session, name="Serum", slug="serum", price_cents=100_000, brand="Brand"
+    )
+    brandless = await make_product(db_session, name="Шампунь", slug="shampoo", price_cents=50_000)
+    cart = CartService(db_session)
+    await cart.add_item(user.id, variant_id(branded), 2)
+    await cart.add_item(user.id, variant_id(brandless), 1)
+    await cart.add_item(user.id, design.live_variants[0].id, 3)
+    await OrdersService(db_session).checkout(user.id, note=None)
+    label = product_label("Весна", None, None, face)
+
+    content, _ = await ExportService(db_session).export_orders(cycle.id)
+
+    rows = list(load_workbook(BytesIO(content)).active.iter_rows(values_only=True))  # type: ignore[union-attr]
+    body = rows[1:-1]
+    by_name = {row[0]: row for row in body}
+    assert by_name["Serum"][1:] == ("Brand", 2, 1000.0, 2000.0)
+    assert by_name["Шампунь"][1:] == ("-", 1, 500.0, 500.0)
+    assert by_name[label][1:] == (CERTIFICATE_MARK, 3, 5000.0, 15000.0)
+    # Certificate lines go last, as a group, even though "Весна" sorts before "Шампунь".
+    assert body[-1][0] == label
+    assert rows[-1][4] == 2000.0 + 500.0 + 15000.0
+
+    content, _ = await ExportService(db_session).export_orders(cycle.id, include_prices=False)
+
+    rows = list(load_workbook(BytesIO(content)).active.iter_rows(values_only=True))  # type: ignore[union-attr]
+    body = rows[1:-1]
+    assert body[-1] == (label, CERTIFICATE_MARK, 3)
+    assert {row[0]: row for row in body}["Serum"] == ("Serum", "Brand", 2)

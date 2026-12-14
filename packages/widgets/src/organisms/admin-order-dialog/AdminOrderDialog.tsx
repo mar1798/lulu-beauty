@@ -19,6 +19,7 @@ import { ItemRow } from '../../molecules/item-row'
 import { ITEM_FORMS } from '../../molecules/order-card'
 import { formatDate } from '../../utils/datetime'
 import { pluralize } from '../../utils/plural'
+import { lineName } from '../../utils/variants'
 import { adminOrderNumber } from '../admin-orders-table'
 import { Modal } from '../modal'
 import { ProductPicker } from '../product-picker'
@@ -71,6 +72,7 @@ const asItem = (line: IAdminOrderDraftLine): IItemRowItem => ({
   productVolumeMl: line.productVolumeMl,
   // Без тона две строки одной помады в черновике выглядели бы одинаково.
   productShade: line.productShade ?? null,
+  productFaceValueCents: line.productFaceValueCents ?? null,
 })
 
 export const AdminOrderDialog: FC<IAdminOrderDialogProps & IBasicStyling> = ({
@@ -216,7 +218,7 @@ export const AdminOrderDialog: FC<IAdminOrderDialogProps & IBasicStyling> = ({
                   onRemove={() => {
                     onRemove(line.variantId)
                   }}
-                  removeLabel={`Убрать из заявки: ${line.productName}`}
+                  removeLabel={`Убрать из заявки: ${lineName(line)}`}
                   isBusy={isBusy}
                   isQuantityBusy={isBusy}
                 />

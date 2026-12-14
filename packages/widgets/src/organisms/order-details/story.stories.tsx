@@ -112,6 +112,17 @@ WithPromoCodeField.args = {
   promoCode: <PromoCodeField {...feedPromoCodeField()} />,
 }
 
+/** Заявку оплачивает сертификат: строка оплаты и «К переводу» под итогом. */
+export const WithCertificate = Template.bind({})
+WithCertificate.parameters = { layout: 'centered' }
+WithCertificate.args = {
+  ...feedOrderDetails(),
+  order: feedOrder({
+    isEditable: false,
+    certificate: { code: 'GIFT-ABCD-EFGH', amountCents: 100_000 },
+  }),
+}
+
 export const WithPromotionsMobile = Template.bind({})
 WithPromotionsMobile.parameters = { layout: 'fullscreen', viewport: { defaultViewport: 'mobile1' } }
 WithPromotionsMobile.args = WithPromotions.args

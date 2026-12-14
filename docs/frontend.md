@@ -24,15 +24,15 @@ vanilla-extract plugin wired in here is the webpack one. **Don't drop that flag.
 
 ## Pages
 
-| Group         | Pages                                                                                                                                                                                                                                                                                         | Rendering                                                            |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                       | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
-| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                            | Static shell, client-rendered data                                   |
-| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                    | Static shell, client-rendered data                                   |
-| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                    | Static                                                               |
-| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}` | Static, gated on the client                                          |
-| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                  | Static                                                               |
-| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                     | `getServerSideProps`, per request                                    |
+| Group         | Pages                                                                                                                                                                                                                                                                                                                                                       | Rendering                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Public        | `index`, `catalog/index`, `catalog/[slug]`, `catalog/category/[slug]`, `brands/index`, `brands/[slug]`, `promotions/[slug]`, `certificates`, `privacy`, `delivery`, `about`, `contacts`                                                                                                                                                                     | SSG + ISR (`privacy`, `delivery`, `about`, `contacts` are plain SSG) |
+| Behind login  | `checkout`, `orders/index`, `orders/[id]`, `promocodes`, `account`                                                                                                                                                                                                                                                                                          | Static shell, client-rendered data                                   |
+| Guest or user | `cart`, `wishlist` — a guest's lives in the browser (`utils/guestStorage`)                                                                                                                                                                                                                                                                                  | Static shell, client-rendered data                                   |
+| Auth          | `login` — **this is the registration too**                                                                                                                                                                                                                                                                                                                  | Static                                                               |
+| Owner-only    | `admin/index`, `admin/products/{index,add,[id]}`, `admin/categories`, `admin/brands`, `admin/import`, `admin/cycles`, `admin/orders`, `admin/checklist`, `admin/users`, `admin/promotions/{index,add,[id]}`, `admin/banners/{index,news/add,news/[id]}`, `admin/promo-codes/{index,add,[id]}`, `admin/certificates/{index,issued,designs/add,designs/[id]}` | Static, gated on the client                                          |
+| Errors        | `404`, `500`                                                                                                                                                                                                                                                                                                                                                | Static                                                               |
+| Crawlers      | `sitemap.xml`, `llms.txt`                                                                                                                                                                                                                                                                                                                                   | `getServerSideProps`, per request                                    |
 
 `delivery`, `about` and `contacts` are the trust pages (`SEO_PLAN.md`, phase 5): static text
 on the `InfoTemplate` widget, wrapped by `components/InfoPage.tsx` (meta, breadcrumbs and their
@@ -124,7 +124,7 @@ the old one and concluded it had not saved.
 So the admin invalidates explicitly. `pages/api/revalidate.ts` takes `{"paths": [...]}`,
 checks the caller's role through `/users/me` (the route sits on the public domain, and a
 logged-in customer is not enough), resets `staticData`, and calls `res.revalidate` on each
-path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/catalog/<slug>`,
+path. Paths are checked against a closed list — `/`, `/catalog`, `/brands`, `/certificates`, `/catalog/<slug>`,
 `/catalog/category/<slug>`, `/brands/<slug>`, `/promotions/<slug>` — because
 revalidating costs a fetch and a render, and the slug shape matches the backend's
 `SLUG_PATTERN`. The paths are rebuilt in parallel, and a failure on one doesn't stop the rest;
@@ -267,7 +267,7 @@ Client-side fetching is [SWR](https://swr.vercel.app/), configured globally in `
   subscription only exists while a user is cached) and so is `/login` itself, and `/api/auth/*`
   (`target: 'next'`) never signals: a 401 from `/api/auth/me` means "guest", not an expiry.
 - `src/services/endpoints/*` — one module per domain (`catalog`, `auth`, `cart`, `wishlist`,
-  `orders`, `admin`, `cycles`, `export`, `promotions`). **All API calls go through these** — never a raw
+  `orders`, `admin`, `cycles`, `export`, `promotions`, `banners`, `promoCodes`, `certificates`). **All API calls go through these** — never a raw
   `fetch` in a page.
 - `src/services/swrKeys.ts` — **every** SWR key is defined here as a tuple tagged with a string
   first element. Tags exist so all filter/page variants can be invalidated at once:
@@ -315,6 +315,20 @@ Rules: [domain.md](domain.md#promotions). The site side:
   image is the desktop banner or else the mobile one. See [seo.md](seo.md).
 - `pages/promocodes.tsx` — the customer's codes (`GET /me/promo-codes`, key `promoCodesKey(userId)`),
   usable ones first, as `PromoCodeCard`s with copy-to-clipboard. `noindex`, in `robots.txt`.
+  Below them, a section «Подарочные сертификаты» with the buyer's certificates (`GET /me/certificates`,
+  key `myCertificatesKey(userId)`, `listMyCertificates` in `endpoints/certificates.ts`) as
+  `CertificateCodeCard`s, same copy handler and toast. It renders only when the list is non-empty (or its
+  load failed: an `Alert` with «Повторить» inside the section, scope `certificates.load`), so a customer
+  without certificates sees the page unchanged; the two section headings appear only when both sections
+  do, and the «Промокодов пока нет» empty state shows only when there are neither codes nor certificates.
+  A use's order is linked only when the API marks it `isOwnOrder` and sends an `orderId` (a recipient may have
+  spent the certificate from their own order, which the buyer cannot open; the id is then null); the «Куплен в заявке»
+  link follows `sourceOrderId`. Use rows are labelled «Списано» / «Зарезервировано» / «Возвращено», and the validity
+  reads «Действует до» while the certificate is active, «Действовал до» once expired, «до {date}» for spent or revoked.
+  A card shows «Скачать PDF» only for an active certificate whose design has a template (`pdfAvailable`):
+  `downloadMyCertificatePdf` fetches the blob through the proxy (the bearer comes from the httpOnly cookie, so a bare
+  link would not carry it; a failure is a toast, scope `certificates.pdf`) and `saveBlob` hands it to the browser. No CSP
+  change: a blob download and a same-origin fetch load nothing new.
   It is in the account navigation (`layouts/accountNavigation.ts`, between «Мои заявки» and
   «Профиль») and the footer, but not the header menu.
 - `pages/catalog/index.tsx` — the `PromoCarousel` goes into `CatalogTemplate`'s `banner` slot,
@@ -372,17 +386,44 @@ the cart (checking needs a sign-in; the guest's `/cart` shows promotions, gifts 
 «Применить» button beside the input, the customer's `ACTIVE` codes as a quick-pick, and the
 «Все мои промокоды» link only when that quick-pick has something in it.
 
+**One field, two slots.** The same input takes a promo code or a gift certificate (the page
+«Промокоды» says: one promo code and one certificate per order). At checkout the check answers
+`kind`, and `usePromoCode` keeps the promo code in `applied` and the certificate in `certificate`
+(`utils/promoCodeCheck.ts` narrows `IPromoCodeCheck` on `kind` into `IPromoCheck` /
+`ICertificateCodeCheck` — never read `check.code.code` without it, `code` is `null` for a
+certificate). Both can be held at once; `remove` takes off the promo code, `removeCertificate` the
+certificate, and a change of the cart re-checks both. `checkout(note, promoCode, certificateCode)`
+sends both slots. `PromoCodeField` shows a second row «Сертификат …» with «Снять» (`appliedCertificate`
+`undefined` means the page has no certificate slot, `null` a free one), `CheckoutForm` and
+`OrderDetails` show «Оплачено сертификатом …» and «К переводу». At checkout the sums are an
+estimate (`checkoutAmounts`: with a certificate the cart's promotions are dropped, only the
+promo code's discount stays); the server counts the real amount. On a placed order
+`useOrderPromoCode` routes a `GIFT-XXXX-XXXX`-shaped string (`isCertificateShaped`) to
+`POST /orders/{id}/certificate` and the rest to `/promo-code`; «Снять» is
+`DELETE /orders/{id}/certificate?revision=` without a confirmation. Applying one first asks
+through `useCertificateLossConfirm` (the promotions, gifts and owner discounts it will take off,
+see `useDiscountLossConfirm` below); at checkout `useCheckoutCertificateConfirm` does the same
+for the cart's promotions.
+
 **Hooks worth knowing**
 
 - `usePromoCode(signature, waitForCart)` — input, `POST /cart/promo-code/check`, and a re-check
   whenever the cart's composition (`signature`) changes, so the customer never sees a discount
-  the order will not give. The accepted answer is kept whole (`applied`); a code that stops
-  fitting is dropped and the reason stays in `error`. It reserves nothing — only `checkout`
-  does. The «Ваши промокоды» picker passes a code to `apply(code)`.
+  the order will not give. The field is one but the slots are two: the answer's `kind` puts a
+  promo code into `applied` and a certificate into `certificate`, both held at once; a new code
+  of a kind replaces the old one. Each slot is re-checked and dropped on its own (a refusal
+  leaves the reason in `error`), and a slot left alone by «Убрать» / `removeCertificate` /
+  `apply` is still re-checked against the new cart. It reserves nothing — only `checkout` does.
+  The «Ваши промокоды» picker passes a code to `apply(code)`.
 - `useOrderPromoCode(order, handlers)` — the same field on a placed order. No check step: `apply`
-  sends `POST /orders/{id}/promo-code` with the order's `revision`, and the accepted code is
-  shown from the order itself (`order.promoCode`). A refusal stays under the field and the
-  order is re-read. «Убрать» asks first, then goes through the page's `runAction`.
+  sends the code with the order's `revision` — a `GIFT-XXXX-XXXX`-shaped string
+  (`isCertificateShaped`) to `POST /orders/{id}/certificate`, anything else to
+  `POST /orders/{id}/promo-code` — and the accepted code is shown from the order itself
+  (`order.promoCode`, `order.certificate`). `onApplied(order, kind)` tells the page which slot
+  took it. A refusal stays under the field and the order is re-read. «Убрать» (promo code) asks
+  first; «Снять» (certificate, `DELETE /orders/{id}/certificate?revision=`) does not; both go
+  through the page's `runAction`. While the promo slot is full the page offers no «Ваши
+  промокоды» picker, since the server refuses a second promo code.
 - `usePromoCodeOptions(userId)` — the «Ваши промокоды» quick-pick of both fields
   (`promoCodeSummary` words a code's rewards and conditions).
 - `useDiscountLossConfirm` — asks before an edit that would lose the owner's discount or a
@@ -392,6 +433,11 @@ the cart (checking needs a sign-in; the guest's `/cart` shows promotions, gifts 
   results by promotion and `promotionLoss` words them. A failed preview is silent — it is a
   warning, not a decision — and an order with no promotions asks nothing. Without `edits`,
   only discounts are checked (the pre-promotion behaviour). It says nothing about issued promo codes.
+  The same file warns before a **gift certificate** goes in: `useCertificateLossConfirm` (placed
+  order; `useOrderPromoCode`'s `confirmCertificate` hook-in) previews `{certificateCode}` and
+  `certificateLoss` names the lost promotions, their gifts and every owner discount (a certificate
+  drops all of them; the promo code stays); `useCheckoutCertificateConfirm` (checkout) names the
+  cart's promotions via `checkoutCertificateLoss`, asked only when the certificate slot is empty.
 - `usePromotionCatalog` (admin) — categories, brands, product search, gift image upload and
   the names of products already chosen (the promotion stores ids only; names are read with
   one `GET /admin/products/{id}` each, since there is no "products by ids" endpoint).
@@ -401,6 +447,14 @@ the cart (checking needs a sign-in; the guest's `/cart` shows promotions, gifts 
 - `useCustomerSearch(isActive)` (admin) — the debounced customer search behind `CustomerSelect`
   (`props`, `reset`), shared by the «Новая заявка» dialog (`useAdminOrderDraft`) and the promo
   code form.
+- `useAdminOrderEdit` (admin) — the «Изменить заявку» dialog (`AdminOrderEditDialog`); the pure
+  parts (`isFrozenItem`, `lineOf`, `linesOf`, `editRequestItems`) are in `utils/adminOrderEdit.ts`.
+  On a **paid** order (`paidAt` set) a certificate line is **frozen** (`isFrozen` on the line): no
+  quantity stepper, no remove button, the note «Заявка оплачена - изменить можно отзывом» inside
+  the row (`ItemRow`'s `note`), `setQuantity`/`remove`/`add` ignore it, and the request always sends
+  it in `items` with its original quantity. The API's `409 certificate_line_frozen` stays the
+  fallback (see "A paid order's certificate lines are frozen" in [domain.md](domain.md)). Goods
+  lines and unpaid orders render as before.
 
 **Data layer.** `services/endpoints/promoCodes.ts` holds the owner's promo-code calls (the customer
 search is `listAdminUsers`, the gift picture `uploadGiftImage`). `services/endpoints/promotions.ts` holds the admin calls, the public
@@ -411,9 +465,93 @@ search is `listAdminUsers`, the gift picture `uploadGiftImage`). `services/endpo
 `adminPromotionProductLabelsKey`, `adminPromoCodesKey(includeDeleted)` (with `isAdminPromoCodesKey`),
 `adminPromoCodeKey`, `adminPromoCodeParticipantsKey`, `promoCodesKey(userId)` and `isPromoCodesKey` (a checkout
 or an order edit reserves or frees a code and a payment issues new ones, so the page and the
-pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes under checkout and the scopes
+pickers go stale together), plus `isMyCertificatesKey` beside it (checkout, any order edit,
+cancel, and applying or removing a certificate move the balance shown on `/promocodes`). `apiErrors.ts` has the five `promo_code_*` codes under checkout and the scopes
 `promoCode.check`, `promoCodes.load` and `order.promoCode.apply`/`.remove`, the four `promotion_*` codes under seven
 `admin.promotion.*` error-map scopes (`create`, `update`, `toggle`, `delete`, `banner`, `giftImage`, `participants`; the title map adds `admin.promotions.load`), and teaches the 422 parser the nested rule fields. The owner's codes have the `admin.promoCode.*` scopes (`create`, `update`, `toggle`, `delete`, `participants`; the title map adds `admin.promoCodes.load`) and the codes `promo_code_taken`, `promo_code_invalid` and `promo_code_user_not_found`.
+
+## Gift certificates
+
+**The storefront.** Product pickers (`useProductSearch`: admin new/edit order, checkout add, a customer's
+`PENDING` order edit) search `GET /products`, which excludes designs, so certificates are bought only
+through `/certificates` → cart → checkout (the owner's decision). `pages/certificates.tsx` lists the designs
+(photo or the `ProductCard` placeholder, description, a face-value picker, «В корзину»); a design's own
+page `/catalog/<slug>` is `catalog/[slug].tsx` forking on `kind` to `CertificateProductPage`, which shows face values
+instead of volumes and shades, keeps the choice in `?variant=<id>` and has no wishlist heart (the API
+answers `409 product_kind_mismatch`). Both are ISR. While `GIFT_CERTIFICATES_ON_SALE` is off on the API,
+`GET /certificates` is a 404 and `/certificates` answers `notFound` (turning the switch on shows the page within
+`REVALIDATE_SECONDS`; a stale ISR product page may linger after switching off, which is harmless: adding answers
+`409 certificates_not_on_sale`); an unreachable API stays distinct: `certificates: null` and the client refetches. See
+[domain.md](domain.md#gift-certificates) for the rules.
+
+**Around the cart and orders.** A certificate line carries `productFaceValueCents`, and `formatVariant` renders
+its face value; the page's «В корзину» is `CertificateAddToCart` (the face value's variant id). A guest's line is flagged
+`isCertificate` (`guestStorage.ts`, optional so older saved lines still parse) so `rescueGuestCart` skips it, like
+the scheduler's rescue of real carts. `EditableOrderNotice` moves goods only (`movableCartItems`): a certificate stays
+in the cart and is checked out as its own order. A removed certificate line gets no «Вернуть» (a placed order does not
+take one back: `product_kind_mismatch`). The admin discount dialog does not offer a certificate line as a target, and
+on an order of certificates only neither the whole order (`hasDiscountableItems`); an existing discount can still be
+removed, and `line_not_discountable` stays the guard. In the admin orders table the expanded order shows
+«Оплачено сертификатом {code}: N. К переводу: M» (M = `max(0, totalCents - certificate.amountCents)`). While
+`order.certificate` is set the percent button is disabled with «В заявке подарочный сертификат - скидки не действуют»
+(checked after the status check and before the certificates-only one), and existing discounts cannot be removed from
+the table either; the API guard is `409 order_has_certificate` ([domain.md](domain.md#discounts)). **Footer**: «Подарочные сертификаты» (column «Магазин», after «Бренды»;
+not in the header) sits behind the constant `SHOW_CERTIFICATES_IN_NAV` in `utils/certificatePaths.ts`. It is `false`
+and is flipped in the same release that turns `GIFT_CERTIFICATES_ON_SALE` on, because while the switch is off
+`/certificates` is a 404. The sitemap and `llms.txt` follow the switch at runtime instead (see [seo.md](seo.md)).
+
+**«Выпущенные»** (`pages/admin/certificates/issued/index.tsx`) is the register of codes
+(`GET /admin/certificates`, `listAdminCertificates`, key `adminCertificatesKey(state, buyer, code, page)`,
+`isAdminCertificatesKey` to re-read every page and the summary after an action). Filters live in the URL like
+the users list: `state` (`enumParam`: Все / Действуют / Истекли / Отозваны / Потрачены), `code` and `buyer`
+(`useQueryTextInput`, debounced, each resets `page`), `page` (20 per page, `useClampedPage`). The header badges
+show the register-wide `summary` («Всего действующих: N», «Общий остаток: X сом»), not the filtered one. The code and buyer fields are capped (64 / 255 characters), and a failed list load shows «Повторить» in the alert; a stale action error is cleared when the filters or page change, a new action starts or an extend succeeds.
+`AdminIssuedCertificatesTable` rows: «Продлить» for an active or expired code, «Отозвать» for an active or expired one (the backend allows it);
+revoked and spent rows have no menu. «Отозвать» asks `useConfirm`; on `409 certificate_partially_used` it asks
+a second time «Отозвать остаток?» (the balance burns, spent money stays in the orders) and repeats with
+`remainder: true`; declining either leaves the code as it was. «Продлить» opens `AdminCertificateExtendDialog`
+with a date input (default: the current last day plus a month, or today plus a month for an expired code; the date input carries `min`/`max` = today and the five-year limit, with today taken in shop time each time the dialog opens); the chosen
+day is valid through its end in shop time, the past and more than five years ahead are refused in the dialog
+(the server's answer, e.g. `certificate_revoked`, stays in the dialog). The source order number is plain text
+(`buildOrderHref` returns `null`: `/admin/orders` has no per-order deep link).
+
+Data layer: `services/endpoints/certificates.ts` holds the public `listCertificates`
+(`GET /certificates`, key `certificatesKey`) and the owner's design calls
+(`listCertificateDesigns(includeDeleted)`, `getCertificateDesign`, create/update/archive) and the register
+calls `listAdminCertificates`, `revokeCertificate(id, remainder)`, `extendCertificate(id, validUntil)`. SWR keys:
+`adminCertificateDesignsKey(includeDeleted)` with `isAdminCertificateDesignsKey` for invalidating
+both variants, and `adminCertificateDesignKey(id)`. A design is a product, so its photos go through
+the product image endpoints in `endpoints/admin.ts` (`uploadProductImage`, `arrangeProductImages`,
+`deleteProductImage`).
+
+The owner's section «Сертификаты» (`admin/certificates`, nav item with `IconGift`) has tabs from
+`components/AdminCertificatesTabs.tsx` (link navigation, a `TABS` array: «Дизайны» first, then «Выпущенные»). «Дизайны» is `pages/admin/certificates/index.tsx`
+(`AdminCertificateDesignsTable`, the archived filter is the `deleted` query param, archive and
+restore re-read the list and call `refreshPublicPages(CERTIFICATES_PATH, productPath(slug))`);
+`designs/add.tsx` and `designs/[id].tsx` follow the product pages (`AdminCertificateDesignForm`;
+create resets the form through `key`, photos chosen in the form are uploaded one by one after the
+design exists; on edit every gallery change goes straight to the product image endpoints and the
+design is re-read). A rename also refreshes the old `/catalog/{slug}`. **An archived design opens
+read-only**: `getCertificateDesign(id, includeDeleted)` is called with `true` on the edit page, which
+shows a warning «В архиве», passes `isReadOnly` to the form (fields in a disabled fieldset, no
+«Сохранить», photos as plain thumbnails) and puts «Восстановить» in the footer instead of «В архив»;
+the table links the name and offers «Открыть». Saving a design that drops saved face values asks to
+confirm first (`useConfirm`: they leave orders not yet confirmed and customers get a bot message).
+**The PDF template** sits under the form on `designs/[id].tsx` (`components/CertificateTemplateSection.tsx`,
+widget `AdminCertificateTemplateEditor`, key `adminCertificateTemplateKey(id)`, endpoints `getCertificateTemplate`,
+`uploadCertificateTemplate`, `saveCertificateTemplateBoxes`, `deleteCertificateTemplate`,
+`downloadCertificatePreview`, error scope `admin.certificate.template`). A 404 `template_not_found` is the normal
+"no template yet" state, not a load error. The editor shows the picture with three boxes (code, face value, expiry)
+that drag by the body and resize by the corner handle (arrows move, Shift+arrows resize); geometry is fractions of the
+image (`widgets/utils/certificateBoxes.ts`) and the sample text is sized with `cqh` so it matches the PDF's proportions.
+Font size (% of the image height), colour, alignment and bold are per box; «Сохранить рамки» sends all three at once.
+«Пример PDF» is fetched as a blob and is enabled only when there are no unsaved edits. The editor is re-created
+(`key` = picture url) after an upload so the boxes come from the server. An archived design shows it read-only.
+Face values are whole soms only (digits-only field, `validateFaceValueRows`, backend `face_value_invalid`). Face values are
+edited as rows (`AdminFaceValuesEditor`, helpers in `widgets/utils/faceValues.ts`): a saved value
+is read-only text with an in-stock switch and «remove», only a new row has an amount field, so
+`certificate_face_value_immutable` is not reachable from the form. Photo calls use the error scope
+`admin.certificate.images` (the same texts as `admin.product.images`, with «Дизайн» for «Товар»).
 
 ## State and layout
 
@@ -438,7 +576,8 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   cart that is about to arrive. The cart merge sends the guest cart's `cycleId`; a cart
   from a cycle that has since closed or changed is refused (`no_active_cycle` /
   `cart_cycle_changed`), moved into the guest wishlist (`rescueGuestCart`, mirroring the
-  scheduler's rescue of real carts) and said so in the cart's error. That message is kept
+  scheduler's rescue of real carts, which skips certificate lines, see
+  [Gift certificates](#gift-certificates)) and said so in the cart's error. That message is kept
   apart from the action error (`mergeError`) because the merge usually ends on `/login`,
   and a route change clears action errors.
   The guest preview's SWR key is the **set** of ids (`guestCartKey`, `guestWishlistKey`,
@@ -489,7 +628,8 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   `TelegramMiniAppSession`, …).
   Anything purely visual belongs in `widgets` instead.
   `AddToCartButton` takes the whole product plus an optional `variantId`: on the product
-  page the page owns the choice of variant (and keeps it in the URL as `?variant=<id>`, which
+  page the page owns the choice of variant (gift-certificate pages do the same with the face value; it
+  is kept in the URL as `?variant=<id>`, which
   also preselects it on arrival — the per-variant URLs of the structured data, see
   [seo.md](seo.md#structured-data-json-ld)), and in the catalogue grid — where there is no
   room to choose — a product sold in several variants turns the button into a link to its
@@ -552,10 +692,12 @@ pickers go stale together). `apiErrors.ts` has the five `promo_code_*` codes und
   (`POST /wishlist/items`) with the quantity read off the row **before** the removal, so it
   has to be captured in the handler — afterwards the row is already gone from the cache. A
   line whose volume was deleted from the catalogue (`IOrderItem.variantId === null`) gets no
-  button: that add would be refused. Restoring reports its own result with a second toast, and pressing the button
+  button: that add would be refused; neither does a certificate line (`productFaceValueCents`
+  set), which a placed order does not take back (`product_kind_mismatch`). Restoring reports its own result with a second toast, and pressing the button
   closes the first one immediately. Removals that are a step inside a larger move, not a
   user's decision — `EditableOrderNotice` emptying the cart into an open order — call the
-  context directly and stay silent. Removing an item from a submitted order also asks first
+  context directly and stay silent. That move skips certificate lines (`movableCartItems`):
+  they stay in the cart and are checked out as their own order. Removing an item from a submitted order also asks first
   (`confirm`, «Удалить товар из заявки?»): it changes what the owner sees, while the cart and
   the wishlist only change the person's own draft.
 - **Anything the session decides must not resize the page.** All pages are static, so the
@@ -864,9 +1006,13 @@ AI-chat segment are under "Measurement" in [seo.md](seo.md#measurement).
   third-parties list (not in it: that list is the _necessary_ parties, and the shop works the
   same without GA), the purposes lead-in scoped to account data ("Данные аккаунта нужны ровно
   для трёх целей") plus a sentence on statistics as a separate purpose, the legal basis scoped
-  to account data, a sentence in the summary, and the revision date `2026-12-09` —
-  **only in a build with the measurement ID**. Without it the policy is the 2026-11-10 text,
-  word for word: the policy describes what that build does. The section sits second to last
+  to account data and a sentence in the summary — **only in a build with the measurement ID**.
+  Without it those passages are absent, so the policy describes what that build does. The
+  revision date (`UPDATED_AT`, `2026-12-14`) and the gift-certificate passages (a list item in
+  «какие данные», a sentence that certificate records survive account deletion, and a sentence
+  that the buyer of a certificate sees the date, amount and state of a redemption, without the
+  payer's name or order number) are shared by both builds: a text change in either moves the
+  date for both. The section sits second to last
   so that "раздел 8" (account deletion) keeps its number. Change `GTAG_CONFIG` and that section
   changes with it.
 

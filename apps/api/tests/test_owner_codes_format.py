@@ -20,7 +20,17 @@ def test_a_malformed_code_is_refused(raw: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["abcd", "A" * 16, "0O1I2345", "лето", "ab_cd", "ab.cd", "SULU-AB3CD"]
+    "raw",
+    ["gift-abcd-efgh", "GIFTABCDEFGH", "gift abcd efgh", "GIFT-2026"],
+)
+def test_a_certificate_shaped_code_is_refused(raw: str) -> None:
+    with pytest.raises(PromoCodeInvalidError):
+        validate_owner_code(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["abcd", "A" * 16, "0O1I2345", "лето", "ab_cd", "ab.cd", "SULU-AB3CD", "GIFTS2026", "ABCDEFGH"],
 )
 def test_the_edges_of_the_format_pass(raw: str) -> None:
     assert validate_owner_code(raw) == raw.upper()

@@ -1,6 +1,7 @@
 import clsx from 'clsx'
 import { type FC } from 'react'
 import type { IBasicStyling, IPriceProps } from '../../types'
+import { DEFAULT_CURRENCY, formatPrice } from '../../utils/money'
 import * as styles from './Price.css'
 
 /**
@@ -12,27 +13,7 @@ import * as styles from './Price.css'
  * как обычное, а единица подписывается отдельно.
  */
 
-const CENTS_IN_UNIT = 100
-const FRACTION_DIGITS = 2
-
-export const DEFAULT_CURRENCY = 'сом'
-
-/**
- * Только число — «1 250» — для таблиц, где валюта одна на колонку и стоит в
- * её заголовке или итоге, а не в каждой ячейке.
- */
-export const formatAmount = (priceCents: number): string => {
-  const units = priceCents / CENTS_IN_UNIT
-  const hasFraction = priceCents % CENTS_IN_UNIT !== 0
-
-  return new Intl.NumberFormat('ru-RU', {
-    minimumFractionDigits: hasFraction ? FRACTION_DIGITS : 0,
-    maximumFractionDigits: FRACTION_DIGITS,
-  }).format(units)
-}
-
-export const formatPrice = (priceCents: number, currency: string = DEFAULT_CURRENCY): string =>
-  `${formatAmount(priceCents)} ${currency}`
+export { DEFAULT_CURRENCY, formatAmount, formatPrice } from '../../utils/money'
 
 export const Price: FC<IPriceProps & IBasicStyling> = ({
   priceCents,

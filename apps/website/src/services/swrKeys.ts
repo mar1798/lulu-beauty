@@ -235,3 +235,44 @@ export const adminPromoCodeKey = (id: string) => ['admin-promo-code', id] as con
 
 export const adminPromoCodeParticipantsKey = (id: string, page: number) =>
   ['admin-promo-code-participants', id, page] as const
+
+/** Дизайны сертификатов на витрине (`GET /certificates`). */
+export const certificatesKey = ['certificates'] as const
+
+export const MY_CERTIFICATES_TAG = 'my-certificates'
+
+/** Свои сертификаты: с `userId`, как промокоды, - ответ про конкретного человека. */
+export const myCertificatesKey = (userId: string) => [MY_CERTIFICATES_TAG, userId] as const
+
+/**
+ * Любые свои сертификаты: оформление, правка, отмена и снятие сертификата с заявки
+ * резервируют остаток или возвращают его, так что баланс на `/promocodes` устаревает разом.
+ */
+export const isMyCertificatesKey = (key: unknown): boolean =>
+  Array.isArray(key) && key[0] === MY_CERTIFICATES_TAG
+
+export const ADMIN_CERTIFICATE_DESIGNS_TAG = 'admin-certificate-designs'
+
+/** Список дизайнов владельца - с архивными или без, это разные выборки. */
+export const adminCertificateDesignsKey = (includeDeleted: boolean) =>
+  [ADMIN_CERTIFICATE_DESIGNS_TAG, includeDeleted] as const
+
+/** Оба варианта списка разом - после создания, правки, архивации и возврата. */
+export const isAdminCertificateDesignsKey = (key: unknown): boolean =>
+  Array.isArray(key) && key[0] === ADMIN_CERTIFICATE_DESIGNS_TAG
+
+export const ADMIN_CERTIFICATES_TAG = 'admin-certificates'
+
+/** Реестр выпущенных сертификатов: фильтры и страница, как у списка пользователей. */
+export const adminCertificatesKey = (state: string, buyer: string, code: string, page: number) =>
+  [ADMIN_CERTIFICATES_TAG, state, buyer, code, page] as const
+
+/** Действие меняет и строку, и сводку, и порядок фильтров - сбрасываются все страницы. */
+export const isAdminCertificatesKey = (key: unknown): boolean =>
+  Array.isArray(key) && key[0] === ADMIN_CERTIFICATES_TAG
+
+export const adminCertificateDesignKey = (id: string) => ['admin-certificate-design', id] as const
+
+/** Шаблон PDF дизайна: картинка и рамки. Ответ 404 «шаблона нет» - обычное состояние. */
+export const adminCertificateTemplateKey = (id: string) =>
+  ['admin-certificate-template', id] as const

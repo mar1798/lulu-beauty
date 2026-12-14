@@ -167,7 +167,14 @@ async def close_cycle(
 
     response = _cycle_response(closure.cycle)
     await session.commit()
-    await notify_cycle_closed(session, closure.cycle, closure.orders_count, closure.total_cents)
+    await notify_cycle_closed(
+        session,
+        closure.cycle,
+        closure.orders_count,
+        closure.total_cents,
+        closure.certificates_cents,
+        closure.paid_by_certificate_cents,
+    )
     background_tasks.add_task(
         notify_cycle_closed_in_background, closure.cycle.id, closure.rescued_carts
     )

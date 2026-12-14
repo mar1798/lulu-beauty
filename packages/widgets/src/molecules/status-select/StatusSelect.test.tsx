@@ -54,6 +54,20 @@ describe('StatusSelect', () => {
     expect(screen.queryByRole('option', { name: 'Ожидает подтверждения' })).toBeNull()
   })
 
+  /* Заявку из одних сертификатов оплата сама выдаёт, и отменить её можно и оттуда. */
+  it('предлагает отмену из «Выдана» только заявке из одних сертификатов', async () => {
+    const { unmount } = renderWidget(
+      <StatusSelect {...feedStatusSelect()} value="COMPLETED" isCertificatesOnly={true} />
+    )
+    await userEvent.click(screen.getByRole('combobox'))
+    expect(screen.getByRole('option', { name: 'Отменена магазином' })).toBeTruthy()
+    unmount()
+
+    renderWidget(<StatusSelect {...feedStatusSelect()} value="COMPLETED" />)
+    await userEvent.click(screen.getByRole('combobox'))
+    expect(screen.queryByRole('option', { name: 'Отменена магазином' })).toBeNull()
+  })
+
   /* Опустевшую заявку возвращать некуда: товаров в ней не осталось. */
   it('не предлагает вернуть в работу заявку без позиций', async () => {
     renderWidget(<StatusSelect {...feedStatusSelect()} value="CANCELLED_BY_OWNER" isEmpty={true} />)

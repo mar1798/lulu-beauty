@@ -9,7 +9,12 @@ from app import scheduler
 from app.auth.router import router as auth_router
 from app.banners.router import router as banners_router
 from app.cart.router import router as cart_router
+from app.catalog.certificates_router import public_router as public_certificates_router
+from app.catalog.certificates_router import router as certificates_router
 from app.catalog.router import router as catalog_router
+from app.certificates.router import admin_router as admin_certificates_router
+from app.certificates.router import router as my_certificates_router
+from app.certificates.template_router import router as certificate_template_router
 from app.checklist.router import router as checklist_router
 from app.common.body_limit import BodySizeLimitMiddleware
 from app.common.rate_limit import RateLimitMiddleware
@@ -67,6 +72,9 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(users_router)
     app.include_router(catalog_router)
+    app.include_router(certificates_router)
+    app.include_router(certificate_template_router)
+    app.include_router(public_certificates_router)
     app.include_router(cycles_router)
     app.include_router(cart_router)
     app.include_router(wanted_router)
@@ -75,6 +83,8 @@ def create_app() -> FastAPI:
     app.include_router(promotions_router)
     app.include_router(banners_router)
     app.include_router(promo_codes_router)
+    app.include_router(my_certificates_router)
+    app.include_router(admin_certificates_router)
     app.include_router(owner_promo_codes_router)
     app.include_router(export_router)
     app.include_router(checklist_router)

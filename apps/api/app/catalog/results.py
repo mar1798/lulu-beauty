@@ -52,6 +52,20 @@ class VariantSpec:
 
 
 @dataclass(frozen=True)
+class FaceValueSpec:
+    """One face value of a gift certificate design, on its way into the catalogue.
+
+    The value is the identity and is never edited: `id` only lets a client say "this
+    existing variant", so that a line carrying another value for it is refused instead of
+    being read as "withdraw that one, add a new one".
+    """
+
+    face_value_cents: int
+    in_stock: bool = True
+    id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
 class ImageArrangement:
     """One photo of the gallery as the owner left it: its place is its index in the list."""
 

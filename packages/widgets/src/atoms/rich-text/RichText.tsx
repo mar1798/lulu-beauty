@@ -30,40 +30,52 @@ const SAFE_HREF = /^(https?:|mailto:|tel:)/i
 /** Ссылка из описания ведёт на чужой сайт — поисковику не в зачёт, окну без `opener`. */
 const LINK_REL = 'noopener noreferrer nofollow'
 
-const options: HTMLReactParserOptions = {
-  replace: (node: DOMNode): JSX.Element | undefined => {
-    if (!(node instanceof Element)) {
-      return undefined
-    }
+const buildOptions = (headingLevel: number): HTMLReactParserOptions => {
+  const options: HTMLReactParserOptions = {
+    replace: (node: DOMNode): JSX.Element | undefined => {
+      if (!(node instanceof Element)) {
+        return undefined
+      }
 
-    const children = domToReact(node.children as DOMNode[], options)
+      const children = domToReact(node.children as DOMNode[], options)
 
-    if (DROPPED_TAGS.has(node.name)) {
-      return <></>
-    }
+      if (DROPPED_TAGS.has(node.name)) {
+        return <></>
+      }
 
-    if (node.name === 'a') {
-      const href = node.attribs.href?.trim() ?? ''
+      if (node.name === 'a') {
+        const href = node.attribs.href?.trim() ?? ''
 
-      return SAFE_HREF.test(href) ? (
-        <a href={href} rel={LINK_REL}>
-          {children}
-        </a>
-      ) : (
-        <>{children}</>
-      )
-    }
+        return SAFE_HREF.test(href) ? (
+          <a href={href} rel={LINK_REL}>
+            {children}
+          </a>
+        ) : (
+          <>{children}</>
+        )
+      }
 
-    if (ALLOWED_TAGS.has(node.name)) {
-      return node.name === 'br' ? <br /> : createElement(node.name, null, children)
-    }
+      if (ALLOWED_TAGS.has(node.name)) {
+        if (node.name === 'br') {
+          return <br />
+        }
 
-    return <>{children}</>
-  },
+        return createElement(node.name === 'h2' ? `h${headingLevel}` : node.name, null, children)
+      }
+
+      return <>{children}</>
+    },
+  }
+
+  return options
 }
 
-export const RichText: FC<IRichTextProps & IBasicStyling> = ({ html, className }) => {
-  const content = useMemo(() => parse(html, options), [html])
+export const RichText: FC<IRichTextProps & IBasicStyling> = ({
+  html,
+  headingLevel = 2,
+  className,
+}) => {
+  const content = useMemo(() => parse(html, buildOptions(headingLevel)), [html, headingLevel])
 
   return <div className={clsx(styles.container, className)}>{content}</div>
 }

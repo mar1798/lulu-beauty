@@ -5,6 +5,8 @@ import openpyxl
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.import_service import CatalogImportService
+from app.catalog.results import FaceValueSpec
+from app.catalog.service import ProductService
 from app.export.products import HEADER, CatalogExportService
 from tests.integration.factories import make_category, make_product, make_product_image
 
@@ -40,6 +42,22 @@ async def test_soft_deleted_products_stay_out_of_the_sheet(db_session: AsyncSess
     rows = await CatalogExportService(db_session)._rows()
 
     assert [row.slug for row in rows] == ["alive"]
+
+
+async def test_gift_certificate_designs_stay_out_of_the_sheet(db_session: AsyncSession) -> None:
+    """A live design is not goods: its slug in the sheet would be a row error on re-import."""
+    await make_product(db_session, name="Крем", slug="krem")
+    await ProductService(db_session).create_certificate(
+        name="Сертификат", slug="gift", face_values=[FaceValueSpec(face_value_cents=300000)]
+    )
+
+    rows = await CatalogExportService(db_session)._rows()
+    content, _ = await CatalogExportService(db_session).export_products()
+
+    assert [row.slug for row in rows] == ["krem"]
+    sheet = openpyxl.load_workbook(io.BytesIO(content)).active
+    assert sheet is not None
+    assert sheet.max_row == 2  # the header and the one product
 
 
 async def test_a_product_without_a_category_exports_with_an_empty_one(

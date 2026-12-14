@@ -10,6 +10,14 @@ from httpx import ASGITransport, AsyncClient
 
 from app.auth.dependencies import CurrentUser, get_current_user, require_live_user
 from app.auth.models import Role
+from app.cart.service import CartEmptyError, NoActiveCycleError
+from app.certificates.redemption import (
+    CertificateEmptyError,
+    CertificateExpiredError,
+    CertificateNotFoundError,
+    CertificateNotPayableError,
+    OrderHasCertificateError,
+)
 from app.db import get_session
 from app.main import app
 from app.promotions.code_errors import (
@@ -17,6 +25,7 @@ from app.promotions.code_errors import (
     PromoCodeConditionsNotMetError,
     PromoCodeError,
     PromoCodeExpiredError,
+    PromoCodeGoodsOnlyError,
     PromoCodeNotFoundError,
     PromoCodeNotYetValidError,
 )
@@ -115,6 +124,92 @@ async def test_the_check_maps_every_refusal(
 
     assert response.status_code == status_code
     assert response.json() == {"detail": detail}
+
+
+_CERTIFICATE_REFUSALS = [
+    (CertificateNotFoundError, 404, "certificate_not_found"),
+    (CertificateExpiredError, 409, "certificate_expired"),
+    (CertificateEmptyError, 409, "certificate_empty"),
+    (CertificateNotPayableError, 409, "certificate_not_payable_by_certificate"),
+    (OrderHasCertificateError, 409, "order_has_certificate"),
+    (PromoCodeGoodsOnlyError, 409, "promo_code_goods_only"),
+]
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "detail"),
+    [
+        *_CERTIFICATE_REFUSALS,
+        (NoActiveCycleError, 409, "no_active_cycle"),
+        (CartEmptyError, 409, "cart_is_empty"),
+    ],
+)
+async def test_the_check_maps_certificate_refusals(
+    client: AsyncClient, error: type[Exception], status_code: int, detail: str
+) -> None:
+    with patch("app.cart.router.CartService") as service_cls:
+        service_cls.return_value.check_promo_code = AsyncMock(side_effect=error)
+        async with client as c:
+            response = await c.post("/cart/promo-code/check", json={"code": "GIFT-ABCD-EFGH"})
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": detail}
+
+
+@pytest.mark.parametrize(("error", "status_code", "detail"), _CERTIFICATE_REFUSALS)
+async def test_checkout_maps_certificate_refusals(
+    client: AsyncClient, error: type[Exception], status_code: int, detail: str
+) -> None:
+    with patch("app.orders.router.OrdersService") as service_cls:
+        service_cls.return_value.checkout = AsyncMock(side_effect=error)
+        async with client as c:
+            response = await c.post("/orders/checkout", json={"certificateCode": "GIFT-ABCD-EFGH"})
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": detail}
+
+
+async def test_the_check_answers_a_certificate_in_camel_case(client: AsyncClient) -> None:
+    from app.promotions.code_schemas import (
+        CertificateCheckResponse,
+        CodeKind,
+        PromoCodeCheckResponse,
+    )
+    from app.promotions.order_schemas import CartPromotionsResponse
+
+    answer = PromoCodeCheckResponse(
+        kind=CodeKind.CERTIFICATE,
+        certificate=CertificateCheckResponse(
+            code="GIFT-ABCD-EFGH", amount_cents=3000, valid_until=NOW + timedelta(days=30)
+        ),
+        discount_cents=0,
+        gifts=[],
+        cart_total_cents=5000,
+        payable_cents=5000,
+        promotions=CartPromotionsResponse(payable_cents=5000),
+    )
+    with patch("app.cart.router.CartService") as service_cls:
+        service_cls.return_value.check_promo_code = AsyncMock(return_value=answer)
+        async with client as c:
+            response = await c.post("/cart/promo-code/check", json={"code": "gift abcd efgh"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["kind"] == "CERTIFICATE" and body["code"] is None
+    assert body["certificate"]["amountCents"] == 3000
+    assert body["certificate"]["code"] == "GIFT-ABCD-EFGH"
+    assert "validUntil" in body["certificate"]
+    assert body["cartTotalCents"] == 5000 and body["payableCents"] == 5000
+
+
+async def test_checkout_forwards_the_certificate_code(client: AsyncClient) -> None:
+    with patch("app.orders.router.OrdersService") as service_cls:
+        service_cls.return_value.checkout = AsyncMock(side_effect=CertificateNotFoundError)
+        async with client as c:
+            await c.post("/orders/checkout", json={"certificateCode": "GIFT-ABCD-EFGH"})
+
+    kwargs = service_cls.return_value.checkout.await_args.kwargs
+    assert kwargs["certificate_code"] == "GIFT-ABCD-EFGH"
 
 
 @pytest.mark.parametrize("error", [PromoCodeNotFoundError, PromoCodeExpiredError])

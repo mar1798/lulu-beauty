@@ -2,9 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { IPromoCodeCheck } from 'widgets/types'
 import { messageForError } from '@/services/apiErrors'
 import { checkPromoCode } from '@/services/endpoints/cart'
+import {
+  type ICertificateCodeCheck,
+  type IPromoCheck,
+  isCertificateCheck,
+  isPromoCheck,
+} from '@/utils/promoCodeCheck'
 
 /**
- * Промокод на оформлении: ввод, проверка сервером и перепроверка при правке корзины.
+ * Промокод и сертификат на оформлении: ввод, проверка сервером и перепроверка при правке
+ * корзины.
+ *
+ * Поле одно, а слотов два: что ввели, говорит ответ проверки (`kind`). Промокод встаёт в
+ * `applied`, сертификат - в `certificate`, и оба держатся разом (один и один); новый код
+ * своего вида заменяет прежний. Перепроверка и «Убрать» работают с каждым слотом отдельно.
  *
  * Хук ничего не считает - скидку, подарки и «к оплате» отдаёт `POST /cart/promo-code/check`,
  * и принятый ответ хранится целиком (`applied`). Код резервируется не здесь, а самим
@@ -23,13 +34,18 @@ import { checkPromoCode } from '@/services/endpoints/cart'
 export interface IPromoCodeState {
   value: string
   setValue: (value: string) => void
-  /** Принятый сервером код с суммами; `null` - кода нет. */
-  applied: IPromoCodeCheck | null
+  /** Принятый сервером промокод с суммами; `null` - кода нет. */
+  applied: IPromoCheck | null
+  /** Принятый сертификат (сколько покроет сейчас); `null` - сертификата нет. */
+  certificate: ICertificateCodeCheck | null
   isChecking: boolean
   error: string | null
   /** Проверить введённый код или переданный (из списка «Ваши промокоды»). */
   apply: (code?: string) => Promise<void>
+  /** Убрать промокод; сертификат остаётся. */
   remove: () => void
+  /** Снять сертификат; промокод остаётся. */
+  removeCertificate: () => void
 }
 
 /** Исход проверки: принят, отказан сервером или вытеснен более новой проверкой. */
@@ -44,7 +60,8 @@ export const usePromoCode = (
   waitForCart: () => Promise<void>
 ): IPromoCodeState => {
   const [value, setValue] = useState('')
-  const [applied, setApplied] = useState<IPromoCodeCheck | null>(null)
+  const [applied, setApplied] = useState<IPromoCheck | null>(null)
+  const [certificate, setCertificate] = useState<ICertificateCodeCheck | null>(null)
   const [isChecking, setIsChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** Номер последней проверки: ответ запоздавшей перекрывать новую не должен. */
@@ -67,12 +84,53 @@ export const usePromoCode = (
     waitRef.current = waitForCart
   }, [waitForCart])
 
-  const check = useCallback(async (code: string): Promise<CheckOutcome> => {
+  /**
+   * Коды принятых слотов и пометки «ждёт перепроверки по новой корзине»: пометка снимается,
+   * только когда проверка слота дошла до конца (принят или отказан) или слот убран. Так
+   * «Убрать» одного слота или «Применить» посреди перепроверки не оставляют второй слот
+   * со старыми суммами. Обновляются сразу вместе с состоянием, а не после рендера.
+   */
+  const slotCodes = useRef<{ promo: string | null; cert: string | null }>({
+    promo: null,
+    cert: null,
+  })
+  const dirty = useRef({ promo: false, cert: false })
+
+  const clearPromo = useCallback((): void => {
+    slotCodes.current.promo = null
+    dirty.current.promo = false
+    setApplied(null)
+  }, [])
+
+  const clearCertificate = useCallback((): void => {
+    slotCodes.current.cert = null
+    dirty.current.cert = false
+    setCertificate(null)
+  }, [])
+
+  /** Принятый ответ - в слот своего вида; не похожий ни на один вид не принимается. */
+  const place = useCallback((result: IPromoCodeCheck): void => {
+    if (isPromoCheck(result)) {
+      slotCodes.current.promo = result.code.code
+      dirty.current.promo = false
+      setApplied(result)
+    } else if (isCertificateCheck(result)) {
+      slotCodes.current.cert = result.certificate.code
+      dirty.current.cert = false
+      setCertificate(result)
+    }
+  }, [])
+
+  /** `keepError` - вторая проверка подряд не стирает отказ первой. */
+  const check = useCallback(async (code: string, keepError = false): Promise<CheckOutcome> => {
     const current = attempt.current + 1
 
     attempt.current = current
     setIsChecking(true)
-    setError(null)
+
+    if (!keepError) {
+      setError(null)
+    }
 
     try {
       const result = await checkPromoCode(code)
@@ -90,6 +148,65 @@ export const usePromoCode = (
       }
     }
   }, [])
+
+  /**
+   * Перепроверка слотов, помеченных грязными, по текущей корзине. Слоты идут по очереди:
+   * проверка одна на всех (`attempt`), параллельные вытесняли бы друг друга. Новое намерение
+   * (`intent`) обрывает прогон; тот, кто его обрывает, сам запускает прогон для оставшихся.
+   */
+  const recheckDirty = useCallback((): void => {
+    if (!dirty.current.promo && !dirty.current.cert) {
+      return
+    }
+
+    intent.current += 1
+
+    const mine = intent.current
+
+    void (async (): Promise<void> => {
+      await waitRef.current()
+
+      // За время ожидания код сняли, ввели другой или состав изменился ещё раз.
+      if (intent.current !== mine) {
+        return
+      }
+
+      let hasRefusal = false
+
+      for (const key of ['promo', 'cert'] as const) {
+        const code = slotCodes.current[key]
+
+        if (!dirty.current[key]) {
+          continue
+        }
+
+        if (code === null) {
+          dirty.current[key] = false
+          continue
+        }
+
+        const outcome = await check(code, hasRefusal)
+
+        // Вытесненная проверка ничего не решает: актуальный ответ придёт от более новой.
+        if (outcome.kind === 'stale' || intent.current !== mine) {
+          return
+        }
+
+        if (outcome.kind === 'ok') {
+          place(outcome.result)
+        } else {
+          // Отказ (`error` уже записан) снимает код: условия перестали выполняться.
+          hasRefusal = true
+
+          if (key === 'promo') {
+            clearPromo()
+          } else {
+            clearCertificate()
+          }
+        }
+      }
+    })()
+  }, [check, place, clearPromo, clearCertificate])
 
   const apply = useCallback(
     async (code?: string): Promise<void> => {
@@ -135,7 +252,7 @@ export const usePromoCode = (
           }
 
           if (outcome.kind === 'ok') {
-            setApplied(outcome.result)
+            place(outcome.result)
             setValue('')
           }
 
@@ -144,28 +261,37 @@ export const usePromoCode = (
       } finally {
         if (pending.current === mine) {
           pending.current = 0
+          // Второй слот, не дождавшийся перепроверки из-за «Применить», проверяется теперь.
+          recheckDirty()
         }
       }
     },
-    [check, value]
+    [check, place, recheckDirty, value]
   )
 
-  const remove = useCallback((): void => {
+  /** Отмена всего, что в пути: ответы запоздавших проверок и ждущие «Применить» не оживут. */
+  const cancelPending = useCallback((): void => {
     attempt.current += 1
     intent.current += 1
     choice.current += 1
     pending.current = 0
-    setApplied(null)
     setError(null)
     setIsChecking(false)
   }, [])
 
-  /*
-    Перепроверка при смене состава. Код берётся из `applied` в момент срабатывания, а
-    не из замыкания: эффект запускается только от `signature`, и лишних проверок
-    от смены самого ответа быть не должно.
-  */
-  const code = applied?.code.code ?? null
+  const remove = useCallback((): void => {
+    cancelPending()
+    clearPromo()
+    // Отмена оборвала перепроверку: оставшийся слот проверяется заново.
+    recheckDirty()
+  }, [cancelPending, clearPromo, recheckDirty])
+
+  const removeCertificate = useCallback((): void => {
+    cancelPending()
+    clearCertificate()
+    recheckDirty()
+  }, [cancelPending, clearCertificate, recheckDirty])
+
   const lastSignature = useRef(signature)
 
   useEffect(() => {
@@ -177,33 +303,28 @@ export const usePromoCode = (
     // Каждая правка состава - новое намерение: живой остаётся только последняя перепроверка.
     intent.current += 1
     cartVersion.current += 1
+    dirty.current = {
+      promo: slotCodes.current.promo !== null,
+      cert: slotCodes.current.cert !== null,
+    }
 
-    // Нет принятого кода или идёт «Применить»: он сам дождётся корзины и проверит по новому составу.
-    if (code === null || pending.current !== 0) {
+    // Идёт «Применить»: он сам дождётся корзины, а второй слот проверит по завершении.
+    if (pending.current !== 0) {
       return
     }
 
-    const mine = intent.current
+    recheckDirty()
+  }, [signature, recheckDirty])
 
-    void (async (): Promise<void> => {
-      await waitRef.current()
-
-      // За время ожидания код сняли, ввели другой или состав изменился ещё раз.
-      if (intent.current !== mine) {
-        return
-      }
-
-      const outcome = await check(code)
-
-      // Отказ (`error` уже записан) снимает код: условия перестали выполняться.
-      // Вытесненная проверка ничего не решает: актуальный ответ придёт от более новой.
-      if (outcome.kind === 'ok') {
-        setApplied(outcome.result)
-      } else if (outcome.kind === 'refused') {
-        setApplied(null)
-      }
-    })()
-  }, [signature, code, check])
-
-  return { value, setValue, applied, isChecking, error, apply, remove }
+  return {
+    value,
+    setValue,
+    applied,
+    certificate,
+    isChecking,
+    error,
+    apply,
+    remove,
+    removeCertificate,
+  }
 }

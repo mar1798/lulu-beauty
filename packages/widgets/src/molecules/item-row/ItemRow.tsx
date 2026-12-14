@@ -9,6 +9,7 @@ import { Price, formatPrice } from '../../atoms/price'
 import { Text } from '../../atoms/text'
 import { QuantityStepper } from '../quantity-stepper'
 import { clampTag, productTags } from '../../utils/tags'
+import { lineName } from '../../utils/variants'
 import * as styles from './ItemRow.css'
 
 /**
@@ -40,6 +41,7 @@ export const ItemRow: FC<IItemRowProps & IBasicStyling> = ({
   removeBlockedLabel = 'Последнюю позицию убрать нельзя - отмените заявку целиком',
   isBusy = false,
   isQuantityBusy = false,
+  note,
   className,
 }) => {
   /*
@@ -79,6 +81,9 @@ export const ItemRow: FC<IItemRowProps & IBasicStyling> = ({
     brand: item.productBrand,
     categoryName: item.productCategoryName,
     volumeMl: item.productVolumeMl,
+    // У сертификата вместо объёма и тона - номинал.
+    volumeLabel:
+      item.productFaceValueCents == null ? undefined : formatPrice(item.productFaceValueCents),
     shade: item.productShade,
   })
 
@@ -146,6 +151,12 @@ export const ItemRow: FC<IItemRowProps & IBasicStyling> = ({
             ))}
           </span>
         )}
+
+        {note != null && (
+          <Text size="sm" tone="muted">
+            {note}
+          </Text>
+        )}
       </div>
 
       <div className={styles.footer}>
@@ -155,14 +166,14 @@ export const ItemRow: FC<IItemRowProps & IBasicStyling> = ({
               value={item.quantity}
               onChange={onQuantityChange}
               disabled={isQuantityBusy}
-              label={`Количество: ${item.productName}`}
+              label={`Количество: ${lineName(item)}`}
             />
 
             {onRemove !== undefined && (
               <IconButton
                 icon={<IconClose />}
                 label={
-                  canRemove ? (removeLabel ?? `Убрать: ${item.productName}`) : removeBlockedLabel
+                  canRemove ? (removeLabel ?? `Убрать: ${lineName(item)}`) : removeBlockedLabel
                 }
                 variant="dangerSoft"
                 size="md"

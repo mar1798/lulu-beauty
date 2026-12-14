@@ -218,8 +218,14 @@ const AdminOrdersPage: React.FC = () => {
     setActionError(null)
 
     try {
-      await updateOrderStatus(order.id, next)
-      notify({ tone: 'success', title: 'Статус изменён', description: orderStatusLabel(next) })
+      // Статус из ответа, а не нажатый: оплата заявки из одних сертификатов
+      // заканчивается «Выдана», а не тем, что выбрал владелец.
+      const updated = await updateOrderStatus(order.id, next)
+      notify({
+        tone: 'success',
+        title: 'Статус изменён',
+        description: orderStatusLabel(updated.status),
+      })
       await mutate()
       void globalMutate(isAdminOverviewKey)
     } catch (cause: unknown) {

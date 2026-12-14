@@ -229,3 +229,60 @@ def test_no_shortfall_for_an_empty_cart() -> None:
 def test_rewards_ride_along_untouched() -> None:
     offer = Offer(id=uuid.uuid4(), title="Скидка", conditions=[], rewards=[TEN_PERCENT])
     assert evaluate([_line()], [offer]).applied[0].rewards == [TEN_PERCENT]
+
+
+# ─── Gift certificates are not goods ─────────────────────────────────────────────────
+
+
+def _certificate(price: int = 500_000, quantity: int = 1) -> Line:
+    return Line(
+        product_id=uuid.uuid4(),
+        variant_id=uuid.uuid4(),
+        category_ids=frozenset(),
+        brand=None,
+        price_cents=price,
+        quantity=quantity,
+        is_certificate=True,
+    )
+
+
+def test_a_certificate_matches_no_target_even_an_empty_one() -> None:
+    line = _certificate()
+
+    assert not line_matches(line, None)
+    assert not line_matches(line, Target())
+    assert not line_matches(line, Target(product_ids=[line.product_id or uuid.uuid4()]))
+
+
+def test_a_certificate_does_not_count_toward_a_sum_or_a_quantity() -> None:
+    goods = _line(price=100_000)
+    offer = _offer(_subtotal(200_000))
+
+    assert not qualifies([goods, _certificate()], offer)
+    assert qualifies([goods, _line(price=100_000), _certificate()], offer)
+    quantity = _offer(QuantityCondition(type=ConditionType.QUANTITY, min_quantity=2))
+    assert not qualifies([goods, _certificate(quantity=3)], quantity)
+
+
+def test_a_cart_of_certificates_only_qualifies_for_nothing() -> None:
+    assert not qualifies([_certificate()], _offer())
+    assert not qualifies([_certificate()], _offer(_subtotal(1)))
+    assert evaluate([_certificate()], [_offer(), _offer(_subtotal(10**9))]).applied == []
+
+
+def test_a_certificate_leaves_the_shortfall_where_the_goods_put_it() -> None:
+    offer = _offer(_subtotal(300_000))
+
+    result = evaluate([_line(price=100_000), _certificate()], [offer])
+
+    assert [s.missing_cents for s in result.shortfalls] == [200_000]
+
+
+def test_contains_is_not_satisfied_by_a_certificate() -> None:
+    cert = _certificate()
+    condition = ContainsCondition(
+        type=ConditionType.CONTAINS,
+        mode=ContainsMode.ANY,
+        target=Target(product_ids=[cert.product_id or uuid.uuid4()]),
+    )
+    assert not qualifies([_line(), cert], _offer(condition))

@@ -13,6 +13,11 @@ from app.catalog.models import (  # noqa: F401
     ProductSlugHistory,
     ProductVariant,
 )
+from app.certificates.models import (  # noqa: F401
+    GiftCertificate,
+    GiftCertificateTemplate,
+    OrderCertificate,
+)
 from app.checklist.models import ChecklistExtra, ChecklistMark  # noqa: F401
 from app.cycles.models import OrderCycle  # noqa: F401
 from app.orders.models import Order, OrderItem  # noqa: F401

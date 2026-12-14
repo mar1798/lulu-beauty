@@ -21,12 +21,16 @@ from pydantic import ValidationError
 
 from app.auth.models import User
 from app.catalog.labels import product_label
+from app.certificates.models import GiftCertificate
+from app.certificates.redemption import AppliedCertificate
 from app.common.limits import MAX_WISHLIST_ITEMS
 from app.config import settings
 from app.cycles.models import OrderCycle
+from app.money import format_price
 from app.orders.discounts import line_discount_cents, line_subtotal_cents, order_totals
 from app.orders.models import CANCELLED_STATUSES, DiscountKind, Order, OrderItem, OrderStatus
 from app.orders.service import (
+    CertificateDiscountLoss,
     DiscountChange,
     DiscountLoss,
     LostDiscount,
@@ -54,23 +58,6 @@ from app.promotions.rules import (
 from app.wanted.models import WantedProduct
 
 logger = logging.getLogger("app.telegram.messages")
-
-CENTS_IN_UNIT = 100
-# U+00A0, the group separator ru-RU's Intl.NumberFormat uses on the site, so the bot
-# and the page both render "1 250 сом" (see packages/widgets/src/atoms/price).
-THOUSANDS_SEPARATOR = " "
-# The shop says "сом", not the ISO code in settings.currency (KGS) — that one is for
-# the Excel export's column headers, where a machine-readable code is the point.
-CURRENCY_LABEL = "сом"
-
-
-def format_price(cents: int, *, grouped: bool = True) -> str:
-    """`grouped=False` drops the thousands separator — "3050 сом", the way the bill writes it."""
-    units, remainder = divmod(cents, CENTS_IN_UNIT)
-    digits = f"{units:,}".replace(",", THOUSANDS_SEPARATOR) if grouped else str(units)
-    if remainder == 0:
-        return f"{digits} {CURRENCY_LABEL}"
-    return f"{digits},{remainder:02d} {CURRENCY_LABEL}"
 
 
 def format_deadline(deadline_at: datetime) -> str:
@@ -170,7 +157,7 @@ def cart_last_chance(cycle: OrderCycle) -> str:
     )
 
 
-def cart_moved_to_wishlist(title: str, saved: int, dropped: int) -> str:
+def cart_moved_to_wishlist(title: str, saved: int, dropped: int, certificates: int) -> str:
     """Сбор закрылся, а заявку так и не оформили — куда делась корзина.
 
     Сообщение обязано быть, даже когда переносить нечего было бы обидно: корзина
@@ -189,6 +176,13 @@ def cart_moved_to_wishlist(title: str, saved: int, dropped: int) -> str:
         lines.append(
             f"Ещё {dropped} {plural(dropped, 'товар', 'товара', 'товаров')} {fit} "
             f"- в избранном уже {MAX_WISHLIST_ITEMS} позиций"
+        )
+    if certificates:
+        # Дизайн сертификата в избранное не попадает; без этой строки человек
+        # не поймёт, куда делся сертификат из корзины.
+        lines.append(
+            "Подарочный сертификат в избранном не сохраняется - "
+            "добавьте его в корзину в следующем сборе."
         )
     return "\n".join(lines)
 
@@ -254,7 +248,9 @@ def discount_loss_for_owner(order: Order, customer: User | None, loss: DiscountL
 
     Plain text like `customer_cancellation_for_owner`: nothing is escaped, nothing needs to be.
     """
-    product = product_label(loss.product_name, loss.product_volume_ml, loss.product_shade)
+    product = product_label(
+        loss.product_name, loss.product_volume_ml, loss.product_shade, loss.product_face_value_cents
+    )
     if loss.quantity_before == 0:
         change = f"добавлен {product} ({loss.quantity_after} шт.)"
     elif loss.quantity_after == 0:
@@ -277,6 +273,39 @@ def discount_loss_for_owner(order: Order, customer: User | None, loss: DiscountL
             f"Сумма теперь: {format_price(order.total_cents)}",
             "",
             "Если скидка остаётся в силе - назначьте её заново в админке",
+        ]
+    )
+
+
+def certificate_discount_loss_for_owner(
+    order: Order, customer: User | None, loss: CertificateDiscountLoss
+) -> str:
+    """The customer paid with a gift certificate, and that took off the discounts an admin gave.
+
+    Plain text like `discount_loss_for_owner`; giving a discount back is done in the panel.
+    """
+    dropped = []
+    for discount in loss.lost:
+        if discount.product_name is None:
+            dropped.append(f"• {discount_label(discount.kind, discount.value)} на всю заявку")
+        else:
+            product = product_label(
+                discount.product_name,
+                discount.product_volume_ml,
+                discount.product_shade,
+                discount.product_face_value_cents,
+            )
+            dropped.append(f"• {discount_label(discount.kind, discount.value)} на {product}")
+    return "\n".join(
+        [
+            f"🎁 Заявка {order_reference(order.id)}: оплата сертификатом - скидка снята",
+            f"Покупатель: {customer.name}, {customer.phone}" if customer else "Покупатель: -",
+            "Снята скидка:",
+            *dropped,
+            f"Сумма теперь: {format_price(order.total_cents)}",
+            "",
+            "С сертификатом скидки не действуют; если скидка остаётся в силе - "
+            "назначьте её заново в админке",
         ]
     )
 
@@ -453,7 +482,10 @@ def order_edited(order: Order, lost: Sequence[LostDiscount] = ()) -> str:
             else "на "
             + html.escape(
                 product_label(
-                    discount.product_name, discount.product_volume_ml, discount.product_shade
+                    discount.product_name,
+                    discount.product_volume_ml,
+                    discount.product_shade,
+                    discount.product_face_value_cents,
                 )
             )
         )
@@ -498,7 +530,12 @@ def _bill_line(item: OrderItem) -> str:
     number with no word on why reads as a mistake. The reason is the admin's text, escaped.
     """
     label = html.escape(
-        product_label(item.product_name, item.product_volume_ml, item.product_shade)
+        product_label(
+            item.product_name,
+            item.product_volume_ml,
+            item.product_shade,
+            item.product_face_value_cents,
+        )
     )
     quantity = f" × {item.quantity}" if item.quantity > 1 else ""
     subtotal = line_subtotal_cents(item)
@@ -582,7 +619,12 @@ def order_discount(order: Order, item_id: uuid.UUID | None, change: DiscountChan
         if item_id is None
         else "на "
         + html.escape(
-            product_label(item.product_name, item.product_volume_ml, item.product_shade)
+            product_label(
+                item.product_name,
+                item.product_volume_ml,
+                item.product_shade,
+                item.product_face_value_cents,
+            )
             if item is not None
             else "товар"
         )
@@ -627,7 +669,31 @@ def order_discount(order: Order, item_id: uuid.UUID | None, change: DiscountChan
     )
 
 
-def order_confirmed(order: Order, *, first_cycle: bool) -> str:
+def to_transfer_cents(order: Order, certificate: AppliedCertificate | None) -> int:
+    """What the customer still has to transfer: the total less what the certificate paid."""
+    if certificate is None:
+        return order.total_cents
+    return order.total_cents - min(certificate.amount_cents, order.total_cents)
+
+
+def _payable_lines(order: Order, certificate: AppliedCertificate | None) -> list[str]:
+    """The bill's sum lines: «Итого к оплате», or, with a certificate, the total, what the
+    certificate paid and what is left to transfer. HTML, like the bill."""
+    total = format_price(order.total_cents, grouped=False)
+    if certificate is None:
+        return [f"Итого к оплате: <b>{total}</b>"]
+    paid = min(certificate.amount_cents, order.total_cents)
+    return [
+        f"Итого: {total}",
+        f"Оплачено сертификатом {html.escape(certificate.code)}: "
+        f"{format_price(paid, grouped=False)}",
+        f"К переводу: <b>{format_price(order.total_cents - paid, grouped=False)}</b>",
+    ]
+
+
+def order_confirmed(
+    order: Order, *, first_cycle: bool, certificate: AppliedCertificate | None = None
+) -> str:
     """The bill: what was confirmed, how much, where to pay, and to send the receipt here.
 
     Lists every line, unlike the cart or the order list: this is what the customer checks
@@ -641,6 +707,11 @@ def order_confirmed(order: Order, *, first_cycle: bool) -> str:
     The only HTML text here: the shop's name and the sum to pay are bold, so it goes out
     with `parse_mode="HTML"`. Amounts are written without the thousands separator —
     "3050 сом", as the owner wants it in the bill.
+
+    An order paying with a gift certificate shows what it covers («Оплачено сертификатом
+    GIFT-…») and what is left to transfer («К переводу»): the amount was frozen the moment
+    the bill went out, so the two lines add up to the total for good. The total itself is
+    not lowered - a certificate is a payment, not a discount.
     """
     welcome = (
         "Вы стали частью нашего первого сбора, и мне очень приятно видеть вас "
@@ -659,7 +730,7 @@ def order_confirmed(order: Order, *, first_cycle: bool) -> str:
             "",
             *_promotion_block(order),
             *_order_discount_lines(order),
-            f"Итого к оплате: <b>{format_price(order.total_cents, grouped=False)}</b>",
+            *_payable_lines(order, certificate),
             "Если всё верно, можете произвести оплату по реквизитам:",
             "",
             PAYMENT_DETAILS,
@@ -708,9 +779,10 @@ RECEIPT_WHICH_ORDER = "За какую заявку этот чек?"
 RECEIPT_PLACEHOLDER = "Фото или PDF чека"
 
 
-def receipt_order_choice(order: Order) -> str:
-    """A button label: short, because Telegram cuts long ones on a phone."""
-    return f"{order_reference(order.id)} - {format_price(order.total_cents)}"
+def receipt_order_choice(order: Order, certificate: AppliedCertificate | None = None) -> str:
+    """A button label: short, because Telegram cuts long ones on a phone. Shows the sum to
+    transfer, which a gift certificate takes down from the total."""
+    return f"{order_reference(order.id)} - {format_price(to_transfer_cents(order, certificate))}"
 
 
 def receipt_filed(order_id: uuid.UUID) -> str:
@@ -718,14 +790,17 @@ def receipt_filed(order_id: uuid.UUID) -> str:
     return f"Чек отнесён к заявке {order_reference(order_id)}"
 
 
-def receipt_for_owner(order: Order, customer: User | None) -> str:
+def receipt_for_owner(
+    order: Order, customer: User | None, certificate: AppliedCertificate | None = None
+) -> str:
     """The caption under the forwarded receipt. A caption is capped at 1024 characters,
-    so it names the order and the sum to check against, not the lines."""
+    so it names the order and the sum to check against, not the lines. With a gift
+    certificate that is the sum to transfer, the one the bill asked for."""
     return "\n".join(
         [
             f"🧾 Чек об оплате заявки {order_reference(order.id)}",
             f"Покупатель: {customer.name}, {customer.phone}" if customer else "Покупатель: -",
-            f"Сумма к оплате: {format_price(order.total_cents)}",
+            f"Сумма к оплате: {format_price(to_transfer_cents(order, certificate))}",
         ]
     )
 
@@ -735,19 +810,37 @@ def payment_resolution(*, accepted: bool) -> str:
     return "✅ Оплата получена" if accepted else "❌ Чек отклонён"
 
 
-def payment_accepted(order: Order) -> str:
+def payment_accepted(
+    order: Order, certificate: AppliedCertificate | None = None, *, by_certificate: bool = False
+) -> str:
     """Sent when the order goes AWAITING_PAYMENT → CONFIRMED, from a receipt accepted in
-    the bot or from the owner's mark in the panel — the customer is told the same either way."""
+    the bot or from the owner's mark in the panel — the customer is told the same either way.
+
+    An order a gift certificate pays in full skips the bill and the receipt: «Принять»
+    takes it from PENDING to CONFIRMED, and this is the only word the customer gets.
+    `by_certificate` is that transition itself: a certificate that merely covers the total
+    is not enough (an edit may have lowered the total after the bill, and the customer paid).
+    """
+    if by_certificate and certificate is not None:
+        return (
+            f"Заявка {order_reference(order.id)} оплачена сертификатом "
+            f"{certificate.code} - спасибо!🤍\n"
+            "Заявка подтверждена. Свяжемся с вами, когда заказ будет готов к выдаче😇"
+        )
+    if order.status is OrderStatus.COMPLETED:
+        # Certificates only: paid means done, there is nothing to pick up.
+        return f"Оплата по заявке {order_reference(order.id)} получена - спасибо!🤍"
     return (
         f"Оплата по заявке {order_reference(order.id)} получена - спасибо!🤍\n"
         "Заявка подтверждена. Свяжемся с вами, когда заказ будет готов к выдаче😇"
     )
 
 
-def payment_rejected(order: Order) -> str:
+def payment_rejected(order: Order, certificate: AppliedCertificate | None = None) -> str:
+    amount = format_price(to_transfer_cents(order, certificate))
     return (
         f"Не получилось сверить оплату по заявке {order_reference(order.id)} с этим чеком. "
-        f"Проверьте, пожалуйста, сумму ({format_price(order.total_cents)}) и пришлите чек "
+        f"Проверьте, пожалуйста, сумму ({amount}) и пришлите чек "
         "ещё раз - или напишите в Instagram Sululu"
     )
 
@@ -943,6 +1036,15 @@ def order_item_repriced(
     )
 
 
+def _change_label(change: OrderPriceChange) -> str:
+    return product_label(
+        change.product_name,
+        change.product_volume_ml,
+        change.product_shade,
+        change.product_face_value_cents,
+    )
+
+
 def orders_repriced(changes: Sequence[OrderPriceChange]) -> str:
     """Одна переоценка, все заявки одного человека — одним сообщением.
 
@@ -955,7 +1057,7 @@ def orders_repriced(changes: Sequence[OrderPriceChange]) -> str:
         change = changes[0]
         return order_item_repriced(
             change.order_id,
-            product_label(change.product_name, change.product_volume_ml, change.product_shade),
+            _change_label(change),
             change.old_price_cents,
             change.new_price_cents,
             change.total_cents,
@@ -964,7 +1066,7 @@ def orders_repriced(changes: Sequence[OrderPriceChange]) -> str:
     lines = [f"Изменились цены в {len(changes)} ваших заявках."]
     lines.extend(
         f"{order_reference(change.order_id)} - "
-        f"{product_label(change.product_name, change.product_volume_ml, change.product_shade)}: "
+        f"{_change_label(change)}: "
         f"{_price_direction(change.old_price_cents, change.new_price_cents)} "
         f"с {format_price(change.old_price_cents)} до {format_price(change.new_price_cents)}. "
         f"Сумма заявки теперь {format_price(change.total_cents)}"
@@ -985,7 +1087,12 @@ def orders_items_dropped(drops: Sequence[OrderItemDrop]) -> str:
 
     if len(drops) == 1:
         drop = drops[0]
-        label = product_label(drop.product_name, drop.product_volume_ml, drop.product_shade)
+        label = product_label(
+            drop.product_name,
+            drop.product_volume_ml,
+            drop.product_shade,
+            drop.product_face_value_cents,
+        )
         return (
             order_cancelled_last_item_removed(drop.order_id, label)
             if drop.is_cancelled
@@ -997,7 +1104,12 @@ def orders_items_dropped(drops: Sequence[OrderItemDrop]) -> str:
     lines = [f"Мы сняли товары с продажи - это затронуло {count} ваших {affected}."]
     for order_id, order_drops in by_order.items():
         names = ", ".join(
-            product_label(drop.product_name, drop.product_volume_ml, drop.product_shade)
+            product_label(
+                drop.product_name,
+                drop.product_volume_ml,
+                drop.product_shade,
+                drop.product_face_value_cents,
+            )
             for drop in order_drops
         )
         removed = plural(len(order_drops), "товар", "товара", "товаров")
@@ -1318,6 +1430,99 @@ def promo_code_issued(
     return "\n".join(lines)
 
 
+# Telegram refuses a message over 4096 characters (counted after the HTML is parsed). The raw
+# string is counted instead, which is never shorter, with some room to spare.
+_TELEGRAM_TEXT_LIMIT = 4000
+
+
+def _chunk_messages(
+    first_header: str, next_header: str, blocks: Sequence[str], footer_lines: Sequence[str]
+) -> list[str]:
+    """Packs blocks under a header into texts within Telegram's limit, in order.
+
+    The first text opens with `first_header`, later ones with `next_header`; a block is never
+    cut in half, and the footer lines (after a blank line) close the last text.
+    """
+    footer = "\n".join(["", *footer_lines])
+    chunks = [first_header]
+    for block in [*blocks, footer]:
+        if len(chunks[-1]) + 1 + len(block) > _TELEGRAM_TEXT_LIMIT:
+            chunks.append(next_header)
+        chunks[-1] += "\n" + block
+    return chunks
+
+
+# Under the PDF of a certificate; the code itself is in the message sent just before it.
+CERTIFICATE_PDF_CAPTION = "Сертификат для печати или пересылки"
+
+
+def certificates_issued(
+    order_id: uuid.UUID | None, certificates: Sequence[GiftCertificate]
+) -> list[str]:
+    """The codes a paid order of gift certificates earned: HTML, so each is tap-to-copy.
+
+    One block per unit. The buyer forwards the code themselves, so the text says where it
+    is entered and that it holds until the date; the codes come from a fixed alphabet and
+    need no escaping, the rest is ours. An order of a hundred units does not fit one
+    Telegram message, so the result is a list of texts to send in order: the first has the
+    header, later ones a short «(продолжение)» header, and the last carries the how-to lines.
+    A unit's block is never cut in half.
+    """
+    many = len(certificates) > 1
+    reference = f" по заявке {order_reference(order_id)}" if order_id is not None else ""
+    first_header = f"🎁 {'Ваши сертификаты' if many else 'Ваш сертификат'}{reference}"
+    next_header = "🎁 Сертификаты (продолжение)"
+    blocks = [
+        "\n".join(
+            [
+                "",
+                f"Код: <code>{html.escape(certificate.code)}</code>",
+                f"Номинал: {format_price(certificate.face_value_cents)}",
+                f"Действует до {_format_day(certificate.valid_until)}",
+            ]
+        )
+        for certificate in certificates
+    ]
+    footer_lines = [
+        (
+            "Перешлите код тому, кому хотите подарить сертификат."
+            if not many
+            else "Перешлите каждый код тому, кому хотите подарить сертификат."
+        ),
+        "Его вводят в поле промокода при оформлении заявки.",
+    ]
+    return _chunk_messages(first_header, next_header, blocks, footer_lines)
+
+
+def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -> list[str]:
+    """The buyer's codes that run out soon, with what is left on each: HTML, tap-to-copy.
+
+    Takes (certificate, balance in cents) pairs, soonest first, all of one buyer. One block
+    per code; like `certificates_issued` the result is a list of texts to send in order
+    (the first with the header, later ones «(продолжение)», the warning closing the last),
+    and a block is never cut.
+    """
+    many = len(certificates) > 1
+    first_header = f"⏳ {'Скоро истекают сертификаты' if many else 'Скоро истекает сертификат'}"
+    next_header = "⏳ Сертификаты (продолжение)"
+    blocks = [
+        "\n".join(
+            [
+                "",
+                f"Код: <code>{html.escape(certificate.code)}</code>",
+                f"Остаток: {format_price(balance)}",
+                f"Действует до {_format_day(certificate.valid_until)}",
+            ]
+        )
+        for certificate, balance in certificates
+    ]
+    footer_lines = [
+        "Успейте использовать - после этой даты код не примут.",
+        "Если код уже подарен - напомните получателю.",
+    ]
+    return _chunk_messages(first_header, next_header, blocks, footer_lines)
+
+
 def personal_promo_code(
     promotion: Promotion, *, now: datetime, names: RuleNames | None = None
 ) -> str:
@@ -1414,11 +1619,36 @@ def order_resolution(status: OrderStatus) -> str:
     return f"Статус: {ORDER_STATUS_LABEL[status]} (отсюда, из Telegram)"
 
 
-def cycle_closed_for_owner(cycle: OrderCycle, orders_count: int, total_cents: int) -> str:
+def cycle_closed_for_owner(
+    cycle: OrderCycle,
+    orders_count: int,
+    total_cents: int,
+    certificates_cents: int,
+    paid_by_certificate_cents: int = 0,
+) -> str:
+    """The sum is money, certificates included; the line under it says how much of it is
+    nothing to buy, so the sum is not read as the size of the shopping.
+
+    What gift certificates paid is a payment, not a discount: the sum stays, and two lines
+    say how much of it they covered and how much customers still transfer."""
+    certificates = (
+        "\nВ том числе подарочные сертификаты: "
+        f"{format_price(certificates_cents)} (закупать не нужно)"
+        if certificates_cents
+        else ""
+    )
+    paid = (
+        f"\nОплачено сертификатом: {format_price(paid_by_certificate_cents)}"
+        f"\nК переводу: {format_price(total_cents - paid_by_certificate_cents)}"
+        if paid_by_certificate_cents
+        else ""
+    )
     return (
         f"Сбор {cycle_title(cycle)} закрыт.\n"
         f"Заявок: {orders_count}\n"
-        f"Сумма: {format_price(total_cents)}\n"
+        f"Сумма: {format_price(total_cents)}"
+        f"{certificates}"
+        f"{paid}\n"
         "Отменённые заявки в сумму не входят"
     )
 
@@ -1563,6 +1793,11 @@ CALLBACK_ORDER_MOVED_ON = (
     "С этой заявкой уже что-то произошло: её отменили или она ушла дальше по статусам. "
     "Откройте админку, чтобы посмотреть"
 )
+CALLBACK_CERTIFICATE_PARTIALLY_USED = (
+    "Сертификат из этой заявки уже частично потрачен - сначала отзовите остаток "
+    "в разделе «Сертификаты» в админке"
+)
+CALLBACK_ORDER_HAS_CERTIFICATES = "В заявке выданы сертификаты - отмените её из админки"
 CALLBACK_NOT_LINKED = "Этот чат и так не привязан к аккаунту"
 CALLBACK_PAYMENT_ALREADY_ACCEPTED = "Оплата по этой заявке уже подтверждена"
 CALLBACK_PAYMENT_ACCEPTED = "Оплата отмечена - заявка подтверждена"

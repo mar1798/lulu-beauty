@@ -77,7 +77,7 @@ const targetLabel = (order: IAdminOrder, itemId: string | null): string => {
     return 'на позицию'
   }
 
-  const variant = formatVariant(item.productVolumeMl, item.productShade)
+  const variant = formatVariant(item.productVolumeMl, item.productShade, item.productFaceValueCents)
 
   return `на «${item.productName}${variant === null ? '' : `, ${variant}`}»`
 }

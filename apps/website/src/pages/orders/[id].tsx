@@ -7,6 +7,7 @@ import { Alert, Button } from 'widgets/atoms'
 import { EmptyState, PromoCodeField } from 'widgets/molecules'
 import { OrderDetails, ProductPicker } from 'widgets/organisms'
 import { useConfirm, useToast } from 'widgets/contexts'
+import { lineName } from 'widgets/utils'
 import { AccountTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { ACCOUNT_NAVIGATION } from '@/layouts/accountNavigation'
@@ -19,6 +20,7 @@ import {
   linesOfVariants,
   lostPromotions,
   promotionLoss,
+  useCertificateLossConfirm,
   useDiscountLossConfirm,
 } from '@/hooks/useDiscountLossConfirm'
 import { isApiError, messageForError, type ErrorScope } from '@/services/apiErrors'
@@ -28,12 +30,19 @@ import {
   cancelMyOrder,
   getMyOrder,
   removeMyOrderItem,
+  removeMyOrderCertificate,
   removeMyOrderPromoCode,
   restoreMyOrder,
   updateMyOrderItemQuantity,
   updateMyOrderNote,
 } from '@/services/endpoints/orders'
-import { activeCycleKey, isOrdersKey, isPromoCodesKey, orderKey } from '@/services/swrKeys'
+import {
+  activeCycleKey,
+  isMyCertificatesKey,
+  isOrdersKey,
+  isPromoCodesKey,
+  orderKey,
+} from '@/services/swrKeys'
 import { INSTAGRAM_URL } from '@/utils/contacts'
 import { productPath } from '@/utils/productPages'
 import { useLoginHref } from '@/hooks/useLoginHref'
@@ -83,6 +92,7 @@ const OrderPage: React.FC = () => {
   const { notify } = useToast()
   const { confirm } = useConfirm()
   const confirmDiscountLoss = useDiscountLossConfirm()
+  const confirmCertificateLoss = useCertificateLossConfirm()
 
   const userId = user?.id ?? null
   const orderId = typeof router.query.id === 'string' ? router.query.id : null
@@ -140,6 +150,8 @@ const OrderPage: React.FC = () => {
         void globalMutate(isOrdersKey)
         // Правка или отмена могла отпустить код заявки - он снова в «Ваших промокодах».
         void globalMutate(isPromoCodesKey)
+        // И остаток сертификата: правка, отмена или снятие возвращают его на баланс.
+        void globalMutate(isMyCertificatesKey)
       }
 
       notify({
@@ -172,14 +184,26 @@ const OrderPage: React.FC = () => {
   }
 
   const promo = useOrderPromoCode(order, {
-    onApplied: async updated => {
+    onApplied: async (updated, kind) => {
       setActionError(null)
       await mutate(updated, { revalidate: false })
       void globalMutate(isOrdersKey)
       void globalMutate(isPromoCodesKey)
-      notify({ tone: 'success', title: 'Промокод применён', subject: updated.promoCode?.code })
+      void globalMutate(isMyCertificatesKey)
+
+      if (kind === 'CERTIFICATE') {
+        notify({
+          tone: 'success',
+          title: 'Сертификат применён',
+          subject: updated.certificate?.code,
+        })
+      } else {
+        notify({ tone: 'success', title: 'Промокод применён', subject: updated.promoCode?.code })
+      }
     },
     onRefused: () => mutate(),
+    confirmCertificate: code =>
+      order === undefined ? Promise.resolve(true) : confirmCertificateLoss(order, code),
   })
   // Список нужен только полю ввода: у заявки, которую не править, его нет.
   const codeOptions = usePromoCodeOptions(order?.isEditable === true ? userId : null)
@@ -203,6 +227,17 @@ const OrderPage: React.FC = () => {
         { tone: 'warning', subject: current.promoCode?.code }
       )
     }
+  }
+
+  /** Снять сертификат - та же правка заявки, без подтверждения: применить его можно снова. */
+  const handleCertificateRemove = async (current: IOrder): Promise<void> => {
+    await runAction(
+      () => removeMyOrderCertificate(current.id, current.revision),
+      'Сертификат снят с заявки',
+      'order.certificate.remove',
+      null,
+      { tone: 'warning', subject: current.certificate?.code }
+    )
   }
 
   const handleCancel = async (): Promise<void> => {
@@ -356,14 +391,17 @@ const OrderPage: React.FC = () => {
             приедет уже без него. Возврат идёт добавлением товара
             (`POST /orders/{id}/items`), поэтому у позиции удалённого из
             каталога объёма (`variantId === null`) его нет: такую строку
-            бэкенд заново не примет, и обещать «Вернуть» нельзя.
+            бэкенд заново не примет, и обещать «Вернуть» нельзя. То же для
+            подарочного сертификата (позиция с номиналом): в поданную заявку
+            он не добавляется (`product_kind_mismatch`), «Вернуть» не будет.
           */
           const variantId = item?.variantId ?? null
+          const isCertificate = (item?.productFaceValueCents ?? null) !== null
           const quantity = item?.quantity ?? 1
 
           // Названием, а не «позицией»: тост об удалении читают, когда уже
           // не смотрят на список, и вернуть надо понимая, что именно убрали.
-          const name = item?.productName
+          const name = item === undefined ? undefined : lineName(item)
 
           /*
             Скидки, которые удаление снимет, — в том же диалоге, а не вторым:
@@ -412,7 +450,7 @@ const OrderPage: React.FC = () => {
                 tone: 'warning',
                 subject: name,
                 undo:
-                  variantId === null
+                  variantId === null || isCertificate
                     ? undefined
                     : () => {
                         void runAction(
@@ -482,13 +520,27 @@ const OrderPage: React.FC = () => {
             onRemove={() => {
               void handlePromoCodeRemove(order)
             }}
+            appliedCertificate={
+              order.certificate === null
+                ? null
+                : {
+                    code: order.certificate.code,
+                    amountCents: order.certificate.amountCents,
+                  }
+            }
+            onRemoveCertificate={() => {
+              void handleCertificateRemove(order)
+            }}
             isChecking={promo.isApplying}
             error={promo.error}
-            options={codeOptions}
+            // Слот промокода занят: другой промокод сервер отвергнет, подбирать его незачем.
+            options={order.promoCode === null ? codeOptions : []}
             onPickOption={code => {
               void promo.apply(code)
             }}
-            allCodesHref={codeOptions.length > 0 ? '/promocodes' : undefined}
+            allCodesHref={
+              order.promoCode === null && codeOptions.length > 0 ? '/promocodes' : undefined
+            }
             disabled={isBusy}
           />
         }

@@ -13,26 +13,27 @@ serverless and scale-to-zero don't fit, and horizontal scaling isn't needed yet.
 
 ## Already done (in the repository)
 
-| File                                   | Purpose                                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/api/Dockerfile`                  | Backend image. Build context is `apps/api` itself. Runs `alembic upgrade head` on start                                        |
-| `apps/api/.dockerignore`               | For the backend context: `.venv`, caches, the local `uploads/`                                                                 |
-| `apps/website/Dockerfile`              | Frontend image. Build context is the **repository root** (Next compiles `widgets` from source)                                 |
-| `.dockerignore`                        | For the frontend context, i.e. the whole repo: keeps `.git`, `node_modules`, `.env*` out of the image                          |
-| `docker-compose.prod.yml`              | The production stack: `db`, `api`, `website`, `caddy` — images come prebuilt from GHCR                                         |
-| `docker-compose.prod.build.yml`        | Override that builds those two images on the server instead of pulling them (`release.sh --build`)                             |
-| `deploy/Caddyfile`                     | Routes and automatic TLS                                                                                                       |
-| `deploy/.env.prod.example`             | Template for every production variable (copied to `.env.prod` at the root)                                                     |
-| `deploy/backup.sh`                     | Backs up the database and photos, verifies and rotates the archives, uploads via `rclone`, checks free disk, pings the monitor |
-| `deploy/restore.sh`                    | Restores from those archives, keeping a safety copy of the current state                                                       |
-| `deploy/health-watch.sh`               | Checks the site every 5 minutes and pings healthchecks.io (Step 10)                                                            |
-| `deploy/release.sh`                    | Deploys a release by tag: backup, pull, wait for `healthy`, check `/health`, write the log (see "Releases")                    |
-| `deploy/watch-release.sh`              | From cron: notices an approved release on GitHub, runs `release.sh`, reports the outcome (see "Releases")                      |
-| `apps/website/next.config.js`          | `output: 'standalone'`, security headers, the `/files/*` rewrite — nothing to change here                                      |
-| `.github/scripts/check-migrations.py`  | Reports contracting operations in a release's migrations; used by the guard, runnable by hand                                  |
-| `.github/workflows/release-tag.yml`    | On a merge into `master`: checks the migrations, tags it, builds both images into GHCR, prunes the old ones                    |
-| `.github/workflows/release-deploy.yml` | Checks the release, waits for your approval, moves `refs/deploy/current` — the only manual step                                |
-| `.gitignore`                           | Contains `.env.prod`, so secrets never reach git                                                                               |
+| File                                   | Purpose                                                                                                                          |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/api/Dockerfile`                  | Backend image. Build context is `apps/api` itself. Runs `alembic upgrade head` on start                                          |
+| `apps/api/app/certificates/fonts/`     | DejaVu Sans (Regular, Bold) and its licence: the gift certificate PDF's Cyrillic font. In git, so the image has it from `COPY .` |
+| `apps/api/.dockerignore`               | For the backend context: `.venv`, caches, the local `uploads/`                                                                   |
+| `apps/website/Dockerfile`              | Frontend image. Build context is the **repository root** (Next compiles `widgets` from source)                                   |
+| `.dockerignore`                        | For the frontend context, i.e. the whole repo: keeps `.git`, `node_modules`, `.env*` out of the image                            |
+| `docker-compose.prod.yml`              | The production stack: `db`, `api`, `website`, `caddy` — images come prebuilt from GHCR                                           |
+| `docker-compose.prod.build.yml`        | Override that builds those two images on the server instead of pulling them (`release.sh --build`)                               |
+| `deploy/Caddyfile`                     | Routes and automatic TLS                                                                                                         |
+| `deploy/.env.prod.example`             | Template for every production variable (copied to `.env.prod` at the root)                                                       |
+| `deploy/backup.sh`                     | Backs up the database and photos, verifies and rotates the archives, uploads via `rclone`, checks free disk, pings the monitor   |
+| `deploy/restore.sh`                    | Restores from those archives, keeping a safety copy of the current state                                                         |
+| `deploy/health-watch.sh`               | Checks the site every 5 minutes and pings healthchecks.io (Step 10)                                                              |
+| `deploy/release.sh`                    | Deploys a release by tag: backup, pull, wait for `healthy`, check `/health`, write the log (see "Releases")                      |
+| `deploy/watch-release.sh`              | From cron: notices an approved release on GitHub, runs `release.sh`, reports the outcome (see "Releases")                        |
+| `apps/website/next.config.js`          | `output: 'standalone'`, security headers, the `/files/*` rewrite — nothing to change here                                        |
+| `.github/scripts/check-migrations.py`  | Reports contracting operations in a release's migrations; used by the guard, runnable by hand                                    |
+| `.github/workflows/release-tag.yml`    | On a merge into `master`: checks the migrations, tags it, builds both images into GHCR, prunes the old ones                      |
+| `.github/workflows/release-deploy.yml` | Checks the release, waits for your approval, moves `refs/deploy/current` — the only manual step                                  |
+| `.gitignore`                           | Contains `.env.prod`, so secrets never reach git                                                                                 |
 
 The root `docker-compose.yml` (no suffix) is the **development** one: it brings
 up only `db` and `api` for local work. Production never uses it, which is why
@@ -1193,6 +1194,45 @@ Once `Release tag` has finished for the first time, at
   gh api "user/packages?package_type=container" \
     --jq '.[] | "\(.name)\t\(.visibility)\t\(.version_count)"'
   ```
+
+### Releasing the gift certificates
+
+The feature is complete in `development`, but its customer side stays dark until the owner opens
+sales: the API's `GIFT_CERTIFICATES_ON_SALE` is `false` by default and the footer link sits behind
+the website constant `SHOW_CERTIFICATES_IN_NAV` (`false`). While they are off, `GET /certificates`
+and a design's page answer 404, nothing is listed in the sitemap or `llms.txt`, and the cart refuses
+a face value; the admin works regardless, so the owner prepares designs ahead
+([domain.md](domain.md#gift-certificates), [backend.md](backend.md#storefront-switch)).
+
+**1. The merge that carries the migrations needs `[contracting]`.** The first release holding
+migration `b8c2e4f6a130` (the certificate catalogue) recreates `uq_product_variants_live_key` with
+`face_value_cents` added. It refuses no row the previous release writes, so rolling back is safe,
+but the `Migration guard` reports the unique index, and the merge is refused without the marker.
+Write `[contracting]` in the merge commit message **when the merge is made** (it cannot be added
+afterwards); the migration's docstring is the justification to cite. Every other certificate
+migration is expanding (`63e98f9277df`, `a3f7c1d9e582`, `c4a9e1d27b58`, `e5a1c7d93b46`,
+`f2d6b8a41c79`).
+
+**2. Opening sales is one release with both flags.** The two must go live together: the footer link
+without the API switch is a link to a 404, and the switch without the link is a page nobody finds.
+
+1. In the release being prepared set `SHOW_CERTIFICATES_IN_NAV = true` in
+   `apps/website/src/utils/certificatePaths.ts` (the constant is baked into the website bundle).
+2. On the server, before approving that release, set `GIFT_CERTIFICATES_ON_SALE=true` in `.env.prod`.
+   `release.sh` recreates the `api` container, which re-reads the file; later on, a change to the
+   switch alone needs `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d api`
+   (a plain `restart` does not re-read `env_file`).
+3. Before the approval check that: at least one design exists with a photo and face values; the PDF
+   template is set (without one the buyer gets the code only); `GET /me/certificates` and the
+   register «Сертификаты → Выпущенные» open (a failed bot send leaves the register as the only
+   copy of a code, which is why sales never open without them); a test purchase on a development stack with the switch on
+   goes through payment and issues a code.
+4. After the release: `/certificates` opens, appears in `sitemap.xml` and `llms.txt` (both cached
+   for an hour), and a certificate can be put in the cart.
+
+To close sales again set `GIFT_CERTIFICATES_ON_SALE=false` and recreate `api`: orders already
+placed, issued codes and the admin keep working, and a face value left in a cart is hidden until the
+switch is back. Set the constant back to `false` in the next release, or the footer link 404s.
 
 ### The one release that switches a running server over
 

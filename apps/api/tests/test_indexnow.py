@@ -13,7 +13,7 @@ from app.auth.dependencies import CurrentUser, require_admin
 from app.auth.models import Role
 from app.catalog import indexnow
 from app.catalog.indexnow import INDEXNOW_KEY, product_urls, site_host, submit_urls
-from app.catalog.models import Product, ProductVariant
+from app.catalog.models import Product, ProductKind, ProductVariant
 from app.catalog.shades import ShadeLabel
 from app.config import settings
 from app.db import get_session
@@ -138,6 +138,7 @@ def _product(slug: str) -> Product:
         volume_ml=30,
         category_id=None,
         in_stock=True,
+        kind=ProductKind.PRODUCT,
         is_featured=False,
         shade_label=ShadeLabel.TONE,
         deleted_at=None,
@@ -228,3 +229,101 @@ async def test_an_import_submits_every_product_it_touched(client: AsyncClient) -
 
     assert response.status_code == 200
     assert _submitted(submit) == [f"{SITE}/catalog/a", f"{SITE}/catalog/b"]
+
+
+def _design(slug: str) -> Product:
+    design = _product(slug)
+    design.kind = ProductKind.GIFT_CERTIFICATE
+    design.search_name = None
+    design.alt_names = []
+    design.description_html = None
+    design.variants = [
+        ProductVariant(id=uuid.uuid4(), face_value_cents=300000, price_cents=300000, in_stock=True)
+    ]
+    return design
+
+
+def _design_routes() -> list[tuple[str, str, dict[str, str] | None, int]]:
+    """Method, path suffix, body and status of each route that announces a design."""
+    return [
+        ("post", "", {"name": "Gift", "slug": "gift", "faceValues": []}, 201),
+        ("patch", "/{id}", {"slug": "gift"}, 200),
+        ("delete", "/{id}", None, 204),
+        ("post", "/{id}/restore", None, 200),
+    ]
+
+
+async def _call_design_route(
+    client: AsyncClient, method: str, suffix: str, body: dict[str, str] | None
+) -> int:
+    url = "/admin/certificates/designs" + suffix.replace("{id}", str(uuid.uuid4()))
+    response = await client.request(method, url, json=body)
+    return response.status_code
+
+
+def _patched_design_service(slug: str, old_slug: str | None = None) -> MagicMock:
+    service_cls = MagicMock()
+    service = service_cls.return_value
+    design = _design(slug)
+    service.create_certificate = AsyncMock(return_value=design)
+    service.get_certificate = AsyncMock(return_value=_design(old_slug or slug))
+    service.update_certificate = AsyncMock(return_value=design)
+    service.soft_delete = AsyncMock(return_value=design)
+    service.restore = AsyncMock(return_value=design)
+    return service_cls
+
+
+@pytest.mark.usefixtures("production")
+@pytest.mark.parametrize(("method", "suffix", "body", "expected"), _design_routes())
+async def test_a_design_is_submitted_while_the_storefront_is_on(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    suffix: str,
+    body: dict[str, str] | None,
+    expected: int,
+) -> None:
+    monkeypatch.setattr(settings, "gift_certificates_on_sale", True)
+    with (
+        patch(
+            "app.catalog.certificates_router.ProductService",
+            _patched_design_service("gift", "old-gift" if method == "patch" else None),
+        ),
+        patch("app.catalog.certificates_router.OrdersService") as orders_cls,
+        patch("app.catalog.certificates_router.submit_urls", new_callable=AsyncMock) as submit,
+        patch("app.catalog.certificates_router.notify_orders_item_dropped", new_callable=AsyncMock),
+    ):
+        orders_cls.return_value.drop_variants = AsyncMock(return_value=[])
+        orders_cls.return_value.drop_product = AsyncMock(return_value=[])
+        status_code = await _call_design_route(client, method, suffix, body)
+
+    assert status_code == expected
+    # A renamed design is announced at both addresses, like goods.
+    wanted = [f"{SITE}/catalog/gift"] + ([f"{SITE}/catalog/old-gift"] if method == "patch" else [])
+    assert _submitted(submit) == wanted
+
+
+@pytest.mark.usefixtures("production")
+@pytest.mark.parametrize(("method", "suffix", "body", "expected"), _design_routes())
+async def test_a_design_is_not_submitted_while_the_storefront_is_off(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    suffix: str,
+    body: dict[str, str] | None,
+    expected: int,
+) -> None:
+    """Its page answers 404 then, and announcing a 404 is pointless."""
+    monkeypatch.setattr(settings, "gift_certificates_on_sale", False)
+    with (
+        patch("app.catalog.certificates_router.ProductService", _patched_design_service("gift")),
+        patch("app.catalog.certificates_router.OrdersService") as orders_cls,
+        patch("app.catalog.certificates_router.submit_urls", new_callable=AsyncMock) as submit,
+        patch("app.catalog.certificates_router.notify_orders_item_dropped", new_callable=AsyncMock),
+    ):
+        orders_cls.return_value.drop_variants = AsyncMock(return_value=[])
+        orders_cls.return_value.drop_product = AsyncMock(return_value=[])
+        status_code = await _call_design_route(client, method, suffix, body)
+
+    assert status_code == expected
+    submit.assert_not_awaited()

@@ -9,7 +9,12 @@ import { Text } from '../../atoms/text'
 import * as styles from './PromoCodeField.css'
 
 /**
- * Поле промокода на оформлении и в поданной заявке: ввод, проверка и выбор из своих кодов.
+ * Поле промокода и сертификата на оформлении и в поданной заявке: ввод, проверка и выбор
+ * из своих кодов.
+ *
+ * Поле одно на два слота: что введено, решает сервер, а в заявке есть место и под
+ * промокод, и под подарочный сертификат. Принятый сертификат встаёт второй строкой
+ * («Снять»); поле ввода уходит, только когда заняты оба слота.
  *
  * Проверку делает сервер (на оформлении `POST /cart/promo-code/check`, в заявке код
  * применяется сразу), поле только держит её исходы. Принятый код заменяет ввод своей
@@ -26,6 +31,8 @@ export const PromoCodeField: FC<IPromoCodeFieldProps & IBasicStyling> = ({
   onApply,
   applied,
   onRemove,
+  appliedCertificate,
+  onRemoveCertificate,
   isChecking = false,
   error = null,
   options = [],
@@ -34,9 +41,9 @@ export const PromoCodeField: FC<IPromoCodeFieldProps & IBasicStyling> = ({
   disabled = false,
   className,
 }) => {
-  if (applied !== null) {
-    return (
-      <div className={clsx(styles.container, className)}>
+  const appliedRows = (
+    <>
+      {applied !== null && (
         <div className={styles.appliedBox} role="status">
           <div className={styles.appliedText}>
             <Text weight="medium" as="span">
@@ -58,8 +65,40 @@ export const PromoCodeField: FC<IPromoCodeFieldProps & IBasicStyling> = ({
             Убрать
           </Button>
         </div>
-      </div>
-    )
+      )}
+
+      {appliedCertificate !== undefined && appliedCertificate !== null && (
+        <div className={styles.appliedBox} role="status">
+          <div className={styles.appliedText}>
+            <Text weight="medium" as="span">
+              {`Сертификат ${appliedCertificate.code}`}
+            </Text>
+
+            {appliedCertificate.description !== undefined && (
+              <Text size="sm" tone="secondary" as="span">
+                {appliedCertificate.description}
+              </Text>
+            )}
+
+            <Text size="sm" weight="medium" tone="success" as="span">
+              {`Оплатит: ${formatPrice(appliedCertificate.amountCents)}`}
+            </Text>
+          </div>
+
+          <Button variant="ghost" size="md" disabled={disabled} onClick={onRemoveCertificate}>
+            Снять
+          </Button>
+        </div>
+      )}
+    </>
+  )
+
+  // `undefined` - слота под сертификат нет: тогда принятый промокод закрывает поле, как раньше.
+  const isPromoFull = applied !== null
+  const isCertificateFull = appliedCertificate === undefined || appliedCertificate !== null
+
+  if (isPromoFull && isCertificateFull) {
+    return <div className={clsx(styles.container, className)}>{appliedRows}</div>
   }
 
   const handleSubmit = (event: FormEvent): void => {
@@ -69,16 +108,20 @@ export const PromoCodeField: FC<IPromoCodeFieldProps & IBasicStyling> = ({
 
   return (
     <div className={clsx(styles.container, className)}>
+      {appliedRows}
+
       <Text weight="medium" as="span">
-        Промокод
+        {applied !== null || (appliedCertificate ?? null) !== null
+          ? 'Ещё код'
+          : 'Промокод или сертификат'}
       </Text>
 
       <div className={styles.inputRow}>
         <Input
-          ariaLabel="Промокод"
+          ariaLabel="Промокод или сертификат"
           value={value}
           onChange={onChange}
-          placeholder="Например, AB12CD34"
+          placeholder="AB12CD34 или GIFT-XXXX-XXXX"
           autoComplete="off"
           enterKeyHint="go"
           maxLength={64}

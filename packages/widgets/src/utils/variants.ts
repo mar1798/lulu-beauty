@@ -1,4 +1,5 @@
-import type { IProductImage, IProductVariant } from '../types'
+import { formatPrice } from './money'
+import type { IItemRowItem, IProductImage, IProductVariant } from '../types'
 import { pluralize } from './plural'
 import { formatVolume } from './volume'
 
@@ -17,17 +18,33 @@ export const shadeKey = (shade: string | null | undefined): string | null => {
  * Вариант словами: «50 мл, 05 Rose», «50 мл», «05 Rose» — или `null`, когда
  * назвать нечего. Порядок тот же, что у бэкенда (`variant_label`): в заявке,
  * в уведомлении бота и в листе закупки одна позиция называется одинаково.
+ *
+ * У сертификата вместо объёма и тона номинал - «3 000 сом», как у `product_label`
+ * на бэкенде; объёма и тона у него нет.
  */
 export const formatVariant = (
   volumeMl: number | null | undefined,
-  shade: string | null | undefined
+  shade: string | null | undefined,
+  faceValueCents?: number | null
 ): string | null => {
+  if (faceValueCents !== null && faceValueCents !== undefined) {
+    return formatPrice(faceValueCents)
+  }
+
   const parts = [formatVolume(volumeMl), shade?.trim() || null].filter(
     (part): part is string => part !== null
   )
 
   return parts.length === 0 ? null : parts.join(', ')
 }
+
+/** Название позиции для текстов: у сертификата с номиналом («Сертификат, 3 000 сом»), у товара - как было. */
+export const lineName = (
+  item: Pick<IItemRowItem, 'productName' | 'productFaceValueCents'>
+): string =>
+  item.productFaceValueCents == null
+    ? item.productName
+    : `${item.productName}, ${formatPrice(item.productFaceValueCents)}`
 
 /** Объёмы товара по порядку, без повторов: у товара с тонами объём повторяется в каждом тоне. */
 export const variantVolumes = (

@@ -25,6 +25,10 @@ import * as styles from './StatusSelect.css'
  * Одного правила таблица не знает, потому что оно не про статусы: у заявки,
  * которую опустошил уход товара из каталога, возврат в «Ожидает подтверждения»
  * бэкенд отклоняет — брать в закупку нечего. Это и есть `isEmpty`.
+ *
+ * Второе правило, которого нет в таблице: заявку из одних сертификатов оплата
+ * сама переводит в «Выдана», и владелец может отменить её и оттуда
+ * (`isCertificatesOnly`) — выдавать физически было нечего.
  */
 
 const option = (status: OrderStatus): ISelectOption => ({
@@ -32,8 +36,16 @@ const option = (status: OrderStatus): ISelectOption => ({
   label: orderStatusLabel(status),
 })
 
-const optionsFor = (value: OrderStatus, isEmpty: boolean): ISelectOption[] => {
+const optionsFor = (
+  value: OrderStatus,
+  isEmpty: boolean,
+  isCertificatesOnly: boolean
+): ISelectOption[] => {
   const targets = ORDER_STATUS_TRANSITIONS[value].filter(status => !isEmpty || status !== 'PENDING')
+
+  if (value === 'COMPLETED' && isCertificatesOnly) {
+    targets.push('CANCELLED_BY_OWNER')
+  }
 
   return [value, ...targets].map(option)
 }
@@ -44,13 +56,14 @@ export const StatusSelect: FC<IStatusSelectProps & IBasicStyling> = ({
   label = 'Статус заявки',
   isLabelHidden = false,
   isEmpty = false,
+  isCertificatesOnly = false,
   disabled = false,
   className,
 }) => (
   <Select
     className={clsx(styles.container, className)}
     value={value}
-    options={optionsFor(value, isEmpty)}
+    options={optionsFor(value, isEmpty, isCertificatesOnly)}
     label={isLabelHidden ? undefined : label}
     // Скрытая подпись не исчезает совсем — она уходит в `aria-label` поля.
     ariaLabel={isLabelHidden ? label : undefined}

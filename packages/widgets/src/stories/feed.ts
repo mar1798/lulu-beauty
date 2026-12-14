@@ -1,7 +1,21 @@
 import faker from './faker'
 import {
   IAccountTemplateProps,
+  IAdminCertificateDesignFormProps,
+  IAdminCertificate,
+  IAdminCertificateDesignsTableProps,
+  IAdminCertificateExtendDialogProps,
+  IAdminIssuedCertificatesTableProps,
+  IAdminFaceValuesEditorProps,
+  IAdminTabsProps,
+  ICertificateDesign,
+  ICertificateTemplate,
+  IFaceValueRow,
   IAdminBrandsPanelProps,
+  ICertificateCardProps,
+  ICertificateDetailsProps,
+  ICertificateFaceValue,
+  IFaceValuePickerProps,
   IAdminCategoriesPanelProps,
   IAdminCycleCalendarProps,
   IAdminImportPanelProps,
@@ -59,6 +73,8 @@ import {
   IPromoCarouselProps,
   IPromotionDetailsProps,
   IPromoCode,
+  ICertificateCodeCardProps,
+  IMyCertificate,
   IPromoCodeCardProps,
   IPromoCodeFieldProps,
   IPromotionLinesProps,
@@ -1138,6 +1154,7 @@ export const feedOrder = (overrides: Partial<IOrder> = {}): IOrder => {
     pendingStage: 'COLLECTING',
     paidAt: null,
     revision: 1,
+    certificate: null,
     promotions: [],
     gifts: [],
     promoItemsDiscountCents: 0,
@@ -2504,6 +2521,67 @@ export const feedPromoCode = (overrides: Partial<IPromoCode> = {}): IPromoCode =
   ...overrides,
 })
 
+export const feedMyCertificate = (overrides: Partial<IMyCertificate> = {}): IMyCertificate => ({
+  id: 'cert-1',
+  code: 'GIFT-K7M2-XQ9R',
+  faceValueCents: 500_000,
+  balanceCents: 500_000,
+  validFrom: '2026-12-01T10:00:00Z',
+  validUntil: '2027-03-01T10:00:00Z',
+  createdAt: '2026-12-01T10:00:00Z',
+  status: 'ACTIVE',
+  state: 'ACTIVE',
+  designName: 'Весна',
+  sourceOrderId: 'order-1',
+  uses: [],
+  pdfAvailable: true,
+  ...overrides,
+})
+
+export const feedCertificateCodeCard = (): ICertificateCodeCardProps => ({
+  certificate: feedMyCertificate(),
+  onCopy: noop,
+  buildOrderHref: id => `/orders/${id}`,
+})
+
+export const feedCertificateCard = (): ICertificateCardProps => {
+  const face = (cents: number, inStock = true): ICertificateFaceValue => ({
+    id: faker.string.uuid(),
+    faceValueCents: cents,
+    inStock,
+  })
+  const faceValues = [face(300000), face(500000), face(1000000, false)]
+
+  return {
+    certificate: {
+      id: faker.string.uuid(),
+      name: 'Подарочный сертификат',
+      slug: 'podarochnyj-sertifikat',
+      description: 'Сертификат на покупки в Sululu.',
+      descriptionHtml: null,
+      priceCents: 300000,
+      inStock: true,
+      faceValues,
+      images: [],
+    },
+    href: '/catalog/podarochnyj-sertifikat',
+    selectedId: faceValues[0]?.id ?? null,
+    onSelect: noop,
+  }
+}
+
+export const feedFaceValuePicker = (): IFaceValuePickerProps => {
+  const { certificate, selectedId, onSelect } = feedCertificateCard()
+
+  return { faceValues: certificate.faceValues, selectedId, onSelect }
+}
+
+export const feedCertificateDetails = (): ICertificateDetailsProps => {
+  const { certificate, selectedId, onSelect } = feedCertificateCard()
+
+  return { certificate, selectedId, onSelect }
+}
+
 export const feedPromoCodeCard = (): IPromoCodeCardProps => ({
   code: feedPromoCode(),
   onCopy: noop,
@@ -2601,4 +2679,149 @@ export const feedCheckoutPanelWithPromotions = (): Omit<ICheckoutPanelProps, 'fo
 export const feedPromotionDetails = (): IPromotionDetailsProps => ({
   promotion: feedPublicPromotion(),
   catalogHref: '/catalog',
+})
+
+export const feedCertificateDesign = (
+  overrides: Partial<ICertificateDesign> = {}
+): ICertificateDesign => ({
+  id: faker.string.uuid(),
+  name: 'Подарочный сертификат',
+  slug: 'podarochnyj-sertifikat',
+  description: 'Сертификат на покупки в Sululu.',
+  descriptionHtml: '<p>Сертификат на покупки в Sululu.</p>',
+  searchName: null,
+  altNames: [],
+  priceCents: 300000,
+  inStock: true,
+  faceValues: [
+    { id: faker.string.uuid(), faceValueCents: 500000, inStock: true },
+    { id: faker.string.uuid(), faceValueCents: 300000, inStock: true },
+    { id: faker.string.uuid(), faceValueCents: 1000000, inStock: false },
+  ],
+  images: [],
+  deletedAt: null,
+  createdAt: new Date(Date.now() - DAY_MS).toISOString(),
+  updatedAt: new Date(Date.now() - DAY_MS).toISOString(),
+  ...overrides,
+})
+
+export const feedAdminTabs = (): IAdminTabsProps => ({
+  items: [
+    { label: 'Дизайны', link: { href: '/admin/certificates' } },
+    { label: 'Выпущенные', link: { href: '/admin/certificates/issued' } },
+  ],
+  currentHref: '/admin/certificates',
+  label: 'Разделы сертификатов',
+})
+
+export const feedAdminFaceValuesEditor = (): IAdminFaceValuesEditorProps => {
+  const rows: IFaceValueRow[] = [
+    { key: 'row-1', id: faker.string.uuid(), faceValueCents: 300000, price: '', inStock: true },
+    { key: 'row-2', id: faker.string.uuid(), faceValueCents: 500000, price: '', inStock: false },
+    { key: 'row-3', faceValueCents: null, price: '1000', inStock: true },
+  ]
+
+  return { rows, onChange: noop }
+}
+
+export const feedAdminCertificateDesignForm = (): IAdminCertificateDesignFormProps => ({
+  onSubmit: noop,
+})
+
+export const feedAdminCertificateDesignsTable = (): IAdminCertificateDesignsTableProps => ({
+  designs: [
+    feedCertificateDesign(),
+    feedCertificateDesign({
+      name: 'Сертификат «Весна»',
+      slug: 'sertifikat-vesna',
+      inStock: false,
+      faceValues: [{ id: faker.string.uuid(), faceValueCents: 200000, inStock: false }],
+    }),
+    feedCertificateDesign({
+      name: 'Сертификат «Зима»',
+      slug: 'sertifikat-zima',
+      deletedAt: new Date(Date.now() - DAY_MS).toISOString(),
+    }),
+  ],
+  buildEditHref: design => `/admin/certificates/designs/${design.id}`,
+  onArchive: noop,
+  onRestore: noop,
+})
+
+export const feedAdminCertificate = (
+  overrides: Partial<IAdminCertificate> = {}
+): IAdminCertificate => ({
+  ...feedMyCertificate({ id: faker.string.uuid(), sourceOrderId: faker.string.uuid() }),
+  buyer: { id: faker.string.uuid(), name: 'Айгерим Бекова', phone: '+996555123456' },
+  ...overrides,
+})
+
+export const feedAdminIssuedCertificatesTable = (): IAdminIssuedCertificatesTableProps => ({
+  certificates: [
+    feedAdminCertificate({ code: 'GIFT-AAAA-AAAA', balanceCents: 300_000 }),
+    feedAdminCertificate({ code: 'GIFT-BBBB-BBBB', state: 'EXPIRED', balanceCents: 500_000 }),
+    feedAdminCertificate({
+      code: 'GIFT-CCCC-CCCC',
+      status: 'REVOKED',
+      state: 'REVOKED',
+      buyer: null,
+    }),
+    feedAdminCertificate({ code: 'GIFT-DDDD-DDDD', state: 'SPENT', balanceCents: 0 }),
+  ],
+  buildOrderHref: () => null,
+  onCopy: noop,
+  onExtend: noop,
+  onRevoke: noop,
+})
+
+export const feedAdminCertificateExtendDialog = (): IAdminCertificateExtendDialogProps => ({
+  isOpen: true,
+  code: 'GIFT-K7M2-XQ9R',
+  value: '2027-04-01',
+  onChange: noop,
+  today: '2026-12-12',
+  onSubmit: noop,
+  onClose: noop,
+})
+
+export const feedCertificateTemplate = (): ICertificateTemplate => ({
+  imageUrl:
+    'data:image/svg+xml;utf8,' +
+    encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="#f3e4dc"/></svg>'
+    ),
+  widthPx: 1200,
+  heightPx: 800,
+  boxes: {
+    code: {
+      x: 0.2,
+      y: 0.55,
+      w: 0.6,
+      h: 0.1,
+      fontSize: 0.05,
+      color: '#000000',
+      align: 'center',
+      bold: true,
+    },
+    faceValue: {
+      x: 0.2,
+      y: 0.4,
+      w: 0.6,
+      h: 0.1,
+      fontSize: 0.06,
+      color: '#7a2e4a',
+      align: 'center',
+      bold: true,
+    },
+    expiry: {
+      x: 0.2,
+      y: 0.7,
+      w: 0.6,
+      h: 0.06,
+      fontSize: 0.03,
+      color: '#000000',
+      align: 'center',
+      bold: false,
+    },
+  },
 })

@@ -13,6 +13,11 @@ import { usePrefetchRoutes } from '@/hooks/usePrefetchRoutes'
 import { useTelegramWebview } from '@/hooks/useTelegramWebview'
 import { DeliveryNote } from '@/components/DeliveryNote'
 import { INSTAGRAM_URL, telegramBotUrl } from '@/utils/contacts'
+import {
+  CERTIFICATES_NAME,
+  CERTIFICATES_PATH,
+  SHOW_CERTIFICATES_IN_NAV,
+} from '@/utils/certificatePaths'
 import { INFO_PAGES } from '@/utils/infoPages'
 import { useLoginHref } from '@/hooks/useLoginHref'
 
@@ -44,6 +49,26 @@ const SHOP_COLUMN: IFooterColumn = {
     { label: 'Промокоды', link: { href: '/promocodes' } },
   ],
 }
+
+/**
+ * Сертификаты - в «Магазине», за константой `SHOW_CERTIFICATES_IN_NAV`: пока
+ * витрина выключена на API, `/certificates` отвечает 404, и ссылка вела бы в
+ * никуда. Константу включают в релизе, который включает GIFT_CERTIFICATES_ON_SALE. Ставится после «Брендов»; в шапку
+ * не идёт - там три главных раздела.
+ */
+const shopColumn = (isCertificatesShown: boolean): IFooterColumn =>
+  isCertificatesShown
+    ? {
+        ...SHOP_COLUMN,
+        links: [
+          ...SHOP_COLUMN.links.slice(0, 2),
+          { label: CERTIFICATES_NAME, link: { href: CERTIFICATES_PATH } },
+          ...SHOP_COLUMN.links.slice(2),
+        ],
+      }
+    : SHOP_COLUMN
+
+const SHOP_COLUMN_SHOWN = shopColumn(SHOW_CERTIFICATES_IN_NAV)
 
 /**
  * Справочные страницы (`SEO_PLAN.md`, фаза 5) — на каждой странице сайта:
@@ -175,7 +200,7 @@ export const SiteLayout: React.FC<ISiteLayoutProps> = ({ children, isCartCountSh
 
   const footerColumns = useMemo<IFooterColumn[]>(
     () => [
-      SHOP_COLUMN,
+      SHOP_COLUMN_SHOWN,
       BUYERS_COLUMN,
       accountColumn(user !== null, loginHref),
       CONTACTS_COLUMN,

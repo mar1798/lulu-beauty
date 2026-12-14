@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     # default, but they only ever go out from ENVIRONMENT=production on a public https
     # WEBSITE_BASE_URL; this is the switch for turning them off there.
     indexnow_enabled: bool = True
+    # The gift certificate storefront (`app/catalog/certificate_sale.py`). Off until the
+    # owner's go-live: while off, `GET /certificates` and a design's product page answer
+    # 404, adding a face-value variant is refused with `409 certificates_not_on_sale`, and
+    # a line already in a cart is quietly hidden from the cart, preview, merge and checkout
+    # (it comes back when the switch is on). The admin works either way.
+    gift_certificates_on_sale: bool = False
 
     @field_validator("google_review_url")
     @classmethod

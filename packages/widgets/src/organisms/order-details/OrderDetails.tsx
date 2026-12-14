@@ -4,6 +4,7 @@ import type { IBasicStyling, IOrderDetailsProps } from '../../types'
 import { formatDateTime } from '../../utils/datetime'
 import { formatDiscount } from '../../utils/discount'
 import { pluralize } from '../../utils/plural'
+import { lineName } from '../../utils/variants'
 import {
   PROMO_CODE_STATUS_LABELS,
   describePromoCodeConditions,
@@ -405,7 +406,7 @@ export const OrderDetails: FC<IOrderDetailsProps & IBasicStyling> = ({
               }
               // Последнюю позицию бэкенд убрать не даст — для этого есть отмена заявки.
               canRemove={order.items.length > 1}
-              removeLabel={`Убрать из заявки: ${item.productName}`}
+              removeLabel={`Убрать из заявки: ${lineName(item)}`}
               isBusy={isRowBusy}
               /*
                 В заявке гаснет и количество: правка уходит на сервер как есть
@@ -493,6 +494,26 @@ export const OrderDetails: FC<IOrderDetailsProps & IBasicStyling> = ({
           <Price priceCents={order.totalCents} size="lg" />
         </div>
       </div>
+
+      {/* Сертификат - оплата, а не скидка: итог выше прежний, перевести нужно остаток. */}
+      {order.certificate !== null && (
+        <>
+          <div className={styles.discountRow}>
+            <Text size="sm">{`Оплачено сертификатом ${order.certificate.code}`}</Text>
+            <Text size="sm" tone="success">{`-${formatPrice(order.certificate.amountCents)}`}</Text>
+          </div>
+
+          <div className={styles.totalRow}>
+            <Text weight="medium">К переводу</Text>
+            <div className={styles.totals}>
+              <Price
+                priceCents={Math.max(0, order.totalCents - order.certificate.amountCents)}
+                size="lg"
+              />
+            </div>
+          </div>
+        </>
+      )}
 
       {issuedCodes.map(issued => (
         <Alert

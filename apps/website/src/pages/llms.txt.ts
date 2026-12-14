@@ -1,4 +1,5 @@
 import type { GetServerSideProps } from 'next'
+import { listCertificates } from '@/services/endpoints/certificates'
 import { listBrandPages, type IBrandListItem } from '@/services/endpoints/catalog'
 import { telegramBotHandle, telegramBotUrl } from '@/utils/contacts'
 import { buildLlmsTxt, type ILlmsBot } from '@/utils/llmsTxt'
@@ -35,14 +36,29 @@ function shopBot(): ILlmsBot | null {
   return url === null || handle === null ? null : { url, handle }
 }
 
+/** Витрина сертификатов: 404 (выключена на API) или отказ - строки о ней нет. */
+async function hasCertificates(): Promise<boolean> {
+  return (await safely(listCertificates)).length > 0
+}
+
 export const getServerSideProps: GetServerSideProps = async ({ res }) => {
-  const brands = await safely<IBrandListItem>(listBrandPages)
+  const [brands, isCertificatesShown] = await Promise.all([
+    safely<IBrandListItem>(listBrandPages),
+    hasCertificates(),
+  ])
 
   // `text/plain`, а не `text/markdown`: так файл отдают и читают все, кто
   // следует соглашению, и браузер показывает его текстом, а не скачивает.
   res.setHeader('Content-Type', 'text/plain; charset=utf-8')
   res.setHeader('Cache-Control', CACHE_CONTROL)
-  res.end(buildLlmsTxt({ siteUrl: publicConfig('siteUrl'), bot: shopBot(), brands }))
+  res.end(
+    buildLlmsTxt({
+      siteUrl: publicConfig('siteUrl'),
+      bot: shopBot(),
+      brands,
+      hasCertificates: isCertificatesShown,
+    })
+  )
 
   return { props: {} }
 }

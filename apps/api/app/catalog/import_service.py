@@ -15,7 +15,14 @@ from sqlalchemy.orm import selectinload
 
 from app.catalog.brands import BrandIndex, normalize_names
 from app.catalog.gtin import InvalidGtinError, gtin_key, normalize_gtin
-from app.catalog.models import Brand, Category, Product, ProductSlugHistory, ProductVariant
+from app.catalog.models import (
+    GOODS_ONLY,
+    Brand,
+    Category,
+    Product,
+    ProductSlugHistory,
+    ProductVariant,
+)
 from app.catalog.schemas import (
     SLUG_PATTERN,
     ImportRowErrorResponse,
@@ -418,6 +425,11 @@ class CatalogImportService:
         former = await self._load_moved_slugs(
             [str(fields["slug"]) for _, fields in validated if str(fields["slug"]) not in existing]
         )
+        # Slugs the file would create that a gift-certificate design holds (current or
+        # former): the import never touches those.
+        certificate_slugs = await self._load_certificate_slugs(
+            [str(fields["slug"]) for _, fields in validated if str(fields["slug"]) not in existing]
+        )
 
         # Taken before `_upsert` overwrites them: after the loop the ORM objects carry the
         # file's prices, and "did this row change anything" is no longer answerable.
@@ -464,6 +476,13 @@ class CatalogImportService:
 
         for row_number, fields in validated:
             slug = str(fields["slug"])
+            if slug in certificate_slugs:
+                self._report(
+                    errors,
+                    row_number,
+                    f"slug {slug} - адрес занят подарочным сертификатом, укажите другой",
+                )
+                continue
             if slug in former:
                 self._report(
                     errors,
@@ -609,8 +628,8 @@ class CatalogImportService:
                         ImportRowErrorResponse(
                             row=0,
                             message=(
-                                "во время импорта кто-то создал товар или категорию с таким же "
-                                "slug - повторите импорт"
+                                "во время импорта кто-то создал товар, сертификат или категорию "
+                                "с таким же slug - повторите импорт"
                             ),
                         )
                     ],
@@ -1054,7 +1073,7 @@ class CatalogImportService:
         for start in range(0, len(unique), _SLUG_CHUNK):
             result = await self._session.execute(
                 select(Product)
-                .where(Product.slug.in_(unique[start : start + _SLUG_CHUNK]))
+                .where(GOODS_ONLY, Product.slug.in_(unique[start : start + _SLUG_CHUNK]))
                 # Eagerly, because `_upsert_variant` walks them row by row and a lazy load
                 # inside the loop is a MissingGreenlet in an async session, not a query.
                 .options(selectinload(Product.variants))
@@ -1080,6 +1099,28 @@ class CatalogImportService:
             if variant.gtin is not None
         }
 
+    async def _load_certificate_slugs(self, slugs: list[str]) -> set[str]:
+        """Of these slugs, the ones a gift-certificate design holds, live or archived.
+
+        Counts a design's former slugs too: they redirect to it, so a product there would
+        take the redirect away. The import never updates or revives a design.
+        """
+        taken: set[str] = set()
+        unique = list(dict.fromkeys(slugs))
+        for start in range(0, len(unique), _SLUG_CHUNK):
+            chunk = unique[start : start + _SLUG_CHUNK]
+            current = await self._session.execute(
+                select(Product.slug).where(~GOODS_ONLY, Product.slug.in_(chunk))
+            )
+            taken.update(current.scalars().all())
+            history = await self._session.execute(
+                select(ProductSlugHistory.slug)
+                .join(Product, Product.id == ProductSlugHistory.product_id)
+                .where(~GOODS_ONLY, ProductSlugHistory.slug.in_(chunk))
+            )
+            taken.update(history.scalars().all())
+        return taken
+
     async def _load_moved_slugs(self, slugs: list[str]) -> dict[str, str]:
         """Former slugs among these, each mapped to its product's current slug."""
         moved: dict[str, str] = {}
@@ -1088,7 +1129,10 @@ class CatalogImportService:
             result = await self._session.execute(
                 select(ProductSlugHistory.slug, Product.slug)
                 .join(Product, Product.id == ProductSlugHistory.product_id)
-                .where(ProductSlugHistory.slug.in_(unique[start : start + _SLUG_CHUNK]))
+                .where(
+                    GOODS_ONLY,
+                    ProductSlugHistory.slug.in_(unique[start : start + _SLUG_CHUNK]),
+                )
             )
             moved.update({old: current for old, current in result.tuples().all()})
         return moved

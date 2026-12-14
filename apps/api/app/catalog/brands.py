@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import Brand, Product
+from app.catalog.models import GOODS_ONLY, Brand, Product
 from app.catalog.slugs import slugify
 from app.common.limits import MAX_ALT_NAME_LENGTH, MAX_BRAND_DESCRIPTION_LENGTH
 
@@ -318,7 +318,7 @@ class BrandService:
                 select(Brand.name)
                 .where(
                     select(Product.id)
-                    .where(Product.brand_id == Brand.id, Product.deleted_at.is_(None))
+                    .where(Product.brand_id == Brand.id, Product.deleted_at.is_(None), GOODS_ONLY)
                     .exists()
                 )
                 .order_by(Brand.name)
@@ -329,7 +329,7 @@ class BrandService:
             Product.brand_id.is_(None), Product.brand.is_not(None), Product.brand != ""
         )
         if not include_deleted:
-            legacy_query = legacy_query.where(Product.deleted_at.is_(None))
+            legacy_query = legacy_query.where(Product.deleted_at.is_(None), GOODS_ONLY)
         legacy = (await self._session.execute(legacy_query.distinct())).scalars().all()
 
         names: list[str] = []
@@ -345,7 +345,7 @@ class BrandService:
         """Every brand with the number of live products it has, by name."""
         count = (
             select(func.count(Product.id))
-            .where(Product.brand_id == Brand.id, Product.deleted_at.is_(None))
+            .where(Product.brand_id == Brand.id, Product.deleted_at.is_(None), GOODS_ONLY)
             .scalar_subquery()
         )
         result = await self._session.execute(
@@ -356,7 +356,7 @@ class BrandService:
     async def stats(self, brand: Brand) -> BrandStats:
         total = await self._session.scalar(
             select(func.count(Product.id)).where(
-                Product.brand_id == brand.id, Product.deleted_at.is_(None)
+                Product.brand_id == brand.id, Product.deleted_at.is_(None), GOODS_ONLY
             )
         )
         return BrandStats(brand=brand, product_count=total or 0)
@@ -371,7 +371,7 @@ class BrandService:
         result = await self._session.execute(
             select(Brand, count)
             .join(Product, Product.brand_id == Brand.id)
-            .where(Product.deleted_at.is_(None))
+            .where(Product.deleted_at.is_(None), GOODS_ONLY)
             .group_by(Brand.id)
             .order_by(func.lower(Brand.name), Brand.id)
         )

@@ -1,5 +1,6 @@
-import type { DiscountKind, IAdminOrderEditLine, IOrder } from '../types'
-import { formatPrice } from '../atoms/price/Price'
+import type { DiscountKind, IAdminOrderEditLine, IOrder, IOrderItem } from '../types'
+import { formatPrice } from './money'
+import { lineName } from './variants'
 
 /**
  * Скидки админа — только то, как их назвать.
@@ -20,6 +21,29 @@ export const DISCOUNT_NOTE_MAX_LENGTH = 500
 /** «10%» или «500 сом» — скидка так, как её задали, а не во что она обошлась. */
 export const formatDiscount = (kind: DiscountKind, value: number): string =>
   kind === 'PERCENT' ? `${value}%` : formatPrice(value)
+
+/** Строка - подарочный сертификат: скидку на неё API не даёт (`409 line_not_discountable`). */
+export const isCertificateItem = (item: Pick<IOrderItem, 'productFaceValueCents'>): boolean =>
+  item.productFaceValueCents != null
+
+/**
+ * Заявка из одних сертификатов: на оплате она сама становится «Выдана», и владелец
+ * может отменить её даже после этого - физически ничего не выдавалось.
+ */
+export const isCertificatesOnly = (order: Pick<IOrder, 'items'>): boolean =>
+  order.items.length > 0 && order.items.every(isCertificateItem)
+
+/**
+ * Есть ли у заявки, на что дать скидку: хоть одна строка - не сертификат.
+ * У заявки из одних сертификатов нет ни строки, ни «всей заявки» (скидка на
+ * заявку снимается только с товаров).
+ */
+export const hasDiscountableItems = (order: Pick<IOrder, 'items'>): boolean =>
+  order.items.some(item => !isCertificateItem(item))
+
+/** Стоит ли на заявке или на её строке скидка - её можно снять, даже если новую дать нельзя. */
+export const hasAnyDiscount = (order: Pick<IOrder, 'discountKind' | 'items'>): boolean =>
+  order.discountKind !== null || order.items.some(item => item.discountKind !== null)
 
 /** Строки, которых правка состава касается: убранные и с другим количеством. */
 export const editedItemIds = (
@@ -50,7 +74,7 @@ export const lostDiscounts = (
   for (const item of order.items) {
     if (itemIds.includes(item.id) && item.discountKind !== null && item.discountValue !== null) {
       lost.push(
-        `скидка ${formatDiscount(item.discountKind, item.discountValue)} на «${item.productName}»`
+        `скидка ${formatDiscount(item.discountKind, item.discountValue)} на «${lineName(item)}»`
       )
     }
   }

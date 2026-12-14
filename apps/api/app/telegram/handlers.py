@@ -36,10 +36,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import ADMIN_ROLES, User
 from app.auth.service import AuthService
 from app.auth.telegram_login import TelegramLoginService
+from app.certificates.redemption import CertificateRedemptionService
+from app.certificates.service import CertificatePartiallyUsedError, CertificatesService
 from app.common.phone import normalize_phone
 from app.common.text import single_line
 from app.cycles.service import CyclesService
 from app.db import async_session
+from app.orders.models import CANCELLED_STATUSES
 from app.orders.service import OrderNotFoundError, OrdersService, StatusTransitionError
 from app.payments.models import ReceiptKind
 from app.payments.service import (
@@ -64,6 +67,7 @@ from app.telegram.keyboards import (
     ReplyAction,
 )
 from app.telegram.notify import (
+    notify_certificates_issued,
     notify_order_status,
     notify_payment_reviewed,
     notify_promo_codes_issued,
@@ -411,6 +415,13 @@ async def handle_order_action(query: CallbackQuery, callback_data: OrderAction) 
             return
 
         orders = OrdersService(session)
+        if new_status in CANCELLED_STATUSES and await CertificatesService(
+            session
+        ).has_active_for_order(callback_data.order_id):
+            # Cancelling revokes the codes, and which of them were spent is settled from
+            # the admin panel, not by a button in a chat.
+            await query.answer(messages.CALLBACK_ORDER_HAS_CERTIFICATES, show_alert=True)
+            return
         try:
             order, changed = await orders.update_status(callback_data.order_id, new_status)
         except OrderNotFoundError:
@@ -422,8 +433,16 @@ async def handle_order_action(query: CallbackQuery, callback_data: OrderAction) 
             # the button is a week-old snapshot of a decision that is no longer open.
             await query.answer(messages.CALLBACK_ORDER_MOVED_ON, show_alert=True)
             return
+        except CertificatePartiallyUsedError:
+            await query.answer(messages.CALLBACK_CERTIFICATE_PARTIALLY_USED, show_alert=True)
+            return
 
         issued_code_ids = [code.id for code in orders.issued_codes]
+        paid_now = orders.paid_now
+        by_certificate = orders.paid_by_certificate
+        # An order a certificate pays whole goes to CONFIRMED instead of the bill: the
+        # answer and the rewritten notification name where it really ended up.
+        new_status = order.status
         await session.commit()
         order_id = order.id
 
@@ -447,7 +466,7 @@ async def handle_order_action(query: CallbackQuery, callback_data: OrderAction) 
     if changed:
         # Same customer-facing notification the admin panel triggers — pressing the button
         # here has to mean exactly what pressing it there means.
-        await notify_order_status(order_id)
+        await notify_order_status(order_id, paid=paid_now, by_certificate=by_certificate)
         await notify_promo_codes_issued(issued_code_ids)
 
 
@@ -843,7 +862,9 @@ async def handle_receipt(message: Message) -> None:
             # sends the replied-to message back along with the callback.
             await message.reply(
                 messages.RECEIPT_WHICH_ORDER,
-                reply_markup=keyboards.receipt_order_choice(orders),
+                reply_markup=keyboards.receipt_order_choice(
+                    orders, await CertificateRedemptionService(session).for_orders(orders)
+                ),
             )
             return
         try:
@@ -926,6 +947,7 @@ async def handle_payment_action(query: CallbackQuery, callback_data: PaymentActi
             return
 
         issued_code_ids = [code.id for code in reviewed.issued_codes]
+        issued_certificate_ids = [c.id for c in reviewed.issued_certificates]
         await session.commit()
         order_id = reviewed.order.id
         changed = reviewed.changed
@@ -955,6 +977,8 @@ async def handle_payment_action(query: CallbackQuery, callback_data: PaymentActi
     if changed:
         await notify_payment_reviewed(order_id, accepted=accept)
         await notify_promo_codes_issued(issued_code_ids)
+        # After the payment notice: the codes are the sequel to «оплата получена».
+        await notify_certificates_issued(issued_certificate_ids)
 
 
 @router.message()

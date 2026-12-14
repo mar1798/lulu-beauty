@@ -8,7 +8,7 @@ planned.
 ## robots.txt
 
 `apps/website/public/robots.txt`, static. Public: the home page, the catalogue, product
-pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
+pages, category pages (`/catalog/category/<slug>`), the brand hub and brand pages (`/brands`, `/brands/<slug>`), the gift certificate list (`/certificates`, while the storefront switch is on), the trust pages (`/delivery`, `/about`, `/contacts`), `/privacy` and `/llms.txt`. Everything behind sign-in is disallowed (`/cart`, `/checkout`,
 `/account`, `/orders`, `/wishlist`, `/promocodes`, `/login`), and so are `/admin` and `/api/`.
 `/promocodes` also carries `<meta name="robots" content="noindex">`, like the other account pages.
 Promotion pages (`/promotions/<slug>`) are public and not disallowed. A brand page without the
@@ -52,7 +52,13 @@ It lists the static pages (`STATIC_SITEMAP_ENTRIES` in `src/utils/sitemap.ts`: t
 promotion**, one URL per **indexable category page** and per **indexable brand page** (see
 "Category pages" and "Brand pages"), and one URL per product, walking `GET /products` in pages
 of 100 (the endpoint's ceiling) until `total` is reached, with a 50-page stop so a bad `total`
-cannot spin forever. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
+cannot spin forever. `GET /products` excludes gift certificate designs, so they come from
+`GET /certificates` instead (`collectCertificateEntries`, `certificateSitemapEntries`): when the
+storefront is on and has designs, `/certificates` plus each design page `/catalog/<slug>` (with
+its primary photo, no `lastmod` — the public response carries no modification date) are listed.
+While the switch `GIFT_CERTIFICATES_ON_SALE` is off the API answers 404, the pages answer 404,
+and the sitemap has none of these entries; any failure of that call is treated the same and does
+not fail the sitemap. Cached for an hour at the edge (`s-maxage=3600`), the same staleness the
 catalogue's ISR already accepts.
 
 Two decisions worth keeping:
@@ -126,6 +132,10 @@ The file states nothing beyond the owner's facts — no delivery price, no phone
 that: no long dash, no phone-like number, no forbidden price claim, every link absolute,
 Kazakhstan present.
 
+When the certificate storefront is on (`GET /certificates` answers with at least one design) the
+«Страницы» section gains one line for `/certificates`; off, or on any failure, there is no line
+(`hasCertificates` in `buildLlmsTxt`).
+
 Served as `text/plain; charset=utf-8` (what the convention's adopters serve; a browser shows
 it instead of downloading it), cached like the sitemap (`s-maxage=3600`). A failing brand
 list leaves that section out; there is no `503`, because the rest of the file needs
@@ -190,6 +200,28 @@ brandless name matched, the brand would vanish from the snippet, so the opening 
 Nothing in these formulas is invented. A product with no description simply gets a shorter
 one, built from brand, name and price. Filling `description` for the catalogue is the owner's
 task and the single biggest lever left (`SEO_PLAN.md`, phase 4).
+
+The gift certificate list `/certificates` is a public static page (ISR, 60 seconds) with fixed
+copy in `pages/certificates.tsx`: title «Подарочные сертификаты Sululu - купить в Бишкеке» (48
+characters, no price: the page has several face values), a 152-character description that says
+what the visitor does (pick a face value, send a request, pay by transfer, get the code in the
+bot and forward it), and the usual self-`canonical` and `og:*` from `PageMeta` with the site
+image. While `GIFT_CERTIFICATES_ON_SALE` is off `GET /certificates` answers 404 and
+`getStaticProps` returns `notFound`, so there is no page, no sitemap entry and no `llms.txt`
+line to contradict. Its structured data is `BreadcrumbList` plus an `ItemList` of the designs
+(`certificateListLd`: addresses and names only, no prices, like `productListLd`); each design's
+page carries the `Product` with the offers (`certificateLd`). A list of designs is not a page of
+one product, so it deliberately carries no `Offer`, no rating and no review.
+
+A gift-certificate design page has its own, shorter formulas (`certificateTitle` and
+`certificateDescription` in `src/utils/certificatePages.ts`). The title is
+`{name} - подарочный сертификат | Sululu`, fitted to 60 characters by a ladder: the
+`| Sululu` suffix goes first and the name is never cut. The words «подарочный сертификат»
+are not appended when the name already contains «сертификат». The name is the product's
+`searchName` when the owner set one. The description is `{name}: подарочный сертификат
+Sululu, {price}.` (`{name} от Sululu, {price}.` when the name already contains «сертификат»), where the price reads «от …» when there are several face values; the
+payment-and-Telegram tail is added only when the whole text fits in 160 characters,
+otherwise the head alone is clamped at a word boundary. The `Product` node's `description` falls back to the same text when the owner wrote none. Tested in `certificatePages.test.ts`.
 
 `description` is plain text even though the owner writes it with formatting: the API derives
 it from the editor's HTML on save, one line per paragraph, heading or list item
@@ -337,16 +369,18 @@ not apply: `ld+json` is a data block, the browser never executes it.
 
 What each page carries:
 
-| Page                               | Nodes                                                                                           |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------- |
-| every page (`_app`)                | `OnlineStore`: `logo`/`image`, `sameAs` to the Instagram and the bot, `hasMerchantReturnPolicy` |
-| `/`                                | `FAQPage`, built from the same `HOME_FAQ` array that renders the section                        |
-| `/catalog`                         | `ItemList` of the products currently on screen                                                  |
-| `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                         |
-| `/catalog/category/[slug]`         | `BreadcrumbList` + `ItemList` of the category's products                                        |
-| `/brands`, `/brands/[slug]`        | `BreadcrumbList` (+ `ItemList` of the brand's products on a brand page)                         |
-| `/promotions/[slug]`               | `BreadcrumbList`                                                                                |
-| `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                                           |
+| Page                               | Nodes                                                                                                                                               |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every page (`_app`)                | `OnlineStore`: `logo`/`image`, `sameAs` to the Instagram and the bot, `hasMerchantReturnPolicy`                                                     |
+| `/`                                | `FAQPage`, built from the same `HOME_FAQ` array that renders the section                                                                            |
+| `/catalog`                         | `ItemList` of the products currently on screen                                                                                                      |
+| `/catalog/[slug]`                  | `Product` + `Offer`, or `ProductGroup` + `hasVariant`; `BreadcrumbList`                                                                             |
+| `/catalog/[slug]` (a gift design)  | `Product` (no brand, GTIN, size or colour) + `Offer`/`AggregateOffer` (`certificateLd`); `BreadcrumbList` Главная > Подарочные сертификаты > design |
+| `/certificates`                    | `BreadcrumbList` + `ItemList` of the designs (`certificateListLd`), no prices                                                                       |
+| `/catalog/category/[slug]`         | `BreadcrumbList` + `ItemList` of the category's products                                                                                            |
+| `/brands`, `/brands/[slug]`        | `BreadcrumbList` (+ `ItemList` of the brand's products on a brand page)                                                                             |
+| `/promotions/[slug]`               | `BreadcrumbList`                                                                                                                                    |
+| `/delivery`, `/about`, `/contacts` | `BreadcrumbList` (Главная > the page)                                                                                                               |
 
 The rule the whole file is written around: **markup states only what the same page shows a
 visitor.** So there is no `aggregateRating` or `review` (the shop has no real reviews), no
@@ -744,7 +778,8 @@ from its index, and without a ping a new product waits weeks for the next crawl.
   both addresses (the old one now answers with the 301, see "URLs that survive a buying
   round"); a withdrawn one too, since the protocol is for removed pages as well. An import
   sends every product the file created or updated, once each. Brands, categories and photos
-  send nothing.
+  send nothing. Gift certificate designs are announced like goods: the admin create, archive,
+  restore and update of a design send its `/catalog/<slug>` address (both addresses on a rename).
 - **When.** A background task after the commit, like the Telegram notices: the page must
   already say the new thing when the engine comes to look. A failure (engine down, `403`,
   `429`) is a warning in the API log and nothing else — the owner's save never fails over it.

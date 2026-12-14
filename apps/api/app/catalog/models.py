@@ -1,3 +1,4 @@
+import enum
 import uuid
 from datetime import datetime
 
@@ -21,6 +22,18 @@ from app.catalog.search import NOISE_SQL
 from app.catalog.shades import ShadeLabel
 from app.common.mixins import TimestampMixin, UUIDPrimaryKeyMixin
 from app.db import Base
+
+
+class ProductKind(enum.StrEnum):
+    """What a `Product` row is: a thing from the shelf, or a gift certificate design.
+
+    A certificate is a product so that it shares photos, description, slug, the cart and
+    the order lines; its face values are its variants. Everything that means "goods"
+    (the catalogue, promotions, the purchase checklist, the import) filters on `PRODUCT`.
+    """
+
+    PRODUCT = "PRODUCT"
+    GIFT_CERTIFICATE = "GIFT_CERTIFICATE"
 
 
 def _norm(column: str) -> Computed:
@@ -238,6 +251,14 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         default=ShadeLabel.TONE,
         server_default=ShadeLabel.TONE.value,
     )
+    # `GIFT_CERTIFICATE` for a certificate design (its variants carry `face_value_cents`).
+    # A server default so every existing row is a `PRODUCT` and the release before this
+    # one can still insert products after a rollback (`docs/backend.md`, "Migrations").
+    kind: Mapped[ProductKind] = mapped_column(
+        SAEnum(ProductKind, name="product_kind"),
+        default=ProductKind.PRODUCT,
+        server_default=ProductKind.PRODUCT.value,
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     category: Mapped["Category | None"] = relationship(back_populates="products")
@@ -257,7 +278,11 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     @property
     def live_variants(self) -> list["ProductVariant"]:
         """The variants a customer may actually choose, in display order."""
-        return [variant for variant in self.variants if variant.deleted_at is None]
+        # Sorted here, not trusted to the relationship: a PATCH rewrites `sort_order` on
+        # variants that are already loaded, and the collection keeps its old order until
+        # it is reloaded.
+        live = [variant for variant in self.variants if variant.deleted_at is None]
+        return sorted(live, key=lambda variant: (variant.sort_order, variant.id))
 
 
 class ProductImage(UUIDPrimaryKeyMixin, Base):
@@ -324,8 +349,10 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "product_variants"
     __table_args__ = (
-        # One live row per (volume, shade) per product, withdrawn rows excluded so a
-        # variant can be taken off and later brought back. Partial for that reason alone:
+        # One live row per (volume, shade, face value) per product, withdrawn rows excluded so a
+        # variant can be taken off and later brought back. `face_value_cents` is NULL on every
+        # non-certificate variant, so for goods the key is (volume, shade); it is what tells a
+        # certificate's variants apart. Partial for that reason alone:
         # two *deleted* "50 ml, 05 Rose" rows are history, not a conflict.
         #
         # NULLS NOT DISTINCT is the point rather than a detail: in Postgres NULLs are
@@ -338,6 +365,7 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "product_id",
             "volume_ml",
             text("lower(shade)"),
+            "face_value_cents",
             unique=True,
             postgresql_nulls_not_distinct=True,
             postgresql_where=text("deleted_at IS NULL"),
@@ -371,9 +399,19 @@ class ProductVariant(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # in a unique index, because the variants table is reconciled in place and an index
     # checked row by row would refuse an ordinary swap of two barcodes halfway through.
     gtin: Mapped[str | None] = mapped_column(String(14))
+    # The nominal of a gift certificate variant, and None on every other one. A part of
+    # the live key: a certificate has neither volume nor shade, so its face value is what
+    # tells its variants apart. Never edited once set (a new variant is added instead).
+    face_value_cents: Mapped[int | None] = mapped_column(Integer)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     product: Mapped["Product"] = relationship(back_populates="variants")
+
+
+# The condition of every public catalogue query: goods only. A certificate design is a
+# `Product` row too, but it is sold from `GET /certificates`, never listed, searched or
+# counted with the goods. Reuse it in any new storefront query over `products`.
+GOODS_ONLY = Product.kind == ProductKind.PRODUCT
 
 
 class ProductSlugHistory(Base):

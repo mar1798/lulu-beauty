@@ -20,6 +20,8 @@ export type ErrorScope =
   // корзина
   | 'cart.load'
   | 'cart.add'
+  // «В корзину» у подарочного сертификата: те же отказы, другие слова
+  | 'cart.add.certificate'
   | 'cart.update'
   | 'cart.remove'
   | 'cart.empty'
@@ -29,6 +31,8 @@ export type ErrorScope =
   | 'promoCode.check'
   // страница «Промокоды»
   | 'promoCodes.load'
+  | 'certificates.load'
+  | 'certificates.pdf'
   // избранное
   | 'wishlist.load'
   | 'wishlist.add'
@@ -42,6 +46,8 @@ export type ErrorScope =
   | 'order.item.remove'
   | 'order.promoCode.apply'
   | 'order.promoCode.remove'
+  | 'order.certificate.apply'
+  | 'order.certificate.remove'
   | 'order.cancel'
   | 'order.restore'
   // авторизация и профиль
@@ -61,6 +67,17 @@ export type ErrorScope =
   | 'admin.product.delete'
   | 'admin.product.restore'
   | 'admin.product.images'
+  // подарочные сертификаты: дизайны
+  | 'admin.certificates.load'
+  | 'admin.certificates.register'
+  | 'admin.certificate.revoke'
+  | 'admin.certificate.extend'
+  | 'admin.certificate.create'
+  | 'admin.certificate.update'
+  | 'admin.certificate.delete'
+  | 'admin.certificate.restore'
+  | 'admin.certificate.images'
+  | 'admin.certificate.template'
   // акции
   | 'admin.promotions.load'
   | 'admin.promotion.create'
@@ -136,6 +153,10 @@ const MESSAGES: Record<string, string> = {
 
   // --- каталог ---
   product_not_found: 'Товар не найден: возможно, его сняли с продажи. Обновите страницу.',
+  // Витрина сертификатов выключена (`GIFT_CERTIFICATES_ON_SALE`): отвечает корзина,
+  // слияние гостевой корзины, оформление и сам список `/certificates`. Один текст на все
+  // области - уточнять нечего.
+  certificates_not_on_sale: 'Подарочные сертификаты пока не продаются.',
   /*
     410 от `GET /products/{slug}`: адрес каталогу знаком, но товар снят. Текст —
     страховка на случай, если код всплывёт в интерфейсе: страница товара до него
@@ -155,6 +176,19 @@ const MESSAGES: Record<string, string> = {
   */
   slug_in_history:
     'Этот адрес (slug) раньше был у другого товара и теперь ведёт на него. Выберите другой slug.',
+  // Подарочные сертификаты: общие коды, когда уточнения под действие нет.
+  product_kind_mismatch: 'Эта страница относится к другому разделу - откройте её там.',
+  certificate_line_frozen: 'Заявка оплачена - строку с сертификатом не меняют.',
+  certificate_partially_used:
+    'Сертификат из этой заявки уже частично потрачен - сначала отзовите остаток в разделе «Сертификаты».',
+  certificate_reserved:
+    'Часть сертификата удерживает неоплаченная заявка. Отозвать его можно после оплаты или отмены этой заявки.',
+  order_has_certificates:
+    'В заявке выданы подарочные сертификаты - сначала отмените заявку (коды будут отозваны), потом удаляйте.',
+  certificate_face_value_immutable: 'Номинал нельзя изменить - уберите старый и добавьте новый.',
+  face_value_invalid: 'Номинал - целое число сом больше нуля и не больше допустимой суммы.',
+  duplicate_face_value: 'Один и тот же номинал указан дважды - оставьте одну строку.',
+  certificate_field_not_allowed: 'Это поле для подарочного сертификата не задаётся.',
   product_image_not_found: 'Фотография не найдена - её уже удалили. Обновите страницу.',
   category_not_found: 'Категория не найдена - возможно, её удалили. Обновите страницу.',
   // Справочник брендов (`BrandService`): бренд мог исчезнуть, если его слили в другой.
@@ -290,7 +324,8 @@ const MESSAGES: Record<string, string> = {
   // Строка кода одна на все виды промокодов: и владельца, и выданные покупателям.
   promo_code_taken:
     'Такой код уже есть - у другого промокода, в том числе архивного, или среди выданных покупателям. Введите другой или сгенерируйте.',
-  promo_code_invalid: 'Код - от 4 до 16 символов, пробелы не считаются.',
+  promo_code_invalid:
+    'Код - от 4 до 16 символов, пробелы не считаются. Начало GIFT- занято подарочными сертификатами.',
   promo_code_user_not_found: 'Покупатель не найден - возможно, аккаунт удалён. Выберите другого.',
 
   // --- корзина и заявки ---
@@ -307,7 +342,7 @@ const MESSAGES: Record<string, string> = {
   // Правка собрана на заявке, которая с тех пор поменялась (`revision`).
   order_changed: 'Заявку успели изменить - обновите страницу',
   // Код в заявке один: второй - только вместо первого.
-  order_has_promo_code: 'В заявке уже есть промокод - сначала уберите его',
+  order_has_promo_code: 'В заявке уже есть промокод - сначала уберите его.',
   // Новая скидка строки оставляет скидке на всю заявку меньше её суммы.
   order_discount_no_room: 'Скидке на всю заявку не останется места - сначала уменьшите её',
   // Заявка за покупателя из админки: класть её некуда - открытого сбора нет, а
@@ -320,6 +355,8 @@ const MESSAGES: Record<string, string> = {
   order_not_discountable: 'Скидку можно дать только до оплаты - обновите список',
   // Сумма скидки больше строки или того, что осталось от заявки после скидок строк.
   discount_exceeds_total: 'Скидка больше суммы, с которой она снимается',
+  // Подарочный сертификат продаётся по номиналу; то же - скидка на заявку из одних сертификатов.
+  line_not_discountable: 'Скидку на подарочный сертификат не дают - он продаётся по номиналу',
   // Процент так мал, что до целых сомов округлился в ноль.
   discount_rounds_to_zero: 'Скидка округлилась до 0 сом - увеличьте её',
   // Покупатель уже прислал чек по счёту, и он ждёт решения.
@@ -401,6 +438,8 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     user_not_found: 'Покупатель удалил аккаунт - выберите другого',
     product_not_found:
       'Один из товаров сняли с продажи или он закончился - уберите его из заявки и попробуйте ещё раз',
+    product_kind_mismatch:
+      'Подарочный сертификат добавляют через страницу «Сертификаты» и корзину.',
   },
   'admin.order.edit': {
     order_changed:
@@ -412,12 +451,21 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     last_order_item: 'Пустую заявку не сохранить - если она больше не нужна, отмените её статусом',
     product_not_found:
       'Один из новых товаров сняли с продажи или он закончился - уберите его и попробуйте ещё раз',
+    product_kind_mismatch:
+      'Подарочный сертификат добавляют через страницу «Сертификаты» и корзину.',
+    certificate_line_frozen:
+      'Заявка оплачена - строку с сертификатом не меняют. Остальное в заявке можно править.',
   },
   'admin.order.discount': {
     // Окно уже подхватило свежую заявку (`useAdminOrderDiscount.sync`).
     order_changed:
       'Заявку успели изменить, пока окно было открыто - сумма в окне обновлена, проверьте её и подтвердите ещё раз',
     order_item_not_found: 'Этой позиции в заявке уже нет - закройте окно и откройте заново',
+    line_not_discountable:
+      'Подарочный сертификат продаётся по номиналу - скидку на него и на заявку из одних сертификатов не дают',
+    // Сертификат посчитан от суммы, какой она была: скидка сверху снимала бы с неё второй раз.
+    order_has_certificate:
+      'В заявке есть подарочный сертификат - скидку на неё не дают. Снять уже данную скидку можно.',
   },
   'account.delete': {
     // Общий текст говорит «обновите список» — он для админского списка аккаунтов.
@@ -431,6 +479,14 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     not_authenticated: 'Корзина привязана к аккаунту - войдите, чтобы добавить товар',
     invalid_token: 'Сессия истекла. Войдите заново - корзина сохранится.',
     // Только у гостя, и только на клиенте: потолок `MAX_GUEST_CART_LINES` бэкенда.
+    guest_cart_full: 'В корзине слишком много позиций. Войдите, чтобы продолжить собирать заявку.',
+  },
+  'cart.add.certificate': {
+    no_active_cycle:
+      'Приём заказов закрыт: сейчас нет открытого сбора. Сертификат можно будет добавить, когда откроется следующий сбор.',
+    product_not_found: 'Этот номинал больше не продаётся. Обновите страницу.',
+    not_authenticated: 'Корзина привязана к аккаунту - войдите, чтобы добавить сертификат',
+    invalid_token: 'Сессия истекла. Войдите заново - корзина сохранится.',
     guest_cart_full: 'В корзине слишком много позиций. Войдите, чтобы продолжить собирать заявку.',
   },
   'cart.merge': {
@@ -450,6 +506,7 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     not_authenticated: 'Корзина у каждого своя - войдите, чтобы увидеть её',
   },
   'wishlist.add': {
+    product_kind_mismatch: 'Подарочный сертификат нельзя добавить в избранное.',
     product_not_found: 'Товар сняли с продажи, пока страница была открыта. Обновите каталог.',
     not_authenticated: 'Избранное привязано к аккаунту - войдите, чтобы сохранить товар',
     invalid_token: 'Сессия истекла. Войдите заново - избранное сохранится.',
@@ -474,8 +531,17 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     promo_code_used_this_cycle:
       'Этот промокод уже есть в вашей заявке в этом сборе - он срабатывает не чаще раза за сбор.',
     promo_code_conditions_not_met: 'Корзина не подходит под условия промокода.',
+    promo_code_goods_only: 'Промокод не действует на подарочные сертификаты.',
+    certificate_not_found: 'Такого сертификата нет. Проверьте, что ввели код без ошибок.',
+    certificate_expired: 'Срок действия этого сертификата закончился.',
+    certificate_empty: 'На этом сертификате нет остатка: он уже ушёл на другие заявки.',
+    certificate_not_payable_by_certificate:
+      'Сертификатом нельзя оплатить заявку, в которой есть подарочный сертификат.',
+    order_has_certificate: 'В заявке уже есть сертификат - сначала уберите его.',
   },
   'promoCode.check': {
+    no_active_cycle: 'Сейчас нет открытого сбора заказов. О следующем бот сообщит в Telegram.',
+    cart_is_empty: 'В корзине пусто - сертификату не на что тратиться.',
     promo_code_not_found: 'Такого промокода нет. Проверьте, что ввели его без ошибок.',
     promo_code_expired: 'Срок действия этого промокода закончился.',
     promo_code_not_yet_valid: 'Этот промокод ещё не начал действовать.',
@@ -484,11 +550,26 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     promo_code_used_this_cycle:
       'Этот промокод уже есть в вашей заявке в этом сборе - он срабатывает не чаще раза за сбор.',
     promo_code_conditions_not_met: 'Корзина не подходит под условия промокода.',
+    promo_code_goods_only: 'Промокод не действует на подарочные сертификаты.',
+    certificate_not_found: 'Такого сертификата нет. Проверьте, что ввели код без ошибок.',
+    certificate_expired: 'Срок действия этого сертификата закончился.',
+    certificate_empty: 'На этом сертификате нет остатка: он уже ушёл на другие заявки.',
+    certificate_not_payable_by_certificate:
+      'Сертификатом нельзя оплатить заявку, в которой есть подарочный сертификат.',
+    order_has_certificate: 'В заявке уже есть сертификат - сначала уберите его.',
     not_authenticated: 'Промокоды привязаны к аккаунту - войдите, чтобы применить промокод',
     invalid_token: 'Сессия истекла. Войдите заново и введите промокод ещё раз.',
   },
   'promoCodes.load': {
     not_authenticated: 'Промокоды у каждого свои - войдите, чтобы увидеть их',
+  },
+  'certificates.load': {
+    not_authenticated: 'Сертификаты у каждого свои - войдите, чтобы увидеть их',
+  },
+  'certificates.pdf': {
+    certificate_not_found: 'Такого сертификата нет - обновите страницу',
+    certificate_pdf_unavailable:
+      'PDF для этого сертификата недоступен - код остаётся в сообщении бота и на странице',
   },
 
   'order.note': {
@@ -503,6 +584,8 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     order_changed: 'Магазин только что изменил заявку - посмотрите её ещё раз и повторите',
     order_not_editable: 'Добавить товар нельзя: сбор закрылся или заявку взяли в работу',
     product_not_found: 'Этого товара больше нет в каталоге - добавить его в заявку нельзя',
+    product_kind_mismatch:
+      'Подарочный сертификат добавляют через страницу «Сертификаты» и корзину.',
   },
   'order.item.update': {
     order_changed: 'Магазин только что изменил заявку - посмотрите её ещё раз и повторите',
@@ -523,6 +606,7 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
       'Вы уже использовали этот промокод, или он лежит в другой вашей заявке.',
     promo_code_used_this_cycle: 'Этот промокод уже есть в другой вашей заявке этого сбора.',
     promo_code_conditions_not_met: 'Состав заявки не подходит под условия промокода.',
+    promo_code_goods_only: 'Промокод не действует на подарочные сертификаты.',
     order_changed: 'Заявку успели изменить - посмотрите её ещё раз и повторите',
     order_not_editable: 'Применить промокод уже нельзя: сбор закрылся или заявку взяли в работу',
     not_authenticated: 'Промокоды привязаны к аккаунту - войдите, чтобы применить промокод',
@@ -531,6 +615,24 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
   'order.promoCode.remove': {
     order_changed: 'Заявку успели изменить - посмотрите её ещё раз и повторите',
     order_not_editable: 'Убрать промокод уже нельзя: сбор закрылся или заявку взяли в работу',
+  },
+  // Подарочный сертификат на заявке. Те же отказы отдаёт и предпросмотр правки
+  // (`/edit-preview` с `certificateCode`), поэтому и он берёт тексты отсюда.
+  'order.certificate.apply': {
+    certificate_not_found: 'Такого сертификата нет. Проверьте, что ввели код без ошибок.',
+    certificate_expired: 'Срок действия этого сертификата закончился.',
+    certificate_empty: 'На этом сертификате нет остатка: он уже ушёл на другие заявки.',
+    certificate_not_payable_by_certificate:
+      'Сертификатом нельзя оплатить заявку, в которой есть подарочный сертификат.',
+    order_has_certificate: 'В заявке уже есть сертификат - сначала уберите его.',
+    order_changed: 'Заявку успели изменить - посмотрите её ещё раз и повторите',
+    order_not_editable: 'Применить сертификат уже нельзя: сбор закрылся или заявку взяли в работу',
+    not_authenticated: 'Войдите в аккаунт, чтобы оплатить заявку сертификатом',
+    invalid_token: 'Сессия истекла. Войдите заново и введите код ещё раз.',
+  },
+  'order.certificate.remove': {
+    order_changed: 'Заявку успели изменить - посмотрите её ещё раз и повторите',
+    order_not_editable: 'Убрать сертификат уже нельзя: сбор закрылся или заявку взяли в работу',
   },
   'order.cancel': {
     // Закрытый сбор отмену не закрывает (`isCancellable` против `isEditable`), так что
@@ -557,6 +659,10 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     // в свежем списке такого выбора нет — `StatusSelect` его не покажет.
     order_status_transition_invalid:
       'Так перейти нельзя. Обновите список: статус заявки уже изменился - или в ней не осталось товаров.',
+    order_has_certificates:
+      'В заявке выданы подарочные сертификаты - сначала отмените заявку (коды будут отозваны), потом удаляйте.',
+    certificate_partially_used:
+      'Сертификат из этой заявки уже частично потрачен - сначала отзовите остаток в разделе «Сертификаты».',
   },
 
   'catalog.wanted': {
@@ -580,6 +686,17 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     slug_in_history:
       'Этот адрес (slug) раньше был у другого товара и ведёт на него. Выберите другой slug.',
     product_not_found: 'Товар удалён - сохранять нечего. Вернитесь к списку.',
+    product_kind_mismatch: 'Это подарочный сертификат - его редактируют в разделе «Сертификаты».',
+  },
+  'admin.products.load': {
+    product_kind_mismatch: 'Это подарочный сертификат - его открывают в разделе «Сертификаты».',
+  },
+  'admin.product.delete': {
+    product_kind_mismatch: 'Это подарочный сертификат - его убирают в разделе «Сертификаты».',
+  },
+  'admin.product.restore': {
+    product_kind_mismatch:
+      'Это подарочный сертификат - его восстанавливают в разделе «Сертификаты».',
   },
   'admin.product.images': {
     unsupported_image_type:
@@ -588,6 +705,77 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     image_too_large: 'Фотография больше 15 МБ - сожмите её и загрузите снова',
     image_too_many_pixels: 'Слишком большое разрешение - уменьшите фотографию до 4000×4000',
     product_not_found: 'Товар удалён - загружать фотографии некуда',
+  },
+  'admin.certificates.load': {
+    product_not_found: 'Дизайн не найден - возможно, его убрали в архив. Обновите список.',
+    product_kind_mismatch: 'Это обычный товар - он в разделе «Товары».',
+  },
+  'admin.certificate.revoke': {
+    certificate_not_found: 'Сертификата больше нет. Обновите список.',
+    certificate_reserved:
+      'Часть сертификата удерживает неоплаченная заявка. Отозвать его можно после оплаты или отмены этой заявки.',
+    certificate_partially_used:
+      'Сертификат уже частично потрачен. Отозвать можно только остаток - подтвердите это отдельно.',
+  },
+  'admin.certificate.extend': {
+    certificate_not_found: 'Сертификата больше нет. Обновите список.',
+    certificate_revoked: 'Сертификат отозван - продлить его нельзя.',
+    certificate_valid_until_invalid:
+      'Эта дата не подходит: выберите день от сегодняшнего и не позже чем через пять лет.',
+  },
+  'admin.certificate.create': {
+    slug_already_exists: 'Страница с таким адресом (slug) уже есть. Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него. Выберите другой slug.',
+    product_variants_empty: 'Добавьте хотя бы один номинал',
+    too_many_variants: 'Слишком много номиналов - не больше 100',
+    face_value_invalid: 'Номинал - целое число сом больше нуля и не больше допустимой суммы',
+    duplicate_face_value: 'Один и тот же номинал указан дважды - оставьте одну строку',
+  },
+  'admin.certificate.update': {
+    slug_already_exists: 'Другая страница уже заняла этот адрес (slug). Измените slug.',
+    slug_in_history:
+      'Этот адрес (slug) раньше был у другого товара и ведёт на него. Выберите другой slug.',
+    product_not_found: 'Дизайн удалён - сохранять нечего. Вернитесь к списку.',
+    product_kind_mismatch: 'Это обычный товар - его редактируют в разделе «Товары».',
+    product_variants_empty: 'Добавьте хотя бы один номинал',
+    too_many_variants: 'Слишком много номиналов - не больше 100',
+    face_value_invalid: 'Номинал - целое число сом больше нуля и не больше допустимой суммы',
+    duplicate_face_value: 'Один и тот же номинал указан дважды - оставьте одну строку',
+    certificate_face_value_immutable:
+      'Номинал нельзя изменить - уберите старый и добавьте новый. Обновите страницу и повторите.',
+  },
+  'admin.certificate.delete': {
+    product_not_found: 'Дизайн уже убран в архив. Обновите список.',
+    product_kind_mismatch: 'Это обычный товар - его убирают в разделе «Товары».',
+  },
+  /* Фото дизайна - те же коды, что у фото товара, но слово «дизайн»: «Товар удалён» тут сбило бы с толку. */
+  'admin.certificate.images': {
+    unsupported_image_type:
+      'Подойдут только JPG, PNG или WebP. Пересохраните файл в этих форматах.',
+    image_unreadable: 'Файл повреждён или это не фотография - пересохраните его и попробуйте снова',
+    image_too_large: 'Фотография больше 15 МБ - сожмите её и загрузите снова',
+    image_too_many_pixels: 'Слишком большое разрешение - уменьшите фотографию до 4000×4000',
+    product_not_found: 'Дизайн удалён - загружать фотографии некуда.',
+  },
+  /* Картинка PDF-шаблона и рамки текста: тот же приём картинки, что у фото, но свои слова. */
+  'admin.certificate.template': {
+    unsupported_image_type:
+      'Подойдут только JPG, PNG или WebP. Пересохраните файл в этих форматах.',
+    image_unreadable: 'Файл повреждён или это не картинка - пересохраните его и попробуйте снова',
+    image_too_large: 'Картинка больше 15 МБ - сожмите её и загрузите снова',
+    image_too_many_pixels: 'Слишком большое разрешение - уменьшите картинку до 4000×4000',
+    template_image_too_small:
+      'Картинка слишком маленькая - короткая сторона должна быть не меньше 400 пикселей',
+    template_boxes_invalid:
+      'Рамки текста не подходят: каждая должна целиком лежать на картинке, цвет - в виде #RRGGBB',
+    template_not_found: 'У этого дизайна ещё нет шаблона PDF - сначала загрузите картинку.',
+    product_not_found: 'Дизайн удалён - шаблону некуда сохраниться. Обновите список.',
+    product_kind_mismatch: 'Это обычный товар - шаблоны есть только у сертификатов.',
+  },
+  'admin.certificate.restore': {
+    product_not_found: 'Дизайна больше нет - восстанавливать нечего. Обновите список.',
+    product_kind_mismatch: 'Это обычный товар - его восстанавливают в разделе «Товары».',
   },
   'admin.promotion.create': {
     promotion_slug_taken:
@@ -685,6 +873,7 @@ const STATUS_MESSAGES: Record<number, string> = {
 const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'cart.load': 'Не удалось загрузить корзину',
   'cart.add': 'Не удалось добавить товар в корзину',
+  'cart.add.certificate': 'Не удалось добавить сертификат в корзину',
   'cart.update': 'Не удалось изменить количество',
   'cart.remove': 'Не удалось убрать товар из корзины',
   'cart.empty': 'Не удалось очистить корзину',
@@ -699,6 +888,7 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   checkout: 'Не удалось отправить заявку',
   'promoCode.check': 'Не удалось проверить промокод',
   'promoCodes.load': 'Не удалось загрузить промокоды',
+  'certificates.load': 'Не удалось загрузить сертификаты',
   'order.load': 'Не удалось загрузить заявку',
   'order.note': 'Не удалось сохранить комментарий',
   'order.item.add': 'Не удалось добавить товар в заявку',
@@ -706,6 +896,8 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'order.item.remove': 'Не удалось убрать позицию из заявки',
   'order.promoCode.apply': 'Не удалось применить промокод',
   'order.promoCode.remove': 'Не удалось убрать промокод из заявки',
+  'order.certificate.apply': 'Не удалось оплатить заявку сертификатом',
+  'order.certificate.remove': 'Не удалось убрать сертификат из заявки',
   'order.cancel': 'Не удалось отменить заявку',
   'order.restore': 'Не удалось вернуть заявку',
   'auth.telegram': 'Не удалось начать вход через Telegram',
@@ -726,6 +918,17 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'admin.product.delete': 'Не удалось удалить товар',
   'admin.product.restore': 'Не удалось восстановить товар',
   'admin.product.images': 'Не удалось изменить фотографии',
+  'admin.certificates.load': 'Не удалось загрузить сертификаты',
+  'admin.certificates.register': 'Не удалось загрузить выпущенные сертификаты',
+  'admin.certificate.revoke': 'Не удалось отозвать сертификат',
+  'admin.certificate.extend': 'Не удалось продлить сертификат',
+  'admin.certificate.create': 'Не удалось создать дизайн сертификата',
+  'admin.certificate.update': 'Не удалось сохранить дизайн сертификата',
+  'admin.certificate.delete': 'Не удалось убрать дизайн сертификата в архив',
+  'admin.certificate.restore': 'Не удалось восстановить дизайн сертификата',
+  'admin.certificate.images': 'Не удалось изменить фотографии',
+  'admin.certificate.template': 'Не удалось изменить шаблон PDF',
+  'certificates.pdf': 'Не удалось скачать PDF. Проверьте связь и попробуйте ещё раз.',
   'admin.promotions.load': 'Не удалось загрузить акции',
   'admin.promotion.create': 'Не удалось создать акцию',
   'admin.promotion.update': 'Не удалось сохранить акцию',

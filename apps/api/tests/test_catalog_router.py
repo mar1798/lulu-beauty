@@ -9,9 +9,21 @@ from httpx import ASGITransport, AsyncClient
 from app.auth.dependencies import CurrentUser, require_admin
 from app.auth.models import Role
 from app.catalog.brands import PublicBrand
-from app.catalog.models import Brand, Category, Product, ProductImage, ProductVariant
+from app.catalog.models import (
+    Brand,
+    Category,
+    Product,
+    ProductImage,
+    ProductKind,
+    ProductVariant,
+)
 from app.catalog.results import CatalogSuggestions
-from app.catalog.service import CategoryNotFoundError, FeaturedLimitError, SlugInHistoryError
+from app.catalog.service import (
+    CategoryNotFoundError,
+    FeaturedLimitError,
+    ProductKindMismatchError,
+    SlugInHistoryError,
+)
 from app.catalog.shades import ShadeLabel
 from app.catalog.sorting import DEFAULT_ORDER, ProductOrder, SortDirection, SortField
 from app.db import get_session
@@ -38,6 +50,7 @@ def _product(*, deleted_at: datetime | None = None) -> Product:
         volume_ml=30,
         category_id=None,
         in_stock=True,
+        kind=ProductKind.PRODUCT,
         is_featured=False,
         shade_label=ShadeLabel.TONE,
         deleted_at=deleted_at,
@@ -363,6 +376,23 @@ async def test_a_former_slug_of_another_product_is_a_conflict(client: AsyncClien
 
     assert response.status_code == 409
     assert response.json()["detail"] == "slug_in_history"
+
+
+async def test_a_certificate_through_the_goods_endpoint_is_a_conflict(
+    client: AsyncClient,
+) -> None:
+    app.dependency_overrides[require_admin] = lambda: CurrentUser(id=uuid.uuid4(), role=Role.ADMIN)
+    with patch("app.catalog.router.ProductService") as mock_service_cls:
+        service = mock_service_cls.return_value
+        service.variant_prices = AsyncMock(return_value={})
+        service.variant_shades = AsyncMock(return_value={})
+        service.live_variant_ids = AsyncMock(return_value=set())
+        service.get_by_id = AsyncMock(return_value=_product())
+        service.update = AsyncMock(side_effect=ProductKindMismatchError)
+        response = await client.patch(f"/admin/products/{uuid.uuid4()}", json={"name": "Gift"})
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "product_kind_mismatch"
 
 
 # --- public brand pages ------------------------------------------------------------------

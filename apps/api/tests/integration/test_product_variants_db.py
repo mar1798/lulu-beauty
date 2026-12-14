@@ -442,3 +442,20 @@ async def test_suggestions_say_how_many_volumes_a_product_is_sold_in(
     counts = {product.slug: len(product.live_variants) for product in suggestions.products}
 
     assert counts == {"centella-serum": 2, "centella-pads": 1}
+
+
+async def test_a_patch_answers_with_the_variants_in_the_order_sent(
+    db_session: AsyncSession,
+) -> None:
+    product = await _two_volumes(db_session)
+
+    updated = await ProductService(db_session).update(
+        product.id,
+        {},
+        variants=[
+            VariantSpec(volume_ml=50, price_cents=1800, in_stock=True),
+            VariantSpec(volume_ml=30, price_cents=1000, in_stock=True),
+        ],
+    )
+
+    assert [variant.volume_ml for variant in updated.live_variants] == [50, 30]

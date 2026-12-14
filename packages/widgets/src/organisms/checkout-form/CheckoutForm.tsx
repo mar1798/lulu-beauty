@@ -4,7 +4,7 @@ import type { IBasicStyling, ICheckoutFormProps } from '../../types'
 import { Alert } from '../../atoms/alert'
 import { Button } from '../../atoms/button'
 import { Divider } from '../../atoms/divider'
-import { Price } from '../../atoms/price'
+import { formatPrice, Price } from '../../atoms/price'
 import { Skeleton } from '../../atoms/skeleton'
 import { Text } from '../../atoms/text'
 import { Textarea } from '../../atoms/textarea'
@@ -27,6 +27,8 @@ export const CheckoutForm: FC<ICheckoutFormProps & IBasicStyling> = ({
   itemCount,
   promotions,
   code = null,
+  certificate = null,
+  transferCents,
   buildPromotionHref,
   promoCode,
   deadlineAt = null,
@@ -94,6 +96,24 @@ export const CheckoutForm: FC<ICheckoutFormProps & IBasicStyling> = ({
           <div className={styles.totalRow}>
             <Text weight="medium">К оплате</Text>
             <Price priceCents={promotions.payableCents} size="lg" />
+          </div>
+        </>
+      )}
+
+      {/*
+        Сертификат - оплата, а не скидка: итог не уменьшает, а «К переводу» - то, что
+        остаётся перевести. Число приходит готовым, форма его не считает.
+      */}
+      {certificate !== null && transferCents !== undefined && (
+        <>
+          <div className={styles.totalRow}>
+            <Text>{`Оплачено сертификатом ${certificate.code}`}</Text>
+            <Text tone="success" weight="medium">{`-${formatPrice(certificate.amountCents)}`}</Text>
+          </div>
+
+          <div className={styles.totalRow}>
+            <Text weight="medium">К переводу</Text>
+            <Price priceCents={transferCents} size="lg" />
           </div>
         </>
       )}

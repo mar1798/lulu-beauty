@@ -6,10 +6,11 @@ import { useToast } from 'widgets/contexts'
 import { orderNumber } from 'widgets/molecules'
 import { useCart } from '@/contexts/CartContext'
 import { useEditableOrder } from '@/hooks/useEditableOrder'
+import { movableCartItems } from '@/hooks/movableCartItems'
 import { linesOfVariants, useDiscountLossConfirm } from '@/hooks/useDiscountLossConfirm'
 import { messageForError } from '@/services/apiErrors'
 import { addMyOrderItem } from '@/services/endpoints/orders'
-import { isOrdersKey } from '@/services/swrKeys'
+import { isMyCertificatesKey, isOrdersKey, isPromoCodesKey } from '@/services/swrKeys'
 
 /**
  * Врезка «у вас уже есть открытая заявка» — на корзине и на оформлении.
@@ -36,6 +37,9 @@ export const EditableOrderNotice: React.FC = () => {
 
   const number = orderNumber(order.id)
   const items = cart?.items ?? []
+  // Сертификат в заявку не переносится: он остаётся в корзине (см. `movableCartItems`).
+  const movable = movableCartItems(items)
+  const hasCertificate = movable.length < items.length
 
   /**
    * Перенос корзины в заявку.
@@ -50,7 +54,7 @@ export const EditableOrderNotice: React.FC = () => {
    * параллельные добавления гонялись бы за один и тот же снимок состава.
    */
   const move = async (): Promise<void> => {
-    if (items.length === 0) {
+    if (movable.length === 0) {
       await router.push(`/orders/${order.id}`)
 
       return
@@ -59,10 +63,10 @@ export const EditableOrderNotice: React.FC = () => {
     // Один вопрос на весь перенос, а не на каждую позицию.
     const touched = linesOfVariants(
       order,
-      items.map(item => item.variantId)
+      movable.map(item => item.variantId)
     )
 
-    const edits = items.map(item => ({ variantId: item.variantId, quantity: item.quantity }))
+    const edits = movable.map(item => ({ variantId: item.variantId, quantity: item.quantity }))
 
     if (!(await confirmDiscountLoss(order, touched, edits))) {
       return
@@ -74,7 +78,7 @@ export const EditableOrderNotice: React.FC = () => {
       // Каждое добавление двигает `revision` — следующее идёт с той, что вернуло предыдущее.
       let revision = order.revision
 
-      for (const item of items) {
+      for (const item of movable) {
         revision = (await addMyOrderItem(order.id, revision, item.variantId, item.quantity))
           .revision
 
@@ -99,7 +103,9 @@ export const EditableOrderNotice: React.FC = () => {
       notify({
         tone: 'success',
         title: `Товары перенесены в заявку ${number}`,
-        description: 'Мы получим одну заявку вместо двух',
+        description: hasCertificate
+          ? 'Подарочный сертификат остался в корзине - оформите его отдельной заявкой.'
+          : 'Мы получим одну заявку вместо двух',
       })
       await router.push(`/orders/${order.id}`)
     } catch (cause: unknown) {
@@ -115,6 +121,8 @@ export const EditableOrderNotice: React.FC = () => {
         должен показывать новым.
       */
       await globalMutate(isOrdersKey)
+      void globalMutate(isPromoCodesKey)
+      void globalMutate(isMyCertificatesKey)
       setIsMoving(false)
     }
   }
@@ -132,12 +140,14 @@ export const EditableOrderNotice: React.FC = () => {
             void move()
           }}
         >
-          {items.length === 0 ? `Открыть заявку ${number}` : `Добавить в заявку ${number}`}
+          {movable.length === 0 ? `Открыть заявку ${number}` : `Добавить в заявку ${number}`}
         </Button>
       }
     >
       Пока сбор открыт, товары можно добавить прямо в неё - тогда мы получим одну заявку вместо
       двух. Эта корзина уйдёт отдельной заявкой, если оформить её.
+      {hasCertificate &&
+        ' Подарочный сертификат в заявку не переносится - он оформляется отдельно.'}
     </Alert>
   )
 }

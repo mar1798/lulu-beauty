@@ -31,6 +31,7 @@ export const SearchField: FC<ISearchFieldProps & IBasicStyling> = ({
   label,
   placeholder = 'Поиск по названию',
   isBusy = false,
+  maxLength,
   isForm = true,
   className,
 }) => {
@@ -50,6 +51,7 @@ export const SearchField: FC<ISearchFieldProps & IBasicStyling> = ({
       label={label}
       ariaLabel={placeholder}
       placeholder={placeholder}
+      maxLength={maxLength}
       prefix={
         isBusy ? (
           <span className={styles.spinner}>

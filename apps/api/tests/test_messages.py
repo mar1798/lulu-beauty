@@ -5,8 +5,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.auth.models import User
+from app.certificates.models import OrderCertificateStatus
+from app.certificates.redemption import AppliedCertificate
 from app.common.limits import MAX_WISHLIST_ITEMS
 from app.cycles.models import OrderCycle
+from app.money import format_price
 from app.orders.models import DiscountKind, Order, OrderItem, OrderStatus
 from app.orders.service import DiscountLoss, OrderItemDrop, OrderPriceChange
 from app.telegram import messages
@@ -168,6 +171,7 @@ def _price_change(
         product_name="Rose Serum",
         product_volume_ml=volume_ml,
         product_shade=None,
+        product_face_value_cents=None,
         old_price_cents=120_000,
         new_price_cents=140_000,
         total_cents=total_cents,
@@ -211,6 +215,7 @@ def _drop(
         product_name=name,
         product_volume_ml=volume_ml,
         product_shade=None,
+        product_face_value_cents=None,
         total_cents=50_000,
         is_cancelled=is_cancelled,
     )
@@ -304,8 +309,8 @@ def test_cart_last_chance_is_not_the_day_ahead_reminder_again() -> None:
 
 
 def test_cart_moved_to_wishlist_counts_in_russian_and_owns_up_to_the_overflow() -> None:
-    saved_only = messages.cart_moved_to_wishlist("«Июнь»", saved=2, dropped=0)
-    with_overflow = messages.cart_moved_to_wishlist("«Июнь»", saved=1, dropped=5)
+    saved_only = messages.cart_moved_to_wishlist("«Июнь»", saved=2, dropped=0, certificates=0)
+    with_overflow = messages.cart_moved_to_wishlist("«Июнь»", saved=1, dropped=5, certificates=0)
 
     assert "2 товара" in saved_only
     assert "избранном" in saved_only
@@ -313,6 +318,20 @@ def test_cart_moved_to_wishlist_counts_in_russian_and_owns_up_to_the_overflow() 
     assert "не поместилось" not in saved_only
     assert "1 товар " in with_overflow
     assert f"5 товаров не поместилось - в избранном уже {MAX_WISHLIST_ITEMS}" in with_overflow
+
+
+def test_cart_moved_to_wishlist_warns_only_a_mixed_cart_about_the_certificate() -> None:
+    plain = messages.cart_moved_to_wishlist("«Июнь»", saved=2, dropped=0, certificates=0)
+    mixed = messages.cart_moved_to_wishlist("«Июнь»", saved=2, dropped=0, certificates=1)
+
+    assert plain == (
+        "Сбор «Июнь» закрыт - заявку по нему вы не оформили\n"
+        "Сохранили 2 товара из корзины в избранном: список дождётся следующего сбора"
+    )
+    assert mixed == (
+        plain + "\nПодарочный сертификат в избранном не сохраняется - "
+        "добавьте его в корзину в следующем сборе."
+    )
 
 
 def test_new_order_for_owner_carries_customer_total_and_note() -> None:
@@ -492,6 +511,7 @@ def _loss(before: int, after: int, *, line: bool = False) -> DiscountLoss:
         product_name="Сыворотка",
         product_volume_ml=30,
         product_shade=None,
+        product_face_value_cents=None,
         quantity_before=before,
         quantity_after=after,
         order_discount=(DiscountKind.PERCENT, 10),
@@ -649,6 +669,73 @@ def test_order_confirmed_is_the_bill_with_every_line_and_the_requisites() -> Non
     assert text.count("<b>Sululu</b>") == 2
     assert messages.PAYMENT_DETAILS in text
     assert "отправьте сюда чек" in text
+
+
+def test_order_confirmed_shows_what_the_certificate_paid_and_what_is_left() -> None:
+    order = _order(status=OrderStatus.AWAITING_PAYMENT, total_cents=421_000, items=0)
+    certificate = AppliedCertificate("GIFT-ABCD-EFGH", 100_000, OrderCertificateStatus.RESERVED)
+
+    text = _normalize(messages.order_confirmed(order, first_cycle=False, certificate=certificate))
+
+    assert "Итого: 4210 сом" in text
+    assert "Оплачено сертификатом GIFT-ABCD-EFGH: 1000 сом" in text
+    assert "К переводу: <b>3210 сом</b>" in text
+    assert "Итого к оплате" not in text
+    assert messages.PAYMENT_DETAILS in text
+
+
+def test_order_confirmed_without_a_certificate_keeps_the_plain_total() -> None:
+    order = _order(status=OrderStatus.AWAITING_PAYMENT, total_cents=421_000, items=0)
+
+    text = _normalize(messages.order_confirmed(order, first_cycle=False))
+
+    assert "Итого к оплате: <b>4210 сом</b>" in text
+    assert "сертификатом" not in text
+
+
+def test_payment_accepted_tells_a_fully_covered_order_it_was_paid_by_certificate() -> None:
+    order = _order(status=OrderStatus.CONFIRMED, total_cents=100_000, items=0)
+    certificate = AppliedCertificate("GIFT-ABCD-EFGH", 100_000, OrderCertificateStatus.USED)
+
+    text = messages.payment_accepted(order, certificate, by_certificate=True)
+
+    assert "оплачена сертификатом GIFT-ABCD-EFGH" in text
+    assert "чек" not in text
+    # The transition decides, not the amounts: a covering certificate on a payment made
+    # some other way (the total fell after the bill) is a normal payment.
+    assert "оплачена сертификатом" not in messages.payment_accepted(order, certificate)
+    partial = AppliedCertificate("GIFT-ABCD-EFGH", 40_000, OrderCertificateStatus.USED)
+    assert "оплачена сертификатом" not in messages.payment_accepted(order, partial)
+
+
+def test_receipt_caption_asks_the_owner_to_check_the_sum_to_transfer() -> None:
+    order = _order(status=OrderStatus.AWAITING_PAYMENT, total_cents=421_000, items=0)
+    certificate = AppliedCertificate("GIFT-ABCD-EFGH", 100_000, OrderCertificateStatus.RESERVED)
+
+    plain = _normalize(messages.receipt_for_owner(order, None))
+    with_certificate = _normalize(messages.receipt_for_owner(order, None, certificate))
+
+    assert "Сумма к оплате: 4 210 сом" in plain
+    assert "Сумма к оплате: 3 210 сом" in with_certificate
+
+
+def test_payment_rejection_names_the_sum_to_transfer() -> None:
+    order = _order(status=OrderStatus.AWAITING_PAYMENT, total_cents=421_000, items=0)
+    certificate = AppliedCertificate("GIFT-ABCD-EFGH", 100_000, OrderCertificateStatus.RESERVED)
+
+    plain = _normalize(messages.payment_rejected(order))
+    with_certificate = _normalize(messages.payment_rejected(order, certificate))
+
+    assert "сумму (4 210 сом)" in plain
+    assert "сумму (3 210 сом)" in with_certificate
+
+
+def test_receipt_choice_button_shows_the_sum_to_transfer() -> None:
+    order = _order(status=OrderStatus.AWAITING_PAYMENT, total_cents=421_000, items=0)
+    certificate = AppliedCertificate("GIFT-ABCD-EFGH", 100_000, OrderCertificateStatus.RESERVED)
+
+    assert _normalize(messages.receipt_order_choice(order)).endswith("- 4 210 сом")
+    assert _normalize(messages.receipt_order_choice(order, certificate)).endswith("- 3 210 сом")
 
 
 def test_order_confirmed_escapes_product_names_for_html() -> None:
@@ -818,3 +905,50 @@ def test_order_discount_removed_from_the_whole_order() -> None:
     assert "Сумма: <s>9 сом</s> <b>10 сом</b>" in text
     # Nothing to pay yet in PENDING.
     assert "К оплате" not in text
+
+
+def test_the_owner_closing_message_names_certificates_only_when_there_are_some() -> None:
+    cycle = OrderCycle(deadline_at=datetime(2030, 6, 12, tzinfo=UTC), label="Июнь")
+
+    plain = messages.cycle_closed_for_owner(cycle, 2, 100_000, 0)
+    assert plain == (
+        f"Сбор {messages.cycle_title(cycle)} закрыт.\n"
+        "Заявок: 2\n"
+        f"Сумма: {format_price(100_000)}\n"
+        "Отменённые заявки в сумму не входят"
+    )
+
+    mixed = messages.cycle_closed_for_owner(cycle, 2, 100_000, 50_000)
+    assert (
+        f"\nВ том числе подарочные сертификаты: {format_price(50_000)} (закупать не нужно)\n"
+        in mixed
+    )
+    assert "500 сом (закупать не нужно)" in _normalize(mixed)
+
+
+def test_the_owner_closing_message_names_what_certificates_paid() -> None:
+    cycle = OrderCycle(deadline_at=datetime(2030, 6, 12, tzinfo=UTC), label="Июнь")
+
+    paid = messages.cycle_closed_for_owner(cycle, 2, 100_000, 0, 40_000)
+
+    assert f"\nСумма: {format_price(100_000)}\n" in paid
+    assert f"\nОплачено сертификатом: {format_price(40_000)}\n" in paid
+    assert f"\nК переводу: {format_price(60_000)}\n" in paid
+
+
+def test_certificate_discount_loss_for_owner_names_each_discount() -> None:
+    from app.orders.service import CertificateDiscountLoss, LostDiscount
+    from app.telegram.messages import certificate_discount_loss_for_owner
+
+    order = _order()
+    text = certificate_discount_loss_for_owner(
+        order,
+        None,
+        CertificateDiscountLoss(
+            (
+                LostDiscount(kind=DiscountKind.AMOUNT, value=100),
+                LostDiscount(kind=DiscountKind.AMOUNT, value=500, product_name="Крем"),
+            )
+        ),
+    )
+    assert "на всю заявку" in text and "на Крем" in text

@@ -7,6 +7,7 @@ from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from aiogram.types import Chat, Message, MessageId
 
 from app.auth.models import User
+from app.certificates.models import GiftCertificate
 from app.cycles.models import OrderCycle
 from app.orders.models import DiscountKind, Order, OrderItem, OrderStatus
 from app.orders.service import DiscountLoss
@@ -323,8 +324,8 @@ async def test_cart_rescue_is_a_fan_out_of_personal_texts() -> None:
     bot = AsyncMock()
     service = NotificationsService(bot)
     notices = [
-        CartRescueNotice(user=_user(telegram_chat_id=1), saved=2, dropped=0),
-        CartRescueNotice(user=_user(telegram_chat_id=2), saved=1, dropped=3),
+        CartRescueNotice(user=_user(telegram_chat_id=1), saved=2, dropped=0, certificates=0),
+        CartRescueNotice(user=_user(telegram_chat_id=2), saved=1, dropped=3, certificates=1),
     ]
 
     result = await service.send_cart_rescued(notices, "«Июнь»")
@@ -333,6 +334,8 @@ async def test_cart_rescue_is_a_fan_out_of_personal_texts() -> None:
     first, second = (call.args[1] for call in bot.send_message.await_args_list)
     assert "2 товара" in first
     assert "не поместились" in second
+    assert "Подарочный сертификат" not in first
+    assert "Подарочный сертификат" in second
 
 
 async def test_broadcast_counts_deliveries_and_skips_unbound_users() -> None:
@@ -434,6 +437,7 @@ async def test_send_discount_loss_reaches_the_owner_with_the_way_to_the_panel(
         product_name="Крем",
         product_volume_ml=None,
         product_shade=None,
+        product_face_value_cents=None,
         quantity_before=1,
         quantity_after=2,
         order_discount=(DiscountKind.PERCENT, 10),
@@ -848,3 +852,138 @@ async def test_send_customer_reply_returns_no_ids_when_nothing_arrived() -> None
 
     assert relayed.delivered is False
     assert relayed.message_ids == []
+
+
+def _certificates_only_order() -> Order:
+    from app.orders.models import OrderItem
+
+    order = _order(OrderStatus.COMPLETED)
+    order.items = [
+        OrderItem(
+            product_name="Сертификат",
+            product_slug="gift",
+            product_image_url=None,
+            product_price_cents=500_000,
+            product_face_value_cents=500_000,
+            quantity=1,
+        )
+    ]
+    return order
+
+
+async def test_send_order_status_tells_a_certificates_only_order_the_payment_arrived() -> None:
+    bot = AsyncMock()
+
+    await NotificationsService(bot).send_order_status(
+        _user(telegram_chat_id=42), _certificates_only_order(), paid=True
+    )
+
+    text = bot.send_message.await_args.args[1]
+    assert "Оплата по заявке" in text
+    assert "выдана" not in text
+    assert "готов к выдаче" not in text
+    markup = bot.send_message.await_args.kwargs["reply_markup"]
+    assert markup == keyboards.orders_link()
+    assert markup != keyboards.order_completed_actions()
+
+
+async def test_send_order_status_gives_a_completed_certificates_only_order_the_pickup_thanks() -> (
+    None
+):
+    """Without `paid` the move to COMPLETED (the sweep, a READY press) is the usual thanks."""
+    bot = AsyncMock()
+
+    await NotificationsService(bot).send_order_status(
+        _user(telegram_chat_id=42), _certificates_only_order()
+    )
+
+    text = bot.send_message.await_args.args[1]
+    assert "выдана" in text
+    assert "Оплата по заявке" not in text
+
+
+def _certificates(count: int) -> list[GiftCertificate]:
+    return [
+        GiftCertificate(
+            code=f"GIFT-{i:04d}-ABCD",
+            face_value_cents=100_000,
+            valid_until=datetime(2027, 3, 1, tzinfo=UTC),
+        )
+        for i in range(count)
+    ]
+
+
+async def test_certificate_codes_go_out_in_order_one_message_per_chunk() -> None:
+    bot = AsyncMock()
+    service = NotificationsService(bot)
+
+    outcome = await service.send_certificates_issued(
+        _user(telegram_chat_id=42), uuid.uuid4(), _certificates(150)
+    )
+
+    assert outcome is Delivery.SENT
+    assert bot.send_message.await_count > 1
+    texts = [call.args[1] for call in bot.send_message.await_args_list]
+    assert all(len(text) <= 4096 for text in texts)
+    assert "GIFT-0000-ABCD" in texts[0] and "GIFT-0149-ABCD" in texts[-1]
+
+
+async def test_certificate_codes_stop_at_a_blocked_chat() -> None:
+    bot = AsyncMock()
+    bot.send_message.side_effect = TelegramForbiddenError(method=AsyncMock(), message="blocked")
+    service = NotificationsService(bot)
+
+    outcome = await service.send_certificates_issued(
+        _user(telegram_chat_id=42), uuid.uuid4(), _certificates(150)
+    )
+
+    assert outcome is Delivery.BLOCKED
+    assert bot.send_message.await_count == 1
+
+
+async def test_a_multi_part_expiry_reminder_stops_at_the_first_failed_part() -> None:
+    certificates = [
+        (
+            GiftCertificate(
+                code=f"GIFT-{i:04d}-ABCD",
+                face_value_cents=100_000,
+                valid_until=datetime(2027, 2, 28, 22, 0, tzinfo=UTC),
+            ),
+            100_000,
+        )
+        for i in range(150)
+    ]
+    service = NotificationsService(AsyncMock())
+    deliver = AsyncMock(side_effect=[Delivery.SENT, Delivery.FAILED, Delivery.SENT])
+    service._deliver = deliver  # type: ignore[method-assign]
+
+    outcome = await service.send_certificates_expiring(_user(telegram_chat_id=42), certificates)
+
+    assert outcome is Delivery.FAILED
+    assert deliver.await_count == 2
+
+
+async def test_a_certificate_pdf_goes_out_as_a_document() -> None:
+    bot = AsyncMock()
+    service = NotificationsService(bot)
+
+    outcome = await service.send_certificate_pdf(
+        _user(telegram_chat_id=42), _certificates(1)[0], b"%PDF-1.4"
+    )
+
+    assert outcome is Delivery.SENT
+    bot.send_document.assert_awaited_once()
+    assert bot.send_document.await_args.args[0] == 42
+    assert bot.send_document.await_args.args[1].filename == "certificate-GIFT-0000-ABCD.pdf"
+
+
+async def test_a_certificate_pdf_to_a_blocked_chat_is_reported_not_raised() -> None:
+    bot = AsyncMock()
+    bot.send_document.side_effect = TelegramForbiddenError(method=AsyncMock(), message="blocked")
+    service = NotificationsService(bot)
+
+    outcome = await service.send_certificate_pdf(
+        _user(telegram_chat_id=42), _certificates(1)[0], b"%PDF-1.4"
+    )
+
+    assert outcome is Delivery.BLOCKED

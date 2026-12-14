@@ -1,15 +1,11 @@
 import { useState } from 'react'
 import { mutate as globalMutate } from 'swr'
-import type {
-  IAdminOrder,
-  IAdminOrderEditDialogProps,
-  IAdminOrderEditLine,
-  IOrderItem,
-} from 'widgets/types'
+import type { IAdminOrder, IAdminOrderEditDialogProps, IAdminOrderEditLine } from 'widgets/types'
 import { useConfirm, useToast } from 'widgets/contexts'
 import { adminOrderNumber } from 'widgets/organisms'
 import { editedItemIds, lostDiscounts } from 'widgets/utils'
 import { useProductSearch } from '@/hooks/useProductSearch'
+import { editRequestItems, isFrozenItem, lineOf, linesOf } from '@/utils/adminOrderEdit'
 import { catalogLine, clampQuantity } from '@/utils/orderDraft'
 import { isApiError, messageForError } from '@/services/apiErrors'
 import { editAdminOrder } from '@/services/endpoints/admin'
@@ -29,6 +25,11 @@ import { adminChecklistKey, isAdminOrdersKey, isAdminOverviewKey } from '@/servi
  *
  * Скидки правка админа снимает так же, как правка покупателя (`edit_by_admin`
  * в API): на всю заявку — при любом изменении, у строки — если её тронули.
+ * Сертификат в оплаченной заявке заморожен: `setQuantity`/`remove` его не
+ * трогают, а в запрос он уходит с исходным количеством (`editRequestItems`).
+ * Выпущенные коды отзываются, а не правятся - `certificate_line_frozen` от
+ * бэкенда остаётся запасным ответом.
+ *
  * Если есть что снимать, перед сохранением спрашивается подтверждение, как у
  * покупателя на его странице заявки.
  */
@@ -38,23 +39,6 @@ interface IAdminOrderEdit {
   dialog: IAdminOrderEditDialogProps
   open: (order: IAdminOrder) => void
 }
-
-/** Строка заявки, как она есть, — исходная точка правки. */
-const lineOf = (item: IOrderItem): IAdminOrderEditLine => ({
-  key: item.id,
-  itemId: item.id,
-  variantId: item.variantId,
-  productName: item.productName,
-  productSlug: item.productSlug,
-  productImageUrl: item.productImageUrl,
-  productBrand: item.productBrand,
-  productVolumeMl: item.productVolumeMl,
-  productShade: item.productShade ?? null,
-  priceCents: item.productPriceCents,
-  quantity: item.quantity,
-})
-
-const linesOf = (order: IAdminOrder): IAdminOrderEditLine[] => order.items.map(lineOf)
 
 /** Отличается ли правка от заявки: новая строка, убранная или другое количество. */
 const differs = (order: IAdminOrder, lines: IAdminOrderEditLine[]): boolean =>
@@ -115,14 +99,17 @@ export const useAdminOrderEdit = (): IAdminOrderEdit => {
     setLines(current => {
       if (current.some(existing => existing.variantId === variantId)) {
         return current.map(existing =>
-          existing.variantId === variantId
+          existing.variantId === variantId && existing.isFrozen !== true
             ? { ...existing, quantity: clampQuantity(existing.quantity + 1) }
             : existing
         )
       }
 
       if (original !== undefined) {
-        return [...current, { ...lineOf(original), quantity: 1 }]
+        return [
+          ...current,
+          { ...lineOf(original, order !== null && isFrozenItem(order, original)), quantity: 1 },
+        ]
       }
 
       const line = catalogLine(products.products, variantId)
@@ -134,13 +121,15 @@ export const useAdminOrderEdit = (): IAdminOrderEdit => {
   const setQuantity = (key: string, quantity: number): void => {
     setLines(current =>
       current.map(line =>
-        line.key === key ? { ...line, quantity: clampQuantity(quantity) } : line
+        line.key === key && line.isFrozen !== true
+          ? { ...line, quantity: clampQuantity(quantity) }
+          : line
       )
     )
   }
 
   const remove = (key: string): void => {
-    setLines(current => current.filter(line => line.key !== key))
+    setLines(current => current.filter(line => line.key !== key || line.isFrozen === true))
   }
 
   const submit = async (): Promise<void> => {
@@ -178,9 +167,7 @@ export const useAdminOrderEdit = (): IAdminOrderEdit => {
     try {
       const saved = await editAdminOrder(order.id, {
         revision: order.revision,
-        items: lines.flatMap(line =>
-          line.itemId === null ? [] : [{ itemId: line.itemId, quantity: line.quantity }]
-        ),
+        items: editRequestItems(order, lines),
         added: lines.flatMap(line =>
           line.itemId === null && line.variantId !== null
             ? [{ variantId: line.variantId, quantity: line.quantity }]
@@ -211,6 +198,29 @@ export const useAdminOrderEdit = (): IAdminOrderEdit => {
           cause.code === 'order_not_found')
       ) {
         void globalMutate(isAdminOrdersKey)
+      }
+
+      /*
+        Чек приняли, пока окно было открыто: оплата ревизию не двигает, поэтому
+        проверка `order_changed` её не поймала. Отдельного запроса одной заявки
+        нет - оплаченной её делаем здесь, а сертификаты в черновике возвращаем
+        к исходным строкам, и окно показывает их замороженными.
+      */
+      if (isApiError(cause) && cause.code === 'certificate_line_frozen') {
+        void globalMutate(isAdminOrdersKey)
+
+        const fresh: IAdminOrder = { ...order, paidAt: order.paidAt ?? new Date().toISOString() }
+
+        setOrder(fresh)
+        setLines(current =>
+          current.map(line => {
+            const original = fresh.items.find(item => item.id === line.itemId)
+
+            return original !== undefined && isFrozenItem(fresh, original)
+              ? lineOf(original, true)
+              : line
+          })
+        )
       }
     } finally {
       setIsSubmitting(false)

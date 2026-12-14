@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -36,8 +36,9 @@ from sqlalchemy.orm import selectinload
 from app.auth.models import User
 from app.catalog.images import variant_image_url
 from app.catalog.labels import product_label
-from app.catalog.models import Brand, Category, Product, ProductVariant
+from app.catalog.models import GOODS_ONLY, Brand, Category, Product, ProductVariant
 from app.catalog.service import UNIQUE_VIOLATION
+from app.certificates.models import OrderCertificate, OrderCertificateStatus
 from app.orders.discounts import (
     PromoDiscount,
     PromoLayer,
@@ -49,6 +50,7 @@ from app.orders.models import CANCELLED_STATUSES, Order, OrderStatus
 from app.promotions.code_errors import (
     PromoCodeConditionsNotMetError,
     PromoCodeError,
+    PromoCodeGoodsOnlyError,
     PromoCodeUsedThisCycleError,
 )
 from app.promotions.engine import (
@@ -156,6 +158,7 @@ def lines_of_order(order: Order, tags: dict[uuid.UUID, LineTags]) -> list[Line]:
                 price_cents=item.product_price_cents,
                 quantity=item.quantity,
                 key=item.id,
+                is_certificate=item.product_face_value_cents is not None,
             )
         )
     return lines
@@ -303,6 +306,7 @@ async def resolve_gifts(
                 ProductVariant.deleted_at.is_(None),
                 ProductVariant.in_stock.is_(True),
                 Product.deleted_at.is_(None),
+                GOODS_ONLY,
             )
             .options(selectinload(Product.images))
         )
@@ -329,7 +333,9 @@ async def resolve_gifts(
         specs.append(
             GiftSpec(
                 kind=GiftKind.PRODUCT,
-                title=product_label(product.name, variant.volume_ml, variant.shade),
+                title=product_label(
+                    product.name, variant.volume_ml, variant.shade, variant.face_value_cents
+                ),
                 image_url=variant_image_url(product.images, variant.volume_ml, variant.shade),
                 product_id=product.id,
                 variant_id=variant.id,
@@ -417,18 +423,27 @@ class OrderPromotionsService:
         live = [p for p in order.promotions if p.released_at is None]
         held = {p.promotion_id: p for p in live if p.promotion_id is not None}
         held_codes = {p.promo_code_id: p for p in live if p.promo_code_id is not None}
-        candidates = [p for p in await self._live_promotions(now) if p.id not in held]
+        # An order paid with a gift certificate gets no promotions: only the customer's own
+        # codes (issued or the owner's) stay in play, and every automatic promotion it held
+        # is let go below, gifts with it. It never joins one either.
+        certificate = await self._holds_certificate(order)
+        candidates = (
+            [] if certificate else [p for p in await self._live_promotions(now) if p.id not in held]
+        )
         if not held and not held_codes and not candidates:
             return PromotionDelta()
+        offered = (
+            {pid: p for pid, p in held.items() if is_code_participation(p)} if certificate else held
+        )
 
         promotions = {
             promotion.id: promotion
             for promotion in (
-                await self._session.scalars(select(Promotion).where(Promotion.id.in_(held)))
+                await self._session.scalars(select(Promotion).where(Promotion.id.in_(offered)))
             ).all()
         }
         offers: list[Offer] = []
-        for promotion_id, participation in held.items():
+        for promotion_id, participation in offered.items():
             promotion = promotions.get(promotion_id)
             if promotion is None:
                 continue
@@ -471,6 +486,18 @@ class OrderPromotionsService:
         lines = lines_of_order(order, tags)
         evaluation = evaluate(lines, offers, already_joined=joined)
         return await self._apply(order, live, evaluation, lines, now)
+
+    async def _holds_certificate(self, order: Order) -> bool:
+        """Whether a gift certificate is reserved or spent against the order."""
+        found = await self._session.scalar(
+            select(
+                exists().where(
+                    OrderCertificate.order_id == order.id,
+                    OrderCertificate.status != OrderCertificateStatus.RELEASED,
+                )
+            )
+        )
+        return bool(found)
 
     async def _apply(
         self,
@@ -678,7 +705,13 @@ class OrderPromotionsService:
     async def _code_offer_for(
         self, order: Order, code: PromoCode | Promotion
     ) -> tuple[Offer, list[Line]]:
-        """The code as an offer, and the order's lines — or `PromoCodeConditionsNotMetError`."""
+        """The code as an offer, and the order's lines — or `PromoCodeConditionsNotMetError`.
+
+        An order of gift certificates only is `PromoCodeGoodsOnlyError` (a subclass), whatever
+        the code asks: a promo code is for goods.
+        """
+        if order.items and all(item.product_face_value_cents is not None for item in order.items):
+            raise PromoCodeGoodsOnlyError
         offer = code_offer(code) if isinstance(code, PromoCode) else owner_code_offer(code)
         if offer is None:
             raise PromoCodeConditionsNotMetError
@@ -840,6 +873,8 @@ class CartLine:
     variant_id: uuid.UUID
     price_cents: int
     quantity: int
+    # Set on a gift certificate's line: it is not goods for any promotion.
+    face_value_cents: int | None = None
 
 
 @dataclass(frozen=True)
@@ -923,6 +958,7 @@ async def preview_cart(
             price_cents=line.price_cents,
             quantity=line.quantity,
             key=line.variant_id,
+            is_certificate=line.face_value_cents is not None,
         )
         for line in live
     ]
@@ -949,7 +985,14 @@ async def preview_cart(
     by_layer, after_items = promo_item_discounts(
         [line.key for line in lines], [line.subtotal_cents for line in lines], layers
     )
-    order_by_layer, payable = promo_order_discounts(sum(after_items), layers)
+    # A cart-wide discount is taken from the goods only: a certificate is paid in full.
+    order_by_layer, payable = promo_order_discounts(
+        sum(after_items),
+        layers,
+        exempt_cents=sum(
+            left for line, left in zip(lines, after_items, strict=True) if line.is_certificate
+        ),
+    )
     for key, cents in order_by_layer.items():
         by_layer[key] = by_layer.get(key, 0) + cents
 
