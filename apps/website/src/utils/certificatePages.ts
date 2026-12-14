@@ -30,6 +30,9 @@ export const CERTIFICATES_TAGLINE = 'Подарок, с которым слож�
 export const CERTIFICATES_INTRO =
   'Выберите номинал сертификата и добавьте его в корзину. Получатель сможет самостоятельно выбрать любимые средства на Sululu.store'
 
+/** Якорь пояснения: на него ведёт «Подробнее» из вводного абзаца. */
+export const CERTIFICATES_GUIDE_ID = 'how-it-works'
+
 /** Пояснение под дизайнами на странице «Сертификаты»: текст владельца (14.12.2026), дословно. */
 export const CERTIFICATES_GUIDE: ICertificateGuideProps = {
   sections: [

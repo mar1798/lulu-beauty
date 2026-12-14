@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css'
-import { media, rem } from 'widgets/styling/lib'
+import { color, media, rem, transition } from 'widgets/styling/lib'
 import { flexRow, focusVisibleRing } from 'widgets/styling/mixin'
 import { vars } from 'widgets/styling/theme'
 
@@ -123,3 +123,18 @@ export const certificateIntro = style({
   maxWidth: rem(720),
   marginBottom: vars.space.lg,
 })
+
+/**
+ * «Подробнее» в конце вводного абзаца: марочная и подчёркнутая - preflight снимает
+ * с `<a>` и цвет, и подчёркивание, а ссылка, неотличимая от текста, бесполезна.
+ */
+export const certificateMore = style([
+  focusVisibleRing(),
+  {
+    color: color.text('brand'),
+    textDecoration: 'underline',
+    textUnderlineOffset: '0.2em',
+    transition: transition('color'),
+    ':hover': { color: color.text('primary') },
+  },
+])

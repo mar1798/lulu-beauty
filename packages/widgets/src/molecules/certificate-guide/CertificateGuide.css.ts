@@ -3,9 +3,11 @@ import { color, font, rem } from '../../styling/lib'
 import { flexColumn, flexRow, gridAutoFit } from '../../styling/mixin'
 import { vars } from '../../styling/themes/contract.css'
 
+/** Цель ссылки «Подробнее»: при переходе по `#id` не прячется под липкой шапкой. */
 export const container = style({
   ...flexColumn(32),
   marginTop: vars.space.xxl,
+  scrollMarginTop: rem(96),
 })
 
 /**

@@ -4145,6 +4145,8 @@ export interface ICertificateGuideProps {
   sections: ICertificateGuideSection[]
   /** Строки под разделами, по центру: пожелание и подпись магазина. */
   closing?: string[]
+  /** Якорь блока: на него ведёт «Подробнее» из вводного абзаца. */
+  id?: string
 }
 
 /** Карточка дизайна сертификата на странице «Сертификаты». */

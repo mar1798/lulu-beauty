@@ -17,9 +17,10 @@ import * as styles from './CertificateGuide.css'
 export const CertificateGuide: FC<ICertificateGuideProps & IBasicStyling> = ({
   sections,
   closing,
+  id,
   className,
 }) => (
-  <div className={clsx(styles.container, className)}>
+  <div id={id} className={clsx(styles.container, className)}>
     <div className={styles.sections}>
       {sections.map(section => (
         <section key={section.title} className={styles.section}>

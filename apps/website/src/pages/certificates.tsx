@@ -16,6 +16,7 @@ import { activeCycleFallback, isFreshRender, type ISwrFallback } from '@/service
 import { certificatesKey } from '@/services/swrKeys'
 import {
   CERTIFICATES_GUIDE,
+  CERTIFICATES_GUIDE_ID,
   CERTIFICATES_INTRO,
   CERTIFICATES_TAGLINE,
 } from '@/utils/certificatePages'
@@ -136,7 +137,11 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
         summary={CERTIFICATES_TAGLINE}
       >
         <Text tone="secondary" className={styles.certificateIntro}>
-          {CERTIFICATES_INTRO}
+          {CERTIFICATES_INTRO}{' '}
+          {/* Якорь на этой же странице: обычная `<a>`, роутер тут не нужен, прокрутка плавная глобально. */}
+          <a href={`#${CERTIFICATES_GUIDE_ID}`} className={styles.certificateMore}>
+            Подробнее
+          </a>
         </Text>
 
         {designs.length > 0 && (
@@ -154,7 +159,7 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
           />
         )}
 
-        <CertificateGuide {...CERTIFICATES_GUIDE} />
+        <CertificateGuide {...CERTIFICATES_GUIDE} id={CERTIFICATES_GUIDE_ID} />
       </CatalogTemplate>
     </SiteLayout>
   )
