@@ -6,8 +6,9 @@ import { vars } from '../../styling/themes/contract.css'
 
 /**
  * Полоса: иконка, текст, «Выбрать ›». Текст сжимается и переносится первым,
- * иконка и подпись справа - нет. На телефоне подзаголовок уходит на свою строку
- * под заголовком (`display: block`), с `md` - в одну строку с ним.
+ * иконка и подпись справа - нет. Mobile first: на телефоне две строки текста одна
+ * под другой и один шеврон без «Выбрать» - на 360px подпись отнимала у текста
+ * ширину, и он рассыпался на пять строк. С `md` - строки в одну, подпись возвращается.
  */
 export const container = style([
   {
@@ -74,6 +75,16 @@ export const cta = style({
   whiteSpace: 'nowrap',
 })
 
+export const ctaLabel = style({
+  display: 'none',
+  ...media({
+    md: { display: 'inline' },
+  }),
+})
+
 export const chevron = style({
-  fontSize: rem(18),
+  fontSize: rem(20),
+  ...media({
+    md: { fontSize: rem(18) },
+  }),
 })
