@@ -189,8 +189,8 @@ export function variantUrl(slug: string, variantId: string): string {
  * записывает вложенную категорию.
  *
  * `alternateName` у товара — «как ещё называют», у `Brand` — русские
- * написания бренда (SEO_PLAN.md, 8.2). Обе пачки видны строкой под заголовком
- * (`ProductDetails`), поэтому разметка не обещает ничего, чего нет на
+ * написания бренда (SEO_PLAN.md, 8.2). Обе пачки видны во фразе под описанием
+ * (`productSummary`), поэтому разметка не обещает ничего, чего нет на
  * странице; в `keywords` и в скрытый текст они не попадают.
  */
 export function productLd(product: IProduct, categoryPath: string | null): IJsonLdNode {
@@ -212,14 +212,14 @@ export function productLd(product: IProduct, categoryPath: string | null): IJson
     name,
     url,
     description: product.description ?? productDescription(product),
-    // «Как ещё называют» — та же строка, что видна под заголовком страницы.
+    // «Как ещё называют» — те же названия, что во фразе под описанием товара.
     ...(productAltNames.length > 0 && { alternateName: productAltNames }),
     ...(images.length > 0 && { image: images }),
     ...(brandName !== null && {
       brand: {
         '@type': 'Brand',
         name: brandName,
-        // Русские написания бренда из справочника — тоже видны под заголовком.
+        // Русские написания бренда из справочника — тоже видны в этой фразе.
         ...(brandAltNames.length > 0 && { alternateName: brandAltNames }),
       },
     }),

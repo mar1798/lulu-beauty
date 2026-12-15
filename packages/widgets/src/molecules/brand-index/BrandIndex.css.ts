@@ -6,7 +6,7 @@ import { vars } from '../../styling/themes/contract.css'
 
 /**
  * Сетка карточек-ссылок: одна колонка на 375px, три-четыре на десктопе.
- * Шире, чем чипы `CategoryTiles`: под именем стоят ещё две строки.
+ * Шире, чем чипы `CategoryTiles`: под именем стоит ещё строка.
  */
 export const container = style({
   ...gridAutoFit(240, 12),

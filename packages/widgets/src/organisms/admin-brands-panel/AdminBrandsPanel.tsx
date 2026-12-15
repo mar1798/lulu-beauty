@@ -226,7 +226,7 @@ export const AdminBrandsPanel: FC<IAdminBrandsPanelProps & IBasicStyling> = ({
           label="Как пишут по-русски"
           value={draft.altNames}
           placeholder="Б Лаб, Би Лаб"
-          hint="Через запятую. Только те написания, которыми действительно ищут: они видны покупателю под названием товара."
+          hint="Через запятую. Только те написания, которыми действительно ищут: они видны покупателю мелкой строкой под описанием товара и внизу страницы бренда."
           error={draftErrors.altNames}
           onChange={next => {
             setDraft(current => ({ ...current, altNames: next }))

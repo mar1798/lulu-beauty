@@ -11,21 +11,12 @@ describe('BrandIndex', () => {
     expect(container.firstElementChild).not.toBeNull()
   })
 
-  it('ведёт на страницу бренда и показывает русские написания и число товаров', () => {
+  it('ведёт на страницу бренда и показывает имя и число товаров', () => {
     renderWidget(<BrandIndex {...feedBrandIndex()} />)
 
     const link = screen.getByRole('link', { name: /B:Lab/ })
 
     expect(link.getAttribute('href')).toBe('/brands/b-lab')
-    expect(link.textContent).toContain('Б Лаб, Би Лаб')
-    expect(link.textContent).toContain('3 товара')
-  })
-
-  it('не рисует пустую строку написаний', () => {
-    renderWidget(<BrandIndex {...feedBrandIndex()} />)
-
-    const link = screen.getByRole('link', { name: /Celimax/ })
-
-    expect(link.textContent).toBe('Celimax1 товар')
+    expect(link.textContent).toBe('B:Lab3 товара')
   })
 })

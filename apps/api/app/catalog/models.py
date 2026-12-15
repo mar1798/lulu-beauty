@@ -201,7 +201,7 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("brands.id", ondelete="SET NULL"), index=True
     )
     # "Как ещё называют": up to `MAX_PRODUCT_ALT_NAMES` short Russian names people search
-    # the product by ("тонер 9:1"). Shown under the heading of the product page together
+    # the product by ("тонер 9:1"). Shown in the sentence under the product's description together
     # with the brand's own `alt_names`, and written into the product's `alternateName`
     # (`docs/seo.md`). Filled by the owner; empty for most of the catalogue.
     alt_names: Mapped[list[str]] = mapped_column(

@@ -110,7 +110,7 @@ MAX_NEWS_CTA_LENGTH = 40
 MAX_SEARCH_NAME_LENGTH = 60
 
 # "Как ещё называют": the Russian spellings people search a brand or a product by ("Б Лаб",
-# "тонер 9:1"; `SEO_PLAN.md`, 8.2). Each is shown on the product page under the heading and
+# "тонер 9:1"; `SEO_PLAN.md`, 8.2). Each is shown on the product page under the description and
 # goes into `alternateName`, so it is a short phrase, not a paragraph. A product carries a
 # few at most — the plan asks for one to three real ones, not every transliteration anyone
 # could think of. A brand may have a few more, because its list also absorbs whatever the

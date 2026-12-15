@@ -88,7 +88,7 @@ Rules: [domain.md](domain.md#brands-live-in-a-directory); site side:
 [frontend.md](frontend.md#pages) and [seo.md](seo.md#brand-pages).
 
 - `BrandIndex` (molecule, scaffolded with `npm run generate`) — the `/brands` hub: a grid of
-  link cards, one per brand, with its Russian spellings and its product count
+  link cards, one per brand, with its product count
   (`IBrandIndexItem`); the page passes `buildHref`. No entrance animation: a reference page is
   read, not scrolled through.
 - `ProductDetails` takes an optional `brandHref`: given it, the brand badge above the H1 is a

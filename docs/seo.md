@@ -282,8 +282,9 @@ Sululu - {price}, доставка по Бишкеку, регионам Кыр�
 `productSummary` in `src/utils/productSummary.ts` (pure, tested in `productSummary.test.ts`)
 builds it from fields only, and every part without data is left out rather than filled in:
 
-- brand and name are `productFullName`, as in the markup; the parenthesis is the same
-  `productAltNames` list the line under the H1 shows, and absent when there are none;
+- brand and name are `productFullName`, as in the markup; the parenthesis is the
+  `productAltNames` list, the only place the page shows the Russian spellings, and absent when
+  there are none;
 - "what it is" is the product's **subcategory name** as the owner wrote it («Тонер», «Крем»;
   lower-cased unless it is an abbreviation like «SPF» or «BB крем»). The catalogue has no
   product-type field, so nothing is guessed from the name. Only a category with a parent section
@@ -304,9 +305,10 @@ builds it from fields only, and every part without data is left out rather than 
   and no time (it counts from the round's close and does not fit the sentence).
 
 With neither category nor volume the two halves join with a colon into one sentence. It is
-passed to `ProductDetails` as the `summary` string, rendered as small secondary text above the
-owner's description: the H1, the Russian spellings and the price sit right above it, so to the
-eye it is a recap, but it stays visible text — hidden text is what search engines penalise.
+passed to `ProductDetails` as the `summary` string, rendered as the smallest muted text under the
+owner's description: the H1 and the price sit above it, so to the eye it is a recap, but it
+stays visible text — hidden text is what search engines penalise, and the `alternateName`
+markup relies on it (see "Russian spellings").
 
 **The home FAQ** (`src/utils/homeFaq.ts`, `HOME_FAQ`) answers the questions Search Console
 shows people asking — «Это оригинал?», «Сколько стоит доставка?», «Доставляете ли в
@@ -464,8 +466,8 @@ Details that are decisions, not accidents:
   markup can hand it over; a stale index simply keeps the grey globe until the next crawl.
 - **`alternateName` only where the page shows it.** The `Product` node carries the product's
   "как ещё называют" (`altNames`), its `Brand` node the brand's Russian spellings from the
-  directory; both appear only when non-empty, and both are exactly what the visible line under
-  the heading says (see "Russian spellings" below). Nothing goes into `keywords` or hidden text.
+  directory; both appear only when non-empty, and both are exactly what the visible sentence
+  under the description says (see "Russian spellings" below). Nothing goes into `keywords` or hidden text.
 - **The primary photo is sorted first** in `image[]`, so the crawler's preferred image is the
   one the catalogue and `og:image` already show.
 
@@ -507,9 +509,12 @@ feed one answer:
 - the product's own `altNames`, "как ещё называют" ("тонер 9:1"), up to three, in the product
   form and the import.
 
-The product page shows them as **one visible line right under the H1**, brand first, joined
-with " / " and de-duplicated ignoring case (`productAltNamesLine` in
-`packages/widgets/src/utils/altNames.ts`, rendered by `ProductDetails`). No spellings, no line.
+The product page shows them **in the parenthesis of the sentence under the description**
+(`productSummary`, above), brand first, joined with " / " and de-duplicated ignoring case
+(`productAltNames` in `packages/widgets/src/utils/altNames.ts`). No spellings, no parenthesis.
+There is no separate line under the H1: the owner found it distracting (15.12.2026). The
+sentence is therefore what keeps `alternateName` honest — drop the parenthesis and the markup
+has to go with it.
 The same two lists become `alternateName` on `Product` and on its `Brand` in the JSON-LD. They
 are deliberately **not** in `<meta name="keywords">` (ignored by Google) and never hidden
 (penalised); they are not in the `<title>` or the description either, which `searchName`
@@ -520,7 +525,7 @@ customers' questions belong there, and the owner enters them (plan rule 2).
 
 The brand directory also gives every brand a slug (`b-lab`, `dr-althea`, `pom7`), and keeps
 former slugs; the brand pages are built on them (see "Brand pages"), where the same Russian
-spellings are a visible line under the H1. The catalogue's
+spellings are a small visible line at the bottom. The catalogue's
 `?brand=` filter keeps taking the brand's **name** (the links on the home page and in the
 search dropdown use it, and old URLs must keep working); it also accepts the slug, a former
 name or a Russian spelling, all resolved to the same brand on the API.
@@ -528,11 +533,11 @@ name or a Russian spelling, all resolved to the same brand on the API.
 ## Brand pages
 
 `SEO_PLAN.md`, 3.2, the minimal version. `/brands` lists every brand with at least one live
-product, alphabetically, each with its Russian spellings and product count (`BrandIndex`).
+product, alphabetically, each with its product count (`BrandIndex`); the Russian spellings are
+on the brands' own pages.
 `/brands/<slug>` shows:
 
-- the H1 «{Бренд} в Бишкеке» and, right under it, the Russian spellings as visible text —
-  «B:Lab (Б Лаб, Би Лаб)» — when the brand has any;
+- the H1 «{Бренд} в Бишкеке»;
 - the owner's text about the brand (`brands.description`), as plain paragraphs. **Code never
   writes it** (plan rule 2): the owner fills it on `/admin/brands`;
 - every live product of the brand in the catalogue's card grid;
@@ -540,6 +545,8 @@ product, alphabetically, each with its Russian spellings and product count (`Bra
   called «выгодные» with the reason (bought together for the round) and **no comparison** with
   other shops, delivery including Kazakhstan, payment. No origin line: the catalogue does not
   know a brand's country, and «напрямую из Кореи» is true only of Korean brands;
+- the Russian spellings as the last, smallest line — «B:Lab (Б Лаб, Би Лаб)» — when the brand
+  has any: out of the shopper's way, but visible, never hidden;
 - breadcrumbs «Главная / Бренды / {Бренд}» with `BreadcrumbList`, and an `ItemList` of the
   products (`productListLd`). The hub has breadcrumbs and `BreadcrumbList` too.
 

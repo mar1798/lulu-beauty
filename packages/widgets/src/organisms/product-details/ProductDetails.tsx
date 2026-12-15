@@ -10,7 +10,6 @@ import { Text } from '../../atoms/text'
 import { CartActionRow } from '../../molecules/cart-action-row'
 import { ProductGallery } from '../../molecules/product-gallery'
 import { VariantSelector } from '../../molecules/variant-selector'
-import { productAltNamesLine } from '../../utils/altNames'
 import { formatVariant, imagesForVariant, shadeKey } from '../../utils/variants'
 import { productImageAlt } from '../../utils/imageAlt'
 import * as styles from './ProductDetails.css'
@@ -78,7 +77,6 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
     тон», то есть то, от чего зависит набор фото: фото бывают привязаны и к
     объёму, поэтому смена объёма тоже открывает галерею с начала.
   */
-  const altNamesLine = productAltNamesLine(product)
   /*
     Подпись каждого фото — марка и название, с тоном или объёмом, если фото
     привязано к одному варианту (`productImageAlt`, SEO_PLAN.md 8.4): поиск по
@@ -140,17 +138,6 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
           {product.name}
         </Heading>
 
-        {/*
-          Русские написания бренда и товара («Б Лаб / тонер 9:1») — видимой
-          строкой, а не в мета-тегах: так их ищут, и поисковик верит только
-          тому, что стоит на странице. Нет написаний — нет и строки.
-        */}
-        {altNamesLine !== null && (
-          <Text className={styles.altNames} tone="secondary" size="sm">
-            {altNamesLine}
-          </Text>
-        )}
-
         <div className={styles.priceRow}>
           <Price priceCents={priceCents} size="lg" />
 
@@ -194,8 +181,10 @@ export const ProductDetails: FC<IProductDetailsProps & IBasicStyling> = ({
           Предложение-факт (`summary`) - под описанием, самым мелким кеглем и
           приглушённым цветом: глазу это повтор названия и цены, стоящих выше,
           а поисковику и ИИ-ответу - одна фраза, которую можно процитировать
-          целиком. Скрывать его нельзя: текст, который не видит посетитель,
-          поисковик считает уловкой.
+          целиком. Это и единственное место карточки, где видны русские
+          написания («Б Лаб / тонер 9:1»), которые уходят в `alternateName`.
+          Скрывать его нельзя: текст, который не видит посетитель, поисковик
+          считает уловкой.
         */}
         {summary !== undefined && summary !== '' && (
           <Text tone="muted" size="xs">

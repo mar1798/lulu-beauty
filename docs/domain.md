@@ -324,8 +324,8 @@ Storage, endpoints and the backwards-compatible string: [backend.md](backend.md#
 
 `altNames` ("Как ещё называют") — up to three short Russian names a product is searched by,
 such as "тонер 9:1", each at most 60 characters. Optional, written by the owner in the form or
-the import; most products have none. They and the brand's Russian spellings are shown as one
-visible line under the product's heading ("Б Лаб / Би Лаб / тонер 9:1") and go into
+the import; most products have none. They and the brand's Russian spellings are shown in
+the small sentence under the product's description ("… (Б Лаб / Би Лаб / тонер 9:1) - …") and go into
 `alternateName` in the markup ([seo.md](seo.md#structured-data-json-ld)).
 
 ### A description has two forms
