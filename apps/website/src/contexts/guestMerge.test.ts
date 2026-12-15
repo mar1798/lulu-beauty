@@ -151,6 +151,26 @@ describe('гостевая корзина', () => {
     expect(readGuestState().cart.lines).toEqual([])
   })
 
+  it('кладёт сертификат, когда сбор закрыт', async () => {
+    vi.mocked(previewCart).mockResolvedValue({
+      ...emptyCart(null),
+      items: [{ ...line('c1'), productFaceValueCents: 500000 }],
+    })
+    const { result } = renderHook(() => useCart(), { wrapper })
+
+    let outcome: Awaited<ReturnType<typeof result.current.addItem>> | undefined
+
+    await act(async () => {
+      outcome = await result.current.addItem('c1')
+    })
+
+    expect(outcome).toEqual({ ok: true, error: null })
+    expect(readGuestState().cart).toEqual({
+      cycleId: null,
+      lines: [{ variantId: 'c1', productId: 'p-c1', quantity: 1, isCertificate: true }],
+    })
+  })
+
   it('два быстрых нажатия на один объём дают одну строку, а не две', async () => {
     const first = deferred<ICart>()
     vi.mocked(previewCart)
@@ -244,6 +264,28 @@ describe('перенос после входа', () => {
     await waitFor(() => expect(result.current.error).toMatch(/избранное/))
     expect(readGuestState().cart.lines).toEqual([])
     expect(readGuestState().wishlist.map(item => item.productId)).toEqual(['pa'])
+  })
+
+  it('сертификат при смене сбора остаётся и уходит повторным переносом без сбора', async () => {
+    writeGuestCart({
+      cycleId: 'old',
+      lines: [
+        { variantId: 'a', productId: 'pa', quantity: 1 },
+        { variantId: 'c', productId: 'pc', quantity: 1, isCertificate: true },
+      ],
+    })
+    auth.user = USER
+    vi.mocked(mergeCart)
+      .mockRejectedValueOnce(new ApiError(409, 'cart_cycle_changed'))
+      .mockResolvedValue(emptyCart(null))
+    vi.mocked(mergeWishlist).mockReturnValue(new Promise<IWishlist>(() => undefined))
+
+    renderHook(() => useCart(), { wrapper })
+
+    await waitFor(() => expect(mergeCart).toHaveBeenCalledTimes(2))
+    expect(mergeCart).toHaveBeenLastCalledWith([{ variantId: 'c', quantity: 1 }], null)
+    expect(readGuestState().wishlist.map(item => item.productId)).toEqual(['pa'])
+    await waitFor(() => expect(readGuestState().cart.lines).toEqual([]))
   })
 
   it('товары, легшие в избранное во время его переноса, не теряются', async () => {

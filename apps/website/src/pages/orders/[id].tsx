@@ -288,6 +288,11 @@ const OrderPage: React.FC = () => {
       return 'Заявка не вошла в закупку - ответ за нами'
     }
 
+    // Заявка вне сбора: стадий сбора нет, она просто ждёт ответа магазина.
+    if (order?.status === 'PENDING' && order.pendingStage === null) {
+      return 'Ждёт подтверждения'
+    }
+
     // Счёт ушёл в Telegram: сумма уже не двигается, и подпись говорит, что дальше.
     if (order?.status === 'AWAITING_PAYMENT') {
       return 'Сумма закреплена - оплатите по реквизитам из Telegram и пришлите чек боту'

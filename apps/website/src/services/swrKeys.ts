@@ -99,6 +99,9 @@ export const ADMIN_OVERVIEW_TAG = 'admin-overview'
 /** Счётчики зависят от активного сбора, поэтому ключ — с его id, а не голый тег. */
 export const adminOverviewKey = (cycleId: string | null) => [ADMIN_OVERVIEW_TAG, cycleId] as const
 
+/** Плашка «Сертификаты вне сбора» на обзоре: от сбора не зависит, но сбрасывается вместе со сводкой. */
+export const adminWithoutCycleKey = [ADMIN_OVERVIEW_TAG, 'without-cycle'] as const
+
 /** Инвалидация сводки вне зависимости от того, для какого сбора она была посчитана. */
 export const isAdminOverviewKey = (key: unknown): boolean =>
   Array.isArray(key) && key[0] === ADMIN_OVERVIEW_TAG

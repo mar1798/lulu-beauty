@@ -312,8 +312,9 @@ const CheckoutPage: React.FC = () => {
             </Text>
 
             <Alert tone="success" title="Заявка принята">
-              Мы её получили. После закрытия сбора подтвердим заявку - уведомление придёт в
-              Telegram, а о выдаче договоримся лично.
+              {order.cycleId === null
+                ? 'Мы её получили и скоро подтвердим - уведомление придёт в Telegram'
+                : 'Мы её получили. После закрытия сбора подтвердим заявку - уведомление придёт в Telegram, а о выдаче договоримся лично.'}
               {order.isEditable && (
                 <>
                   {' Пока сбор открыт, заявку можно дополнить - добавьте товар прямо здесь или на '}
@@ -421,14 +422,6 @@ const CheckoutPage: React.FC = () => {
       )
     }
 
-    if (!isCartLoading && cart !== null && cart.cycleId === null) {
-      return (
-        <Alert tone="warning" title="Приём заявок закрыт">
-          Сейчас нет открытого сбора. Корзина сохранится до следующего.
-        </Alert>
-      )
-    }
-
     /*
       Пока корзина грузится, и состав, и форма рисуются скелетонами в своих же
       раскладках: спиннер сменился бы содержимым другой высоты, и страница
@@ -464,21 +457,23 @@ const CheckoutPage: React.FC = () => {
             void handleQuantityChange(variantId, quantity)
           }}
           addItem={
-            <ProductPicker
-              query={search.query}
-              onQueryChange={search.setQuery}
-              products={search.products}
-              isSearching={search.isSearching}
-              error={search.error}
-              addedVariantIds={cart?.items.map(item => item.variantId) ?? []}
-              addedLabel="Уже в корзине"
-              onAdd={variantId => {
-                void handleAdd(variantId)
-              }}
-              isBusy={isAdding || isSubmitting}
-              label="Проверьте - возможно, вы что-то забыли"
-              hint="Найденный товар попадёт в корзину и уйдёт в эту же заявку"
-            />
+            cart?.cycleId == null ? undefined : (
+              <ProductPicker
+                query={search.query}
+                onQueryChange={search.setQuery}
+                products={search.products}
+                isSearching={search.isSearching}
+                error={search.error}
+                addedVariantIds={cart?.items.map(item => item.variantId) ?? []}
+                addedLabel="Уже в корзине"
+                onAdd={variantId => {
+                  void handleAdd(variantId)
+                }}
+                isBusy={isAdding || isSubmitting}
+                label="Проверьте - возможно, вы что-то забыли"
+                hint="Найденный товар попадёт в корзину и уйдёт в эту же заявку"
+              />
+            )
           }
           form={
             <CheckoutForm

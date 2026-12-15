@@ -186,6 +186,15 @@ export const OrderDetails: FC<IOrderDetailsProps & IBasicStyling> = ({
       )
     }
 
+    if (isRestorable && order.cycleId === null) {
+      return (
+        <Text size="sm" tone="secondary">
+          Заявка отменена - её можно вернуть тем же составом, оформлять заново не нужно: она снова
+          встанет в очередь на подтверждение.
+        </Text>
+      )
+    }
+
     if (isRestorable) {
       return (
         <Text size="sm" tone="secondary">
@@ -239,6 +248,18 @@ export const OrderDetails: FC<IOrderDetailsProps & IBasicStyling> = ({
           </Text>
         )
       }
+    }
+
+    /*
+      Заявка вне сбора (сертификат, оформленный при закрытом сборе): стадий сбора у неё
+      нет, и ждёт она только ответа магазина.
+    */
+    if (order.status === 'PENDING' && order.pendingStage === null) {
+      return (
+        <Text size="sm" tone="secondary">
+          Ждёт подтверждения
+        </Text>
+      )
     }
 
     /*
@@ -300,7 +321,9 @@ export const OrderDetails: FC<IOrderDetailsProps & IBasicStyling> = ({
             {`Заявка ${orderNumber(order.id)}`}
           </Heading>
           <Text size="sm" tone="muted">
-            {`Оформлена ${formatDateTime(order.createdAt)}`}
+            {order.cycleId === null
+              ? `Оформлена ${formatDateTime(order.createdAt)} · Вне сбора`
+              : `Оформлена ${formatDateTime(order.createdAt)}`}
           </Text>
         </div>
 

@@ -483,6 +483,22 @@ instead of volumes and shades, keeps the choice in `?variant=<id>` and has no wi
 answers `409 product_kind_mismatch`). Both are ISR. An unreachable API gives `certificates: null` and the client refetches. See
 [domain.md](domain.md#gift-certificates) for the rules.
 
+**Without an open cycle.** A certificate is bought at any time. `/certificates` and a design's page show
+`CertificateClosedNote` (an info `Alert`, «Сбор сейчас закрыт, но сертификат можно оформить в любое время»;
+nothing until the cycle state is known) instead of `ClosedCycleNotice`, and the «В корзину» button
+(`CertificateAddToCart`) never waits for a cycle; `/certificates` still reads `getActiveCycleOrNull` for that
+line alone. `CartContext` lets an add through when a cycle is open **or** the line is a certificate
+(`productFaceValueCents != null`); goods without a cycle keep answering `no_active_cycle`. `/cart` shows a
+certificates-only cart without a cycle and its checkout button, with the caption «Оплата не проводится: это
+заявка, которую мы подтвердим в ближайшее время». `/checkout` blocks only an empty cart (`cart.cycleId === null`
+no longer does), and for an order outside a cycle (`order.cycleId === null`) the success screen reads «Мы её
+получили и скоро подтвердим - уведомление придёт в Telegram», with no line about adding to the order. In «Мои заявки»
+and `/orders/[id]` such an order is marked «Вне сбора» and a `PENDING` one with `pendingStage === null` reads «Ждёт
+подтверждения» (`IOrder.cycleId` is `string | null`). In the admin, `/admin/orders` has a «Без сбора» item in the cycle
+selector (`withoutCycle=true`, also passed to the xlsx export; a row carries a «Вне сбора» badge), and
+`/admin` shows a plate «Сертификаты вне сбора: N ждут ответа» (`PENDING` + `withoutCycle`). The error codes
+`order_without_cycle` and `cycle_filter_conflict` are in `apiErrors.ts`.
+
 **Around the cart and orders.** A certificate line carries `productFaceValueCents`, and `formatVariant` renders
 its face value; the «В корзину» is `CertificateAddToCart` (the face value's variant id): a round «+» on the
 `/certificates` card (`isCompact`), and on the design page the same row as a product's — the labelled button shrinks
@@ -573,11 +589,13 @@ is read-only text with an in-stock switch and «remove», only a new row has an 
   cart keeps the larger quantity, the wishlist adds only what is missing); a failure keeps
   the storage and retries on the next load. While a signed-in user still has guest lines
   waiting, the cart reports `isLoading`, so checkout cannot say «Оформлять нечего» over a
-  cart that is about to arrive. The cart merge sends the guest cart's `cycleId`; a cart
-  from a cycle that has since closed or changed is refused (`no_active_cycle` /
-  `cart_cycle_changed`), moved into the guest wishlist (`rescueGuestCart`, mirroring the
-  scheduler's rescue of real carts, which skips certificate lines, see
-  [Gift certificates](#gift-certificates)) and said so in the cart's error. That message is kept
+  cart that is about to arrive. The cart merge sends the guest cart's `cycleId` (`null` is allowed for a cart of
+  certificates only); a cart from a cycle that has since closed or changed is refused
+  (`no_active_cycle` / `cart_cycle_changed`), its goods moved into the guest wishlist
+  (`rescueGuestCart`, mirroring the scheduler's rescue of real carts) while its certificates stay in
+  the cart with `cycleId: null` and are sent to `merge` again (see
+  [Gift certificates](#gift-certificates)); a cart of certificates only says nothing, it loses
+  nothing. Anything moved is said so in the cart's error. That message is kept
   apart from the action error (`mergeError`) because the merge usually ends on `/login`,
   and a route change clears action errors.
   The guest preview's SWR key is the **set** of ids (`guestCartKey`, `guestWishlistKey`,

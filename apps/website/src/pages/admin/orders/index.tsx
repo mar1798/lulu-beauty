@@ -81,6 +81,9 @@ const STATUS_OPTIONS: ISelectOption[] = [
   ...ORDER_STATUSES.map(status => ({ value: status, label: orderStatusLabel(status) })),
 ]
 
+/** Значение пункта «Без сбора» в выборе сбора: заявки вне сбора (`withoutCycle=true`). */
+const WITHOUT_CYCLE = 'without-cycle'
+
 const cycleLabel = (cycle: IOrderCycle): string =>
   `${cycle.label ?? 'Без подписи'} - ${formatDate(cycle.deadlineAt)}`
 
@@ -166,7 +169,8 @@ const AdminOrdersPage: React.FC = () => {
     (cycles === undefined || isActiveCycleLoading ? null : defaultCycleId(cycles, activeCycle))
 
   /** Фильтр в том виде, в каком его понимает API: `undefined` — «все сборы». */
-  const cycleFilter = cycleId === null || cycleId === ALL ? undefined : cycleId
+  const isWithoutCycle = cycleId === WITHOUT_CYCLE
+  const cycleFilter = cycleId === null || cycleId === ALL || isWithoutCycle ? undefined : cycleId
 
   const {
     data,
@@ -178,6 +182,7 @@ const AdminOrdersPage: React.FC = () => {
     () =>
       listAdminOrders({
         cycleId: cycleFilter,
+        withoutCycle: isWithoutCycle,
         status: status === ALL ? undefined : (status as OrderStatus),
         page,
         pageSize: PAGE_SIZE,
@@ -323,6 +328,7 @@ const AdminOrdersPage: React.FC = () => {
     try {
       const filters = {
         cycleId: cycleFilter,
+        withoutCycle: isWithoutCycle,
         status: status === ALL ? undefined : (status as OrderStatus),
         includePrices,
       }
@@ -356,6 +362,7 @@ const AdminOrdersPage: React.FC = () => {
   const cycleOptions = useMemo<ISelectOption[]>(
     () => [
       { value: ALL, label: 'Все сборы' },
+      { value: WITHOUT_CYCLE, label: 'Без сбора' },
       ...(cycles ?? []).map(cycle => ({ value: cycle.id, label: cycleLabel(cycle) })),
     ],
     [cycles]

@@ -36,8 +36,10 @@ export interface IGuestCartLine {
 
 export interface IGuestCart {
   /**
-   * Сбор, в который корзина собиралась. Сменился или закрылся — корзина уезжает в
-   * избранное, как у вошедшего это делает планировщик при закрытии сбора.
+   * Сбор, в который корзина собиралась. Сменился или закрылся — товары уезжают в
+   * избранное, как у вошедшего это делает планировщик при закрытии сбора, а
+   * сертификаты остаются. `null` допустим для корзины из одних сертификатов: их
+   * можно купить и без сбора.
    */
   cycleId: string | null
   lines: IGuestCartLine[]
@@ -192,7 +194,8 @@ export const writeGuestWishlist = (items: IGuestWishlistItem[]): void => {
  * То же, что планировщик делает с корзинами вошедших (`cycles/scheduler_service.py`):
  * строки прошлого сбора в новый не переезжают, но и не пропадают молча — человек
  * найдёт их в избранном. Объёмы одного товара схлопываются в один товар. Дизайны
- * подарочных сертификатов не переносятся.
+ * подарочных сертификатов в избранное не переносятся и из корзины не уходят: их можно
+ * оформить и без сбора, поэтому они остаются в ней с `cycleId: null`.
  */
 export const rescueGuestCart = (): void => {
   const { cart, wishlist } = readGuestState()
@@ -200,6 +203,8 @@ export const rescueGuestCart = (): void => {
   if (cart.lines.length === 0) {
     return
   }
+
+  const certificates = cart.lines.filter(line => line.isCertificate === true)
 
   const saved = new Set(wishlist.map(item => item.productId))
   const now = new Date().toISOString()
@@ -214,7 +219,7 @@ export const rescueGuestCart = (): void => {
   }
 
   writeGuestWishlist([...rescued, ...wishlist].slice(0, MAX_GUEST_WISHLIST_ITEMS))
-  writeGuestCart(EMPTY_CART)
+  writeGuestCart(certificates.length === 0 ? EMPTY_CART : { cycleId: null, lines: certificates })
 }
 
 export const clearGuestCart = (): void => writeGuestCart(EMPTY_CART)

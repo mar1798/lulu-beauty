@@ -14,6 +14,8 @@ const PATH = '/admin/export/orders'
 
 export interface IOrdersExportFilters {
   cycleId?: string
+  /** Только заявки вне сбора; вместе с `cycleId` бэкенд откажет. */
+  withoutCycle?: boolean
   status?: OrderStatus
   /**
    * Нужны ли в листе колонки «Цена за штуку» и «Сумма». Лист часто уходит
