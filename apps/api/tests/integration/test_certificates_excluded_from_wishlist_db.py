@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, get_current_user
 from app.auth.models import Role
-from app.cart.models import CartItem
+from app.cart.models import Cart, CartItem
 from app.cart.service import CartService
 from app.catalog.models import Product, ProductKind
 from app.catalog.service import ProductKindMismatchError
@@ -106,5 +106,13 @@ async def test_cart_rescue_skips_certificate_lines(db_session: AsyncSession) -> 
     ]
     rows = await db_session.execute(select(WishlistItem.user_id, WishlistItem.product_id))
     assert [tuple(row) for row in rows.all()] == [(user.id, cream.id)]
-    # The cart is emptied whole: a certificate line is not kept, it is just not saved.
-    assert (await db_session.execute(select(CartItem))).scalars().all() == []
+    # The certificate is not saved to the wishlist, but it is not lost: it moves to the
+    # cycle-less cart, and the cycle's own carts are emptied.
+    lines = (
+        await db_session.execute(
+            select(Cart.user_id, Cart.cycle_id, CartItem.variant_id).join(Cart)
+        )
+    ).all()
+    assert sorted((tuple(row) for row in lines), key=str) == sorted(
+        [(user.id, None, variant_id(design)), (only_design.id, None, variant_id(design))], key=str
+    )

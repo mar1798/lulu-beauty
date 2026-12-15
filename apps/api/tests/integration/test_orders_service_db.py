@@ -16,7 +16,6 @@ from app.orders.schemas import MAX_ITEM_QUANTITY
 from app.orders.service import (
     EmptyCartError,
     LastOrderItemError,
-    NoActiveCycleError,
     OrderNotEditableError,
     OrderNotFoundError,
     OrderNotRestorableError,
@@ -105,10 +104,12 @@ async def test_checkout_with_empty_cart_raises(db_session: AsyncSession) -> None
         await OrdersService(db_session).checkout(user.id, note=None)
 
 
-async def test_checkout_without_active_cycle_raises(db_session: AsyncSession) -> None:
+async def test_checkout_without_active_cycle_and_without_certificates_is_an_empty_cart(
+    db_session: AsyncSession,
+) -> None:
     user = await make_user(db_session)
 
-    with pytest.raises(NoActiveCycleError):
+    with pytest.raises(EmptyCartError):
         await OrdersService(db_session).checkout(user.id, note=None)
 
 

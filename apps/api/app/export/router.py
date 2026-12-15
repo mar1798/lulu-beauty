@@ -34,6 +34,7 @@ class ExportLinkRequest(CamelModel):
     kind: ExportKind
     # The same filters as GET /admin/export/orders; ignored for the catalog.
     cycle_id: uuid.UUID | None = None
+    without_cycle: bool = False
     status: OrderStatus | None = None
     include_prices: bool = True
 
@@ -83,11 +84,17 @@ async def _orders_file(
     cycle_id: uuid.UUID | None,
     order_status: OrderStatus | None,
     include_prices: bool,
+    without_cycle: bool = False,
 ) -> Response:
     content, filename = await ExportService(session).export_orders(
-        cycle_id, order_status, include_prices=include_prices
+        cycle_id, order_status, include_prices=include_prices, without_cycle=without_cycle
     )
     return _xlsx(content, filename)
+
+
+def _refuse_both_scopes(cycle_id: uuid.UUID | None, without_cycle: bool) -> None:
+    if cycle_id is not None and without_cycle:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "cycle_filter_conflict")
 
 
 async def _products_file(session: AsyncSession) -> Response:
@@ -98,6 +105,8 @@ async def _products_file(session: AsyncSession) -> Response:
 @router.get("/admin/export/orders")
 async def export_orders(
     cycle_id: uuid.UUID | None = Query(default=None, alias="cycleId"),
+    # Same as GET /admin/orders: only the orders that belong to no cycle.
+    without_cycle: bool = Query(default=False, alias="withoutCycle"),
     # Same alias as GET /admin/orders: the sheet is the owner's shopping list, so it has to
     # be narrowable to exactly what the admin table above the button is showing — a purchase
     # list that silently counts the cancelled orders in too would be a wrong order.
@@ -109,7 +118,8 @@ async def export_orders(
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> Response:
-    return await _orders_file(session, cycle_id, order_status, include_prices)
+    _refuse_both_scopes(cycle_id, without_cycle)
+    return await _orders_file(session, cycle_id, order_status, include_prices, without_cycle)
 
 
 @router.get("/admin/checklist", response_model=ChecklistResponse)
@@ -183,8 +193,10 @@ async def create_export_link(
     """
     params: dict[str, object] = {}
     if body.kind is ExportKind.ORDERS:
+        _refuse_both_scopes(body.cycle_id, body.without_cycle)
         params = {
             "cycleId": None if body.cycle_id is None else str(body.cycle_id),
+            "withoutCycle": body.without_cycle,
             "status": None if body.status is None else body.status.value,
             "includePrices": body.include_prices,
         }
@@ -221,4 +233,5 @@ async def download_export(
     except ValueError as error:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "export_link_invalid") from error
     include_prices = params.get("includePrices") is not False
-    return await _orders_file(session, cycle_id, order_status, include_prices)
+    without_cycle = params.get("withoutCycle") is True
+    return await _orders_file(session, cycle_id, order_status, include_prices, without_cycle)

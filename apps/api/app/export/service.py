@@ -285,8 +285,11 @@ class ExportService:
         status: OrderStatus | None = None,
         *,
         include_prices: bool = True,
+        without_cycle: bool = False,
     ) -> tuple[bytes, str]:
-        rows = await self._export_rows(cycle_id, status, include_prices=include_prices)
+        rows = await self._export_rows(
+            cycle_id, status, include_prices=include_prices, without_cycle=without_cycle
+        )
 
         # In a worker thread: everything above is I/O the event loop can interleave, but
         # the xlsx serialization is pure CPU, and on a full export it ran long enough
@@ -296,8 +299,10 @@ class ExportService:
         paid_by_certificate = 0
         to_transfer = 0
         if include_prices:
-            paid_by_certificate = await self._paid_by_certificate(cycle_id, status)
-            to_transfer = await self._to_transfer(cycle_id, status)
+            paid_by_certificate = await self._paid_by_certificate(
+                cycle_id, status, without_cycle=without_cycle
+            )
+            to_transfer = await self._to_transfer(cycle_id, status, without_cycle=without_cycle)
         content = await anyio.to_thread.run_sync(
             functools.partial(
                 build_orders_workbook,
@@ -307,33 +312,47 @@ class ExportService:
                 to_transfer_cents=to_transfer,
             ),
         )
-        filename = await self._filename(cycle_id)
+        filename = await self._filename(cycle_id, without_cycle=without_cycle)
         return content, filename
 
     @staticmethod
     def _order_scope(
-        cycle_id: uuid.UUID | None, status: OrderStatus | None
+        cycle_id: uuid.UUID | None, status: OrderStatus | None, without_cycle: bool = False
     ) -> list[ColumnElement[bool]]:
         """The orders the sheet's payment figures cover: its cycle and status scope, never
         a cancelled order (it is owed nothing, and its certificate rows are released)."""
         conditions: list[ColumnElement[bool]] = [Order.status.not_in(CANCELLED_STATUSES)]
         if cycle_id is not None:
             conditions.append(Order.cycle_id == cycle_id)
+        if without_cycle:
+            conditions.append(Order.cycle_id.is_(None))
         if status is not None:
             conditions.append(Order.status == status)
         return conditions
 
     async def _paid_by_certificate(
-        self, cycle_id: uuid.UUID | None, status: OrderStatus | None
+        self,
+        cycle_id: uuid.UUID | None,
+        status: OrderStatus | None,
+        *,
+        without_cycle: bool = False,
     ) -> int:
         """What gift certificates paid on the orders the sheet covers (the same scope as its
         rows, cancelled ones apart); live `RESERVED`/`USED` rows only."""
-        return await paid_by_certificates_cents(self._session, *self._order_scope(cycle_id, status))
+        return await paid_by_certificates_cents(
+            self._session, *self._order_scope(cycle_id, status, without_cycle)
+        )
 
-    async def _to_transfer(self, cycle_id: uuid.UUID | None, status: OrderStatus | None) -> int:
+    async def _to_transfer(
+        self,
+        cycle_id: uuid.UUID | None,
+        status: OrderStatus | None,
+        *,
+        without_cycle: bool = False,
+    ) -> int:
         """Σ `Order.total_cents` (after discounts and promo codes) of those orders, less what
         certificates paid on them: what the customers still owe by transfer."""
-        conditions = self._order_scope(cycle_id, status)
+        conditions = self._order_scope(cycle_id, status, without_cycle)
         total = await self._session.scalar(
             select(func.coalesce(func.sum(Order.total_cents), 0)).where(*conditions)
         )
@@ -349,6 +368,7 @@ class ExportService:
         include_prices: bool = True,
         exclude_cancelled: bool = False,
         exclude_certificates: bool = False,
+        without_cycle: bool = False,
     ) -> list[OrderExportRow]:
         """The purchase list: every ordered product summed across the orders in scope.
 
@@ -416,6 +436,8 @@ class ExportService:
             )
         if cycle_id is not None:
             query = query.where(Order.cycle_id == cycle_id)
+        if without_cycle:
+            query = query.where(Order.cycle_id.is_(None))
         if status is not None:
             query = query.where(Order.status == status)
         if exclude_cancelled:
@@ -582,7 +604,9 @@ class ExportService:
             for title, image_url, total in result.tuples()
         ]
 
-    async def _filename(self, cycle_id: uuid.UUID | None) -> str:
+    async def _filename(self, cycle_id: uuid.UUID | None, *, without_cycle: bool = False) -> str:
+        if without_cycle:
+            return "orders-without-cycle.xlsx"
         if cycle_id is None:
             return "orders-all-cycles.xlsx"
 

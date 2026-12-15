@@ -7,7 +7,7 @@ import { Breadcrumbs, CertificateCard, CertificateGuide, EmptyState } from 'widg
 import { CatalogTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { CertificateAddToCart } from '@/components/CertificateAddToCart'
-import { ClosedCycleNotice } from '@/components/ClosedCycleNotice'
+import { CertificateClosedNote } from '@/components/CertificateClosedNote'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { listCertificates } from '@/services/endpoints/certificates'
@@ -131,7 +131,7 @@ const CertificatesPage: React.FC<ICertificatesPageProps> = ({ certificates, fall
               }))}
               current={CERTIFICATES_NAME}
             />
-            <ClosedCycleNotice />
+            <CertificateClosedNote />
           </>
         }
         summary={CERTIFICATES_TAGLINE}

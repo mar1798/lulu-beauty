@@ -37,6 +37,7 @@ from app.orders.service import (
     OrderNotDiscountableError,
     OrderNotEditableError,
     OrderNotFoundError,
+    OrderWithoutCycleError,
     ProductNotFoundError,
 )
 from app.telegram.service import Delivery
@@ -73,7 +74,7 @@ async def test_list_orders_admin_maps_camel_case_cycle_id_query_param(
             response = await c.get(f"/admin/orders?cycleId={cycle_id}")
 
     assert response.status_code == 200
-    service.list_admin_page.assert_awaited_once_with(cycle_id, None, 1, 20)
+    service.list_admin_page.assert_awaited_once_with(cycle_id, None, 1, 20, without_cycle=False)
 
 
 async def test_list_orders_admin_without_cycle_id_passes_none(client: AsyncClient) -> None:
@@ -83,7 +84,7 @@ async def test_list_orders_admin_without_cycle_id_passes_none(client: AsyncClien
             response = await c.get("/admin/orders")
 
     assert response.status_code == 200
-    service.list_admin_page.assert_awaited_once_with(None, None, 1, 20)
+    service.list_admin_page.assert_awaited_once_with(None, None, 1, 20, without_cycle=False)
 
 
 async def test_list_orders_admin_maps_status_and_page_size_query_params(
@@ -96,7 +97,29 @@ async def test_list_orders_admin_maps_status_and_page_size_query_params(
             response = await c.get("/admin/orders?status=CONFIRMED&page=2&pageSize=5")
 
     assert response.status_code == 200
-    service.list_admin_page.assert_awaited_once_with(None, OrderStatus.CONFIRMED, 2, 5)
+    service.list_admin_page.assert_awaited_once_with(
+        None, OrderStatus.CONFIRMED, 2, 5, without_cycle=False
+    )
+
+
+async def test_list_orders_admin_passes_without_cycle(client: AsyncClient) -> None:
+    with patch("app.orders.router.OrdersService") as mock_service_cls:
+        service = _mock_service(mock_service_cls)
+        async with client as c:
+            response = await c.get("/admin/orders?withoutCycle=true")
+
+    assert response.status_code == 200
+    service.list_admin_page.assert_awaited_once_with(None, None, 1, 20, without_cycle=True)
+    service.admin_summary.assert_awaited_once_with(None, None, without_cycle=True)
+
+
+async def test_list_orders_admin_refuses_a_cycle_together_with_without_cycle(
+    client: AsyncClient,
+) -> None:
+    async with client as c:
+        response = await c.get(f"/admin/orders?cycleId={uuid.uuid4()}&withoutCycle=true")
+
+    assert response.status_code == 422
 
 
 async def test_list_orders_admin_returns_pagination_envelope(client: AsyncClient) -> None:
@@ -122,7 +145,9 @@ async def test_list_orders_admin_summarises_under_the_same_filters(client: Async
         async with client as c:
             response = await c.get(f"/admin/orders?cycleId={cycle_id}&status=CONFIRMED&page=2")
 
-    service.admin_summary.assert_awaited_once_with(cycle_id, OrderStatus.CONFIRMED)
+    service.admin_summary.assert_awaited_once_with(
+        cycle_id, OrderStatus.CONFIRMED, without_cycle=False
+    )
     assert response.json()["summary"] == {"itemCount": 7, "totalCents": 12_300}
 
 
@@ -639,6 +664,7 @@ async def test_edit_order_admin_refuses_a_line_listed_twice(
         (ProductNotFoundError(), (404, "product_not_found")),
         (ProductKindMismatchError(), (409, "product_kind_mismatch")),
         (CertificateLineFrozenError(), (409, "certificate_line_frozen")),
+        (OrderWithoutCycleError(), (409, "order_without_cycle")),
     ],
 )
 async def test_edit_order_admin_maps_errors_to_codes(

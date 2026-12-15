@@ -168,6 +168,11 @@ export const AdminOrdersTable: FC<IAdminOrdersTableProps & IBasicStyling> = ({
                         <div className={styles.order}>
                           <span className={styles.number}>№ {adminOrderNumber(order.id)}</span>
                           <span className={styles.date}>{formatDateTime(order.createdAt)}</span>
+                          {order.cycleId === null && (
+                            <span className={styles.promoBadge}>
+                              <Badge tone="info">Вне сбора</Badge>
+                            </span>
+                          )}
                           {(order.promotions.length > 0 || order.gifts.length > 0) && (
                             <span className={styles.promoBadge}>
                               <Badge tone="brand">Акция</Badge>

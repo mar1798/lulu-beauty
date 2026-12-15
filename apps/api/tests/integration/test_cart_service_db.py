@@ -124,7 +124,7 @@ async def test_set_item_quantity_without_active_cycle_raises_no_active_cycle(
     product = await make_product(db_session)
 
     with pytest.raises(NoActiveCycleError):
-        await CartService(db_session).set_item_quantity(user.id, product.id, 2)
+        await CartService(db_session).set_item_quantity(user.id, variant_id(product), 2)
 
 
 async def test_add_item_clamps_the_running_quantity_to_the_ceiling(

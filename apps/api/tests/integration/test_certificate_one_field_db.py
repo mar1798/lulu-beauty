@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.cart.service import CartEmptyError, CartService, NoActiveCycleError
+from app.cart.service import CartEmptyError, CartService
 from app.catalog.results import FaceValueSpec
 from app.catalog.service import ProductService
 from app.certificates.models import (
@@ -220,13 +220,13 @@ async def test_a_fresh_certificate_on_an_empty_cart_is_not_called_empty(
         await CartService(db_session).check_promo_code(user_id, "GIFT-ABCD-EFGH")
 
 
-async def test_a_certificate_checked_with_no_open_cycle_says_so(
+async def test_a_certificate_checked_with_no_open_cycle_and_no_cart_says_it_is_empty(
     db_session: AsyncSession,
 ) -> None:
     await _certificate(db_session)
     user = await make_user(db_session)
 
-    with pytest.raises(NoActiveCycleError):
+    with pytest.raises(CartEmptyError):
         await CartService(db_session).check_promo_code(user.id, "GIFT-ABCD-EFGH")
 
 

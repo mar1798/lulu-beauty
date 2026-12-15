@@ -154,6 +154,14 @@ class CertificateLineFrozenError(Exception):
     """
 
 
+class OrderWithoutCycleError(Exception):
+    """The order belongs to no cycle (a gift-certificate order placed between cycles).
+
+    A product can't be added to it: goods are bought only inside a cycle, and the order's
+    certificate lines are frozen anyway.
+    """
+
+
 class ProductNotFoundError(Exception):
     """No live product behind the id — it was soft-deleted between the search and the click."""
 
@@ -515,9 +523,10 @@ class OrdersService:
             if certificate_code:
                 raise OrderHasCertificateError
             promo_code, certificate_code = None, promo_code
+        # No open cycle is not a refusal for gift certificates: they are bought at any time,
+        # and the order then belongs to no cycle (`cycle_id` NULL), from the cycle-less cart.
         cycle = await self._cycles.get_active_cycle()
-        if cycle is None:
-            raise NoActiveCycleError
+        cycle_id = cycle.id if cycle is not None else None
 
         # Locked, because the cart row is what makes a checkout unique. Two clicks on
         # "оформить" (a double tap, a retry on a slow response) are two transactions that
@@ -526,7 +535,12 @@ class OrdersService:
         # The second transaction now waits here, and by the time it reads the items the
         # winner has already emptied them, so it raises EmptyCartError instead.
         result = await self._session.execute(
-            select(Cart).where(Cart.user_id == user_id, Cart.cycle_id == cycle.id).with_for_update()
+            select(Cart)
+            .where(
+                Cart.user_id == user_id,
+                Cart.cycle_id.is_(None) if cycle_id is None else Cart.cycle_id == cycle_id,
+            )
+            .with_for_update()
         )
         cart = result.scalar_one_or_none()
         if cart is None:
@@ -555,6 +569,12 @@ class OrdersService:
         rows = result.all()
         if not rows:
             raise EmptyCartError
+        if cycle_id is None and any(
+            product.kind != ProductKind.GIFT_CERTIFICATE for _, product, _ in rows
+        ):
+            # The cycle-less cart only ever holds certificates; goods in it would be a
+            # bug, and must not become an order outside every cycle.
+            raise NoActiveCycleError
 
         # Locked before anything is written. An issued code's row is locked: of two checkouts
         # holding it the second waits here, then finds it RESERVED and is refused. An owner's
@@ -562,7 +582,7 @@ class OrdersService:
         # finds the first one's participation.
         code = (
             await resolve_code(
-                self._session, user_id, promo_code, cycle_id=cycle.id, for_update=True
+                self._session, user_id, promo_code, cycle_id=cycle_id, for_update=True
             )
             if promo_code
             else None
@@ -572,7 +592,7 @@ class OrdersService:
         # never loaded would be fetched lazily — which an async session cannot do.
         order = Order(
             user_id=user_id,
-            cycle_id=cycle.id,
+            cycle_id=cycle_id,
             status=OrderStatus.PENDING,
             note=note,
             promotions=[],
@@ -815,6 +835,8 @@ class OrdersService:
             raise OrderNotEditableError
         if order.revision != revision:
             raise OrderChangedError
+        if order.cycle_id is None and added:
+            raise OrderWithoutCycleError
         if not kept.keys() <= {item.id for item in order.items}:
             raise OrderItemNotFoundError
         if order.paid_at is not None and any(
@@ -1005,7 +1027,7 @@ class OrdersService:
 
     async def _cycle_clocks(self, orders: list[Order]) -> dict[uuid.UUID, _CycleClock]:
         """Where each of these orders' cycles stands right now — one query per page."""
-        cycle_ids = {order.cycle_id for order in orders}
+        cycle_ids = {order.cycle_id for order in orders if order.cycle_id is not None}
         if not cycle_ids:
             return {}
 
@@ -1037,7 +1059,11 @@ class OrdersService:
 
         flags: dict[uuid.UUID, OrderFlags] = {}
         for order in orders:
-            stage = clocks.get(order.cycle_id, _LOST_CYCLE).stage(now)
+            if order.cycle_id is None:
+                flags[order.id] = self._cycleless_flags(order)
+                continue
+            clock = clocks.get(order.cycle_id) if order.cycle_id is not None else None
+            stage = (clock or _LOST_CYCLE).stage(now)
             is_pending = order.status == OrderStatus.PENDING
             # Billed but unpaid: nothing of the customer's is spent yet, so backing out
             # stays theirs to do — and the purchase window says nothing about it, since
@@ -1073,6 +1099,21 @@ class OrdersService:
             )
 
         return flags
+
+    @staticmethod
+    def _cycleless_flags(order: Order) -> OrderFlags:
+        """Flags of an order that belongs to no cycle (certificates bought between cycles).
+
+        There is no clock to read: no collecting stage and no purchase window, so the
+        lines never change (a further certificate is a new order), cancelling and putting
+        back are open for as long as the status allows, and no stage is shown.
+        """
+        return OrderFlags(
+            is_editable=False,
+            is_restorable=order.status == OrderStatus.CANCELLED_BY_CUSTOMER and bool(order.items),
+            is_cancellable=order.status in (OrderStatus.PENDING, OrderStatus.AWAITING_PAYMENT),
+            pending_stage=None,
+        )
 
     async def _flags_for(self, order: Order) -> OrderFlags:
         return (await self.customer_flags([order]))[order.id]
@@ -1952,7 +1993,10 @@ class OrdersService:
         return drops
 
     def _admin_query(
-        self, cycle_id: uuid.UUID | None, status: OrderStatus | None
+        self,
+        cycle_id: uuid.UUID | None,
+        status: OrderStatus | None,
+        without_cycle: bool = False,
     ) -> Select[tuple[Order]]:
         # Tie broken by id, for the same reason the customer listing breaks it: this
         # query is paginated, and equal timestamps otherwise make the page boundary
@@ -1964,19 +2008,33 @@ class OrdersService:
         )
         if cycle_id is not None:
             query = query.where(Order.cycle_id == cycle_id)
+        if without_cycle:
+            query = query.where(Order.cycle_id.is_(None))
         if status is not None:
             query = query.where(Order.status == status)
         return query
 
     async def list_admin(
-        self, cycle_id: uuid.UUID | None, status: OrderStatus | None = None
+        self,
+        cycle_id: uuid.UUID | None,
+        status: OrderStatus | None = None,
+        *,
+        without_cycle: bool = False,
     ) -> list[Order]:
-        """Unpaginated admin listing — the Excel export needs every matching order."""
-        result = await self._session.execute(self._admin_query(cycle_id, status))
+        """Unpaginated admin listing — the Excel export needs every matching order.
+
+        `without_cycle` narrows it to the orders that belong to no cycle; combined with
+        `cycle_id` it matches nothing, and the routers refuse that pair up front.
+        """
+        result = await self._session.execute(self._admin_query(cycle_id, status, without_cycle))
         return list(result.scalars().all())
 
     async def admin_summary(
-        self, cycle_id: uuid.UUID | None, status: OrderStatus | None
+        self,
+        cycle_id: uuid.UUID | None,
+        status: OrderStatus | None,
+        *,
+        without_cycle: bool = False,
     ) -> tuple[int, int]:
         """Unit count and money total across every order the admin filters match.
 
@@ -1988,6 +2046,8 @@ class OrdersService:
         filters = []
         if cycle_id is not None:
             filters.append(Order.cycle_id == cycle_id)
+        if without_cycle:
+            filters.append(Order.cycle_id.is_(None))
         if status is not None:
             filters.append(Order.status == status)
 
@@ -2007,12 +2067,14 @@ class OrdersService:
         status: OrderStatus | None,
         page: int,
         page_size: int,
+        *,
+        without_cycle: bool = False,
     ) -> tuple[list[Order], int]:
-        query = self._admin_query(cycle_id, status)
+        query = self._admin_query(cycle_id, status, without_cycle)
         total = (
             await self._session.scalar(
                 select(func.count()).select_from(
-                    self._admin_query(cycle_id, status).order_by(None).subquery()
+                    self._admin_query(cycle_id, status, without_cycle).order_by(None).subquery()
                 )
             )
             or 0

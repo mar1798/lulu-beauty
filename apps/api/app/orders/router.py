@@ -60,6 +60,7 @@ from app.orders.service import (
     OrderNotFoundError,
     OrderNotRestorableError,
     OrdersService,
+    OrderWithoutCycleError,
     ProductNotFoundError,
     ProductTags,
     StatusNotAssignableError,
@@ -660,15 +661,23 @@ async def restore_my_order(
 @router.get("/admin/orders", response_model=AdminOrderPageResponse)
 async def list_orders_admin(
     cycle_id: uuid.UUID | None = Query(default=None, alias="cycleId"),
+    without_cycle: bool = Query(default=False, alias="withoutCycle"),
     order_status: OrderStatus | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100, alias="pageSize"),
     session: AsyncSession = Depends(get_session),
     _admin: CurrentUser = Depends(require_admin),
 ) -> AdminOrderPageResponse:
+    if without_cycle and cycle_id is not None:
+        # "In this cycle" and "in none" can't both hold; say so instead of an empty page.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "cycle_filter_conflict")
     service = OrdersService(session)
-    orders, total = await service.list_admin_page(cycle_id, order_status, page, page_size)
-    item_count, total_cents = await service.admin_summary(cycle_id, order_status)
+    orders, total = await service.list_admin_page(
+        cycle_id, order_status, page, page_size, without_cycle=without_cycle
+    )
+    item_count, total_cents = await service.admin_summary(
+        cycle_id, order_status, without_cycle=without_cycle
+    )
     customers = await service.load_customers(orders)
     creators = await service.load_creators(orders)
     tags = await service.load_item_tags(orders)
@@ -858,6 +867,8 @@ async def edit_order_admin(
         raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
     except CertificateLineFrozenError as error:
         raise HTTPException(status.HTTP_409_CONFLICT, "certificate_line_frozen") from error
+    except OrderWithoutCycleError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "order_without_cycle") from error
 
     customers = await service.load_customers([order])
     creators = await service.load_creators([order])

@@ -8,7 +8,7 @@ import { ProductTemplate } from 'widgets/templates'
 import { SiteLayout } from '@/layouts/SiteLayout'
 import { CartQuantityStepper } from '@/components/CartQuantityStepper'
 import { CertificateAddToCart } from '@/components/CertificateAddToCart'
-import { ClosedCycleNotice } from '@/components/ClosedCycleNotice'
+import { CertificateClosedNote } from '@/components/CertificateClosedNote'
 import { JsonLd } from '@/components/JsonLd'
 import { PageMeta } from '@/components/PageMeta'
 import { useCart } from '@/contexts/CartContext'
@@ -96,7 +96,7 @@ export const CertificateProductPage: React.FC<{ product: IProduct }> = ({ produc
           />
         }
       >
-        <ClosedCycleNotice />
+        <CertificateClosedNote />
 
         <CertificateDetails
           certificate={certificate}

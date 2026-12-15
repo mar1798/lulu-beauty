@@ -116,4 +116,17 @@ describe('CartPanel', () => {
       )
     })
   })
+
+  // Без сбора в корзине только сертификаты: оформление им разрешено.
+  it('не гасит «Оформить заявку», когда корзина без сбора', () => {
+    const base = feedCartPanel()
+    const { getByRole } = renderWidget(
+      <CartPanel
+        {...base}
+        cart={base.cart === null ? null : { ...base.cart, cycleId: null, cycleDeadlineAt: null }}
+      />
+    )
+
+    expect(getByRole('button', { name: 'Оформить заявку' }).hasAttribute('disabled')).toBe(false)
+  })
 })

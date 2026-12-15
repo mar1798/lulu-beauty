@@ -423,7 +423,8 @@ export interface IOrderItem extends IItemRowItem, IDiscountFields {
  */
 export interface IOrder extends IDiscountFields {
   id: string
-  cycleId: string
+  /** `null` - заявка вне сбора: так оформляется подарочный сертификат, когда сбор закрыт. */
+  cycleId: string | null
   status: OrderStatus
   /** Сколько платит покупатель — все скидки уже вычтены. */
   totalCents: number

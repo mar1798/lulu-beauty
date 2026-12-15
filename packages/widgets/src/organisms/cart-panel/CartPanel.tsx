@@ -142,13 +142,8 @@ export const CartPanel: FC<ICartPanelProps & IBasicStyling> = ({
           </Alert>
         )}
 
-        {hasCycle ? (
-          <DeadlineCountdown deadlineAt={cart.cycleDeadlineAt} />
-        ) : (
-          <Alert tone="warning" title="Приём заявок закрыт">
-            Сейчас нет открытого сбора. Корзина сохранится до следующего.
-          </Alert>
-        )}
+        {/* Без сбора в корзине бывают только сертификаты: дедлайна у такой заявки нет. */}
+        {hasCycle && <DeadlineCountdown deadlineAt={cart.cycleDeadlineAt} />}
 
         <PromotionLines
           promotions={promotions}
@@ -188,13 +183,15 @@ export const CartPanel: FC<ICartPanelProps & IBasicStyling> = ({
           оформлению — значит мигать кнопкой на каждое нажатие `−`/`+`. Ждёт
           она только изменения состава целиком (`isBusy`, см. тип).
         */}
-        <Button isFullWidth={true} disabled={!hasCycle || isBusy} onClick={onCheckout}>
+        <Button isFullWidth={true} disabled={isBusy} onClick={onCheckout}>
           {checkoutLabel}
         </Button>
 
         <Text size="sm" tone="muted">
           {checkoutNote ??
-            'Оплата не проводится: после закрытия сбора мы подтвердим заявку в Telegram'}
+            (hasCycle
+              ? 'Оплата не проводится: после закрытия сбора мы подтвердим заявку в Telegram'
+              : 'Оплата не проводится: это заявка, которую мы подтвердим в ближайшее время')}
         </Text>
       </div>
     </div>

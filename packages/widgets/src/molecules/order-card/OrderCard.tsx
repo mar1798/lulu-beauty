@@ -45,12 +45,19 @@ export const OrderCard: FC<IOrderCardProps & IBasicStyling> = ({ order, href, cl
       </div>
 
       <Text size="sm" tone="muted">
-        {created}
+        {order.cycleId === null ? `${created} · Вне сбора` : created}
       </Text>
 
       {order.status === 'PENDING' && order.pendingStage !== null && (
         <Text size="sm" tone="secondary">
           {pendingStageHint(order.pendingStage)}
+        </Text>
+      )}
+
+      {/* Заявка вне сбора стадий сбора не имеет: говорим только, чего она ждёт. */}
+      {order.status === 'PENDING' && order.pendingStage === null && (
+        <Text size="sm" tone="secondary">
+          Ждёт подтверждения
         </Text>
       )}
 

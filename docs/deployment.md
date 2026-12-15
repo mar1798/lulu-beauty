@@ -1217,14 +1217,11 @@ Once `Release tag` has finished for the first time, at
 Gift certificates have no switch: the release that carries them opens sales. The admin and the
 storefront go live together ([domain.md](domain.md#gift-certificates)).
 
-**1. The merge that carries the migrations needs `[contracting]`.** The first release holding
-migration `b8c2e4f6a130` (the certificate catalogue) recreates `uq_product_variants_live_key` with
-`face_value_cents` added. It refuses no row the previous release writes, so rolling back is safe,
-but the `Migration guard` reports the unique index, and the merge is refused without the marker.
-Write `[contracting]` in the merge commit message **when the merge is made** (it cannot be added
-afterwards); the migration's docstring is the justification to cite. Every other certificate
-migration is expanding (`63e98f9277df`, `a3f7c1d9e582`, `c4a9e1d27b58`, `e5a1c7d93b46`,
-`f2d6b8a41c79`).
+**1. The merge that carries the migrations needs `[contracting]`.** `b8c2e4f6a130` (the
+certificate catalogue) recreates `uq_product_variants_live_key` with `face_value_cents` added, which
+trips the `Migration guard` (a unique index on an existing table). It already shipped in
+`v2026.12.14` with the marker in its merge commit. Every other certificate migration from that
+release is expanding (`63e98f9277df`, `a3f7c1d9e582`, `c4a9e1d27b58`, `e5a1c7d93b46`, `f2d6b8a41c79`).
 
 **2. Before approving the deploy** check on a development stack that a test purchase goes through
 payment and issues a code, and that `GET /me/certificates` and the register «Сертификаты →
@@ -1233,6 +1230,21 @@ payment and issues a code, and that `GET /me/certificates` and the register «С
 **3. Right after the release** the owner adds at least one design with a photo and face values and
 sets the PDF template (without one the buyer gets the code only). Until then `/certificates` is an
 empty page and is left out of `sitemap.xml` and `llms.txt` (both cached for an hour).
+
+### Releasing certificates without a cycle
+
+`b8e1d4a7c302` (certificates without a cycle) drops `NOT NULL` from `carts.cycle_id` and
+`orders.cycle_id` and adds `uq_carts_user_without_cycle`, a partial unique index on
+`carts (user_id) WHERE cycle_id IS NULL`. The guard reports the unique index, so **the merge that
+carries it needs its own `[contracting]` marker**, written when the merge is made (it cannot be added
+afterwards); the migration's docstring is the justification to cite. The index covers only
+`cycle_id IS NULL` rows, which the previous release never writes, so it refuses nothing the old code
+does.
+
+One rollback caveat: once a customer has requested a certificate while no cycle was open,
+`orders.cycle_id` holds NULLs, and the previous release's response schemas require a UUID, so its order
+lists answer 500. Before rolling the code back, cancel those orders by hand (admin orders, filter
+«Без сбора») or move them into a cycle.
 
 ### The one release that switches a running server over
 

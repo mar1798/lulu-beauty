@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, IconButton, Tooltip } from 'widgets/atoms'
+import { Button, IconButton } from 'widgets/atoms'
 import { useToast } from 'widgets/contexts'
 import { IconCart, IconCheck, IconPlus } from 'widgets/svg'
 import { useCart } from '@/contexts/CartContext'
-import { useActiveCycle } from '@/hooks/useActiveCycle'
 import * as styles from '@/styles/cartButton.css'
 
 /**
@@ -19,10 +18,9 @@ import * as styles from '@/styles/cartButton.css'
  * обе становятся кругом-ссылкой в корзину: галочка на `CONFIRMATION_MS`, затем
  * знак корзины. Количество рядом рисует страница (`CartQuantityStepper`).
  *
- * При закрытом сборе кнопка гаснет с объяснением: `POST /cart/items` ответил бы
- * 409 `no_active_cycle`. Гонку это не закрывает, и отказ сервера показан тостом.
+ * Сбор кнопке не нужен: сертификат кладётся в корзину и оформляется заявкой вне сбора
+ * в любое время. Отказ сервера показан тостом.
  */
-const CLOSED_REASON = 'Сейчас нет открытого сбора - сертификат можно купить, когда он откроется'
 
 /** Сколько круглая кнопка держит галочку после добавления, мс - как в `AddToCartButton`. */
 const CONFIRMATION_MS = 1200
@@ -35,7 +33,6 @@ export const CertificateAddToCart: React.FC<{
   isCompact?: boolean
 }> = ({ variantId, certificateName, isCompact = false }) => {
   const { cart, addItem, isItemBusy } = useCart()
-  const { isClosed } = useActiveCycle()
   const { notify, announce } = useToast()
   const isRunning = useRef(false)
   /**
@@ -95,8 +92,6 @@ export const CertificateAddToCart: React.FC<{
     }
   }, [addItem, isItemBusy, variantId, certificateName, notify, announce])
 
-  const reason = variantId !== null && isClosed ? CLOSED_REASON : null
-
   if (isInCart === true) {
     return (
       <span ref={wrapperRef} className={styles.wrapper}>
@@ -127,31 +122,17 @@ export const CertificateAddToCart: React.FC<{
       variant="primary"
       size="md"
       disabled={variantId === null}
-      unavailableReason={reason}
       onClick={onClick}
     />
   ) : (
-    <Button
-      size="lg"
-      isFullWidth={true}
-      disabled={variantId === null}
-      unavailableReason={reason}
-      onClick={onClick}
-    >
+    <Button size="lg" isFullWidth={true} disabled={variantId === null} onClick={onClick}>
       В корзину
     </Button>
   )
 
-  // Подсказка только когда есть что объяснять, как у `AddToCartButton`.
   return (
     <span ref={wrapperRef} className={isCompact ? styles.wrapper : styles.wrapperBlock}>
-      {reason === null ? (
-        button
-      ) : (
-        <Tooltip content={reason} isBlock={!isCompact}>
-          {button}
-        </Tooltip>
-      )}
+      {button}
     </span>
   )
 }

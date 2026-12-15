@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.cart.models import Cart, CartItem
 from app.cart.schemas import CartItemResponse, CartResponse, GuestCartLine
 from app.catalog.images import variant_image_url
-from app.catalog.models import Category, Product, ProductVariant
+from app.catalog.models import Category, Product, ProductKind, ProductVariant
 from app.certificates.codes import normalize_certificate_code
 from app.certificates.redemption import CertificateRedemptionService
 from app.common.limits import MAX_ITEM_QUANTITY
@@ -95,7 +95,7 @@ class CartService:
 
     async def get_cart(self, user_id: uuid.UUID) -> CartResponse:
         cycle = await self._cycles.get_active_cycle()
-        cart = await self._find_cart(user_id, cycle.id) if cycle is not None else None
+        cart = await self._find_cart(user_id, cycle.id if cycle is not None else None)
         return await self._build_response(cycle, cart)
 
     async def preview(self, lines: Sequence[GuestCartLine]) -> CartResponse:
@@ -151,26 +151,35 @@ class CartService:
         cannot fix a volume that sold out while they were signing in, and one such
         line must not keep the rest out of the cart.
 
+        With no cycle open the lines go into the cycle-less cart and only gift certificates
+        are kept: nothing else can be bought between cycles.
+
         A cart gathered in another cycle (`cycle_id`) is refused whole: the site moves it
         into the wishlist instead, as the scheduler does with real carts at a close. The
         site checks this too, but only once it has seen a preview — a sign-in that lands
         before the first one (the Mini App signs in at once) never gets that far.
         """
-        cycle = await self._require_active_cycle()
-        if cycle_id is not None and cycle_id != cycle.id:
+        cycle = await self._cycles.get_active_cycle()
+        if cycle_id is not None and (cycle is None or cycle_id != cycle.id):
             raise GuestCartCycleChangedError
+        cycle_key = cycle.id if cycle is not None else None
         quantities = _guest_quantities(lines)
 
-        result = await self._session.execute(
+        query = (
             select(ProductVariant)
             .join(Product, Product.id == ProductVariant.product_id)
             .where(ProductVariant.id.in_(quantities), _orderable())
         )
+        if cycle is None:
+            # Between cycles only gift certificates can be bought; goods are skipped
+            # like any other line that cannot be ordered.
+            query = query.where(Product.kind == ProductKind.GIFT_CERTIFICATE)
+        result = await self._session.execute(query)
         variants = result.scalars().all()
 
-        cart = await self._find_cart(user_id, cycle.id)
+        cart = await self._find_cart(user_id, cycle_key)
         if variants:
-            cart = await self._find_or_create_cart(user_id, cycle.id)
+            cart = await self._find_or_create_cart(user_id, cycle_key)
             for variant in variants:
                 await self._add_or_increment(
                     cart, variant, quantities[variant.id], keep_larger=True
@@ -187,7 +196,7 @@ class CartService:
         Addressed by variant throughout: the customer chose "30 мл", and the two volumes
         of one serum are two lines with two prices and two quantities.
         """
-        cycle = await self._require_active_cycle()
+        cycle = await self._cycles.get_active_cycle()
 
         variant = await self._live_variant(variant_id)
         if variant is None:
@@ -197,12 +206,24 @@ class CartService:
             # owner unticked the box — and carried it into the order and the purchase sheet.
             raise ProductNotFoundError
 
-        cart = await self._find_or_create_cart(user_id, cycle.id)
+        if cycle is None:
+            # Between cycles only a gift certificate can be bought: goods keep
+            # `no_active_cycle`, which is what the site already explains.
+            if not await self._is_certificate(variant):
+                raise NoActiveCycleError
+
+        cart = await self._find_or_create_cart(user_id, cycle.id if cycle is not None else None)
 
         await self._add_or_increment(cart, variant, quantity)
 
         await self._session.flush()
         return await self._build_response(cycle, cart)
+
+    async def _is_certificate(self, variant: ProductVariant) -> bool:
+        kind = await self._session.scalar(
+            select(Product.kind).where(Product.id == variant.product_id)
+        )
+        return kind == ProductKind.GIFT_CERTIFICATE
 
     async def _live_variant(self, variant_id: uuid.UUID) -> ProductVariant | None:
         """The variant, if it is one a customer may actually order right now.
@@ -270,9 +291,18 @@ class CartService:
     async def set_item_quantity(
         self, user_id: uuid.UUID, variant_id: uuid.UUID, quantity: int
     ) -> CartResponse:
-        cycle = await self._require_active_cycle()
-        cart = await self._find_cart(user_id, cycle.id)
-        item = await self._get_item(cart, variant_id)
+        cycle = await self._cycles.get_active_cycle()
+        cart = await self._find_cart(user_id, cycle.id if cycle is not None else None)
+        try:
+            item = await self._get_item(cart, variant_id)
+        except CartItemNotFoundError:
+            # With no cycle open, a missing line that is not a certificate is reported as
+            # the real cause (the cycle is gone); a missing certificate is just a missing line.
+            if cycle is None:
+                variant = await self._session.get(ProductVariant, variant_id)
+                if variant is not None and not await self._is_certificate(variant):
+                    raise NoActiveCycleError from None
+            raise
         item.quantity = quantity
 
         await self._session.flush()
@@ -280,7 +310,7 @@ class CartService:
 
     async def remove_item(self, user_id: uuid.UUID, variant_id: uuid.UUID) -> CartResponse:
         cycle = await self._cycles.get_active_cycle()
-        cart = await self._find_cart(user_id, cycle.id) if cycle is not None else None
+        cart = await self._find_cart(user_id, cycle.id if cycle is not None else None)
         item = await self._get_item(cart, variant_id)
 
         await self._session.delete(item)
@@ -289,18 +319,12 @@ class CartService:
 
     async def empty_cart(self, user_id: uuid.UUID) -> CartResponse:
         cycle = await self._cycles.get_active_cycle()
-        cart = await self._find_cart(user_id, cycle.id) if cycle is not None else None
+        cart = await self._find_cart(user_id, cycle.id if cycle is not None else None)
         if cart is not None:
             await self._session.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
             await self._session.flush()
 
         return await self._build_response(cycle, cart)
-
-    async def _require_active_cycle(self) -> OrderCycle:
-        cycle = await self._cycles.get_active_cycle()
-        if cycle is None:
-            raise NoActiveCycleError
-        return cycle
 
     async def check_promo_code(self, user_id: uuid.UUID, raw_code: str) -> PromoCodeCheckResponse:
         """Would this code work on the cart as it is, and what would the cart come to?
@@ -308,8 +332,9 @@ class CartService:
         A promo code's refusals are `PromoCodeError`s: not the customer's (or no such code),
         used, expired, not valid yet, or a cart that does not meet its conditions. A
         certificate-shaped string takes the `CertificateError` branch (unknown, expired, empty,
-        not payable by certificate), and needs an open cycle and a non-empty cart first:
-        `NoActiveCycleError`, `CartEmptyError`. Writes nothing - reserving is checkout's.
+        not payable by certificate), and needs a non-empty cart first: `CartEmptyError`. With no
+        cycle open the cart is the cycle-less one (certificates only). Writes nothing -
+        reserving is checkout's.
         """
         cycle = await CyclesService(self._session).get_active_cycle()
         certificate_code = normalize_certificate_code(raw_code)
@@ -321,30 +346,27 @@ class CartService:
             )
         )
         lines: list[CartLine] = []
-        if cycle is not None:
-            cart = await self._find_cart(user_id, cycle.id)
-            if cart is not None:
-                # The same join as the cart's own response and as checkout.
-                result = await self._session.execute(
-                    select(CartItem, ProductVariant)
-                    .join(Product, Product.id == CartItem.product_id)
-                    .join(ProductVariant, ProductVariant.id == CartItem.variant_id)
-                    .where(CartItem.cart_id == cart.id, _orderable())
+        cart = await self._find_cart(user_id, cycle.id if cycle is not None else None)
+        if cart is not None:
+            # The same join as the cart's own response and as checkout.
+            result = await self._session.execute(
+                select(CartItem, ProductVariant)
+                .join(Product, Product.id == CartItem.product_id)
+                .join(ProductVariant, ProductVariant.id == CartItem.variant_id)
+                .where(CartItem.cart_id == cart.id, _orderable())
+            )
+            lines = [
+                CartLine(
+                    product_id=item.product_id,
+                    variant_id=variant.id,
+                    price_cents=variant.price_cents,
+                    quantity=item.quantity,
+                    face_value_cents=variant.face_value_cents,
                 )
-                lines = [
-                    CartLine(
-                        product_id=item.product_id,
-                        variant_id=variant.id,
-                        price_cents=variant.price_cents,
-                        quantity=item.quantity,
-                        face_value_cents=variant.face_value_cents,
-                    )
-                    for item, variant in result.tuples()
-                ]
+                for item, variant in result.tuples()
+            ]
         cart_total_cents = sum(line.price_cents * line.quantity for line in lines)
         if certificate_code is not None:
-            if cycle is None:
-                raise NoActiveCycleError
             if not lines:
                 raise CartEmptyError
             return await self._check_certificate(certificate_code, lines, cart_total_cents)
@@ -400,23 +422,25 @@ class CartService:
                 return item
         raise CartItemNotFoundError
 
-    async def _find_cart(self, user_id: uuid.UUID, cycle_id: uuid.UUID) -> Cart | None:
+    async def _find_cart(self, user_id: uuid.UUID, cycle_id: uuid.UUID | None) -> Cart | None:
+        """The user's cart of this cycle, or the cycle-less one when `cycle_id` is None."""
+        cycle_match = Cart.cycle_id.is_(None) if cycle_id is None else Cart.cycle_id == cycle_id
         result = await self._session.execute(
-            select(Cart).where(Cart.user_id == user_id, Cart.cycle_id == cycle_id)
+            select(Cart).where(Cart.user_id == user_id, cycle_match)
         )
         return result.scalar_one_or_none()
 
-    async def _find_or_create_cart(self, user_id: uuid.UUID, cycle_id: uuid.UUID) -> Cart:
+    async def _find_or_create_cart(self, user_id: uuid.UUID, cycle_id: uuid.UUID | None) -> Cart:
         cart = await self._find_cart(user_id, cycle_id)
         if cart is not None:
             return cart
 
-        # Inside a savepoint, because (user_id, cycle_id) is UNIQUE and this is genuinely
-        # racy: adding two products in quick succession is two parallel requests, both of
-        # which find no cart and both of which insert one. The loser used to surface as a
-        # 500 on an action the customer had every right to perform — so it re-reads the
-        # row the winner committed instead. The savepoint is what keeps the failed insert
-        # from poisoning the rest of the request's transaction.
+        # Inside a savepoint, because (user_id, cycle_id) is UNIQUE (the cycle-less cart: a
+        # partial index) and this is genuinely racy: adding two products in quick succession
+        # is two parallel requests, both of which find no cart and both of which insert one.
+        # The loser used to surface as a 500 on an action the customer had every right to
+        # perform - so it re-reads the row the winner committed instead. The savepoint is
+        # what keeps the failed insert from poisoning the rest of the request's transaction.
         try:
             async with self._session.begin_nested():
                 cart = Cart(user_id=user_id, cycle_id=cycle_id)

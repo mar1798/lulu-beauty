@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cart.cycle_transfer import adopt_cycleless_carts
 from app.cycles.models import CycleStatus, OrderCycle
 from app.cycles.reminders import REMINDER_STAGES
 from app.orders.models import OPEN_STATUSES, UNFULFILLED_AFTER, Order
@@ -141,6 +142,8 @@ class CyclesService:
         cycle = OrderCycle(deadline_at=deadline_at, label=label)
         self._session.add(cycle)
         await self._session.flush()
+        # Certificates put in the cart between cycles move into the new cycle's carts.
+        await adopt_cycleless_carts(self._session, cycle.id)
         return cycle
 
     async def update(self, cycle_id: uuid.UUID, updates: dict[str, Any]) -> OrderCycle:
@@ -220,6 +223,10 @@ class CyclesService:
             cycle.announced_at = None
 
         await self._session.flush()
+        # Whatever the path, a cycle that was not collecting orders and now is has just
+        # opened (a closed-early one stays closed): the cycle-less carts move into it.
+        if not was_open and cycle.status is not CycleStatus.CLOSED and cycle.deadline_at > now:
+            await adopt_cycleless_carts(self._session, cycle.id)
         return cycle
 
     @staticmethod

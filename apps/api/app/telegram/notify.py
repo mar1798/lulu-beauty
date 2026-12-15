@@ -90,7 +90,11 @@ async def notify_new_order(order_id: uuid.UUID) -> None:
                 return
 
             customer = await _load_customer(session, order.user_id)
-            cycle = await session.get(OrderCycle, order.cycle_id)
+            cycle = (
+                await session.get(OrderCycle, order.cycle_id)
+                if order.cycle_id is not None
+                else None
+            )
             creator = (
                 await _load_customer(session, order.created_by_id)
                 if order.created_by_id is not None
@@ -118,7 +122,11 @@ async def notify_order_created_for_customer(order_id: uuid.UUID) -> None:
             customer = await _load_customer(session, order.user_id)
             if customer is None:
                 return
-            cycle = await session.get(OrderCycle, order.cycle_id)
+            cycle = (
+                await session.get(OrderCycle, order.cycle_id)
+                if order.cycle_id is not None
+                else None
+            )
             is_open = (
                 cycle is not None
                 and cycle.status != CycleStatus.CLOSED
@@ -252,8 +260,10 @@ async def notify_order_status(
             customer = await _load_customer(session, order.user_id)
             if customer is None:
                 return
-            first_cycle = order.status is OrderStatus.AWAITING_PAYMENT and await _is_first_cycle(
-                session, order.cycle_id
+            first_cycle = (
+                order.status is OrderStatus.AWAITING_PAYMENT
+                and order.cycle_id is not None
+                and await _is_first_cycle(session, order.cycle_id)
             )
             certificate = (await CertificateRedemptionService(session).for_orders([order])).get(
                 order.id

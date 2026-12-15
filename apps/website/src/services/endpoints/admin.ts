@@ -375,6 +375,8 @@ export const deleteCycle = (cycleId: string, expectedOrders: number): Promise<vo
 
 export interface IAdminOrderListParams {
   cycleId?: string
+  /** Только заявки вне сбора (сертификаты, оформленные при закрытом сборе); вместе с `cycleId` - 422. */
+  withoutCycle?: boolean
   status?: OrderStatus
   page?: number
   pageSize?: number
@@ -384,6 +386,7 @@ export const listAdminOrders = (params: IAdminOrderListParams = {}): Promise<IAd
   api.get('/admin/orders', {
     query: {
       cycleId: params.cycleId,
+      withoutCycle: params.withoutCycle === true ? true : undefined,
       status: params.status,
       page: params.page,
       pageSize: params.pageSize,

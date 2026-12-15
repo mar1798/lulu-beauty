@@ -64,8 +64,37 @@ async def test_an_orders_link_downloads_the_filtered_sheet_without_a_session(
     assert load_admin.await_args is not None
     assert load_admin.await_args.args[0] == ADMIN_ID
     service_cls.return_value.export_orders.assert_awaited_once_with(
-        cycle_id, OrderStatus.CONFIRMED, include_prices=False
+        cycle_id, OrderStatus.CONFIRMED, include_prices=False, without_cycle=False
     )
+
+
+async def test_an_orders_link_carries_the_without_cycle_scope(client: AsyncClient) -> None:
+    with (
+        patch("app.export.router.load_admin", AsyncMock()),
+        patch("app.export.router.ExportService") as service_cls,
+    ):
+        service_cls.return_value.export_orders = AsyncMock(return_value=(b"xlsx", "sheet.xlsx"))
+        async with client as c:
+            link = await c.post(
+                "/admin/export/links", json={"kind": "orders", "withoutCycle": True}
+            )
+            app.dependency_overrides.pop(require_admin)
+            response = await c.get(f"/export/download/{link.json()['token']}")
+
+    assert response.status_code == 200
+    service_cls.return_value.export_orders.assert_awaited_once_with(
+        None, None, include_prices=True, without_cycle=True
+    )
+
+
+async def test_the_export_refuses_a_cycle_together_with_without_cycle(
+    client: AsyncClient,
+) -> None:
+    async with client as c:
+        response = await c.get(f"/admin/export/orders?cycleId={uuid.uuid4()}&withoutCycle=true")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "cycle_filter_conflict"
 
 
 async def test_a_catalog_link_downloads_the_catalog(client: AsyncClient) -> None:

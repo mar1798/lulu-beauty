@@ -127,7 +127,10 @@ const loadGuestCart = async (): Promise<ICart> => {
   if (cart.lines.length > 0 && cart.cycleId !== null && preview.cycleId !== cart.cycleId) {
     rescueGuestCart()
 
-    return { ...preview, items: [], totalCents: 0, promotions: NO_PROMOTIONS }
+    // Товары уехали в избранное, сертификаты остались в корзине (их можно купить без сбора).
+    const items = preview.items.filter(item => item.productFaceValueCents != null)
+
+    return { ...preview, items, totalCents: totalOf(items), promotions: NO_PROMOTIONS }
   }
 
   return preview
@@ -402,12 +405,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   )
 
-  /** Сбор открыт — по последнему предпросмотру. Без него менять корзину нельзя. */
-  const requireGuestCycle = useCallback((): void => {
-    if (guestPreview !== undefined && guestPreview.cycleId === null) {
-      throw new ApiError(409, 'no_active_cycle')
-    }
-  }, [guestPreview])
+  /**
+   * Сбор открыт — по последнему предпросмотру. Без него менять можно только
+   * сертификаты: их оформляют и вне сбора.
+   */
+  const requireGuestCycle = useCallback(
+    (isCertificate: boolean): void => {
+      if (!isCertificate && guestPreview !== undefined && guestPreview.cycleId === null) {
+        throw new ApiError(409, 'no_active_cycle')
+      }
+    },
+    [guestPreview]
+  )
 
   const addGuestItem = useCallback(
     async (variantId: string, quantity: number): Promise<void> => {
@@ -415,7 +424,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const existing = current.lines.find(line => line.variantId === variantId)
 
       if (existing !== undefined) {
-        requireGuestCycle()
+        requireGuestCycle(existing.isCertificate === true)
         writeGuestCart({
           ...current,
           lines: current.lines.map(line =>
@@ -436,7 +445,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const preview = await previewCart([{ variantId, quantity }])
       const item = preview.items.find(line => line.variantId === variantId)
 
-      if (preview.cycleId === null) {
+      // Без сбора в корзину идёт только сертификат - так же отвечает и `POST /cart/items`.
+      if (preview.cycleId === null && item?.productFaceValueCents == null) {
         throw new ApiError(409, 'no_active_cycle')
       }
 
@@ -499,13 +509,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateGuestItem = useCallback(
     (variantId: string, quantity: number): void => {
-      requireGuestCycle()
-
       const { cart: current } = readGuestState()
+      const line = current.lines.find(candidate => candidate.variantId === variantId)
 
-      if (!current.lines.some(line => line.variantId === variantId)) {
+      if (line === undefined) {
         throw new ApiError(404, 'cart_item_not_found')
       }
+
+      requireGuestCycle(line.isCertificate === true)
 
       writeGuestCart({
         ...current,
@@ -665,15 +676,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .catch((cause: unknown) => {
         mergingFor.current = null
         if (isStaleCycle(cause)) {
-          // Строки — в избранное, оно перенесётся следом. Сказать об этом обязательно:
-          // человек входил оформлять и иначе увидел бы пустую корзину без объяснений.
+          // Товары - в избранное, оно перенесётся следом; сертификаты остаются в корзине и
+          // уходят повторным переносом без сбора. Сказать об этом обязательно: человек
+          // входил оформлять и иначе увидел бы пустую корзину без объяснений.
           rescueGuestCart()
         } else {
           // Хранилище не трогаем: перенос повторится при следующем открытии сайта.
           setMergeFailedFor(userId)
         }
 
-        setMergeError(messageForError(cause, 'cart.merge'))
+        // Одни сертификаты при смене сбора ничего не теряют: молчим, перенос повторится сам.
+        const isOnlyCertificates = lines.every(line => line.isCertificate === true)
+
+        if (!(isStaleCycle(cause) && isOnlyCertificates)) {
+          setMergeError(messageForError(cause, 'cart.merge'))
+        }
       })
   }, [userId, guest.cart, globalMutate])
 

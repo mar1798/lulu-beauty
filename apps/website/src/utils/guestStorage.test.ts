@@ -112,7 +112,19 @@ describe('guestStorage', () => {
 
     const { cart, wishlist } = readGuestState()
 
-    expect(cart.lines).toEqual([])
+    // Дизайн остаётся в корзине: сертификат покупается и без сбора.
+    expect(cart).toEqual({
+      cycleId: null,
+      lines: [{ variantId: 'v2', productId: 'design', quantity: 1, isCertificate: true }],
+    })
     expect(wishlist.map(item => item.productId)).toEqual(['p1'])
+  })
+
+  it('корзина из одних товаров после переноса пуста', () => {
+    writeGuestCart({ cycleId: 'c1', lines: [{ variantId: 'v1', productId: 'p1', quantity: 1 }] })
+
+    rescueGuestCart()
+
+    expect(readGuestState().cart.lines).toEqual([])
   })
 })

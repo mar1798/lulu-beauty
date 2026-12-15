@@ -9,7 +9,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { messageForError } from '@/services/apiErrors'
 import { listAdminOrders } from '@/services/endpoints/admin'
 import { getActiveCycleOrNull } from '@/services/endpoints/cycles'
-import { activeCycleKey, adminOverviewKey } from '@/services/swrKeys'
+import { activeCycleKey, adminOverviewKey, adminWithoutCycleKey } from '@/services/swrKeys'
 import * as styles from '@/styles/admin.css'
 
 /**
@@ -39,6 +39,10 @@ const loadCounts = async (cycleId: string | undefined): Promise<Record<OrderStat
   >
 }
 
+/** Заявки вне сбора, ждущие ответа: сертификаты, оформленные при закрытом сборе. */
+const loadWithoutCyclePending = (): Promise<number> =>
+  listAdminOrders({ status: 'PENDING', withoutCycle: true, pageSize: 1 }).then(page => page.total)
+
 const AdminOverviewPage: React.FC = () => {
   // Профиль берётся из сессии на клиенте: до гейта эта страница всё равно не
   // рисуется, а значит владелец здесь уже известен.
@@ -59,12 +63,19 @@ const AdminOverviewPage: React.FC = () => {
     loadCounts(cycle?.id)
   )
 
+  /* Не зависит от сбора: такие заявки на главной иначе не видны, счётчики выше считаются по сбору. */
+  const {
+    data: withoutCyclePending,
+    isLoading: isWithoutCycleLoading,
+    error: withoutCycleError,
+  } = useSWR(adminWithoutCycleKey, loadWithoutCyclePending)
+
   const isLoading = isCycleLoading || isCountsLoading
   // Оба запроса, а не только сбор: пять счётчиков ходят одним `Promise.all`, и
   // отказ любого из них оставлял `counts` пустым — а плитки ниже честно
   // печатали «0 заявок». Владелец заходит после дедлайна, видит пять нулей и
   // решает, что никто ничего не заказал.
-  const failure = cycleError ?? countsError
+  const failure = cycleError ?? countsError ?? withoutCycleError
   const error = failure === undefined ? null : messageForError(failure, 'admin.orders')
 
   return (
@@ -83,7 +94,7 @@ const AdminOverviewPage: React.FC = () => {
         ) : cycle == null ? (
           <>
             <Text tone="secondary" size="sm">
-              Открытого сбора нет: покупатели видят каталог, но оформить заявку не могут
+              Открытого сбора нет: покупатели видят каталог, а оформить могут только подарочные сертификаты
             </Text>
             <Button isFullWidth="mobile" link={{ href: '/admin/cycles' }}>
               Назначить дедлайн
@@ -135,6 +146,22 @@ const AdminOverviewPage: React.FC = () => {
 
         <Button isFullWidth="mobile" variant="secondary" link={{ href: '/admin/orders' }}>
           Все заявки
+        </Button>
+      </section>
+
+      <section className={styles.panel}>
+        <Text weight="semibold">Сертификаты вне сбора</Text>
+
+        {isWithoutCycleLoading ? (
+          <Skeleton height={24} shape="block" />
+        ) : (
+          <Text tone="secondary" size="sm">
+            {`Сертификаты вне сбора: ${withoutCyclePending ?? '-'} ждут ответа`}
+          </Text>
+        )}
+
+        <Button isFullWidth="mobile" variant="secondary" link={{ href: '/admin/orders' }}>
+          Открыть заявки
         </Button>
       </section>
     </AdminShell>

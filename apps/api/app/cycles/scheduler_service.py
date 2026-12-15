@@ -8,13 +8,14 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
+from app.cart.cycle_transfer import adopt_cycleless_carts, park_certificates
 from app.cart.models import Cart, CartItem
 from app.catalog.models import Product, ProductKind
 from app.certificates.redemption import paid_by_certificates_cents
 from app.common.limits import MAX_WISHLIST_ITEMS
 from app.cycles.models import CycleStatus, OrderCycle
 from app.cycles.reminders import REMINDER_STAGES, WIDEST_REMINDER_WINDOW
-from app.cycles.service import CycleAlreadyClosedError, CycleNotFoundError
+from app.cycles.service import CycleAlreadyClosedError, CycleNotFoundError, CyclesService
 from app.orders.models import CANCELLED_STATUSES, UNFULFILLED_AFTER, Order, OrderItem, OrderStatus
 from app.wishlist.models import WishlistItem
 
@@ -312,6 +313,15 @@ class CycleSchedulerService:
             return []
 
         rescues = await self._save_to_wishlists(user_by_cart)
+        # Goods went to the wishlist; certificates stay buyable, so they move to the
+        # cycle-less carts before the cycle's carts are emptied below.
+        await park_certificates(self._session, user_by_cart)
+        # A cycle swept after its deadline can have been overtaken by another one that
+        # opened meanwhile; nothing would adopt the parked carts then, and they would stay
+        # hidden for that whole cycle. Hand them to the open cycle right away.
+        active = await CyclesService(self._session).get_active_cycle()
+        if active is not None and active.id != cycle.id:
+            await adopt_cycleless_carts(self._session, active.id)
         await self._session.execute(
             delete(CartItem).where(CartItem.cart_id.in_(list(user_by_cart)))
         )
@@ -327,8 +337,9 @@ class CycleSchedulerService:
         neither moving nor counting them would mean anything to them.
 
         Certificate designs are never saved to a wishlist, so they are only counted per cart
-        (second value). Their lines are still deleted with the rest of the cart, and a cart
-        holding only certificates produces no rescue, so no "moved to wishlist" note.
+        (second value). Their lines move to the customer's cycle-less cart (`park_certificates`)
+        before the cycle's cart is emptied, and a cart holding only certificates produces no
+        rescue, so no "moved to wishlist" note.
         """
         result = await self._session.execute(
             select(CartItem.cart_id, CartItem.product_id, Product.kind)
