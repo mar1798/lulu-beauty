@@ -272,7 +272,7 @@ class OwnerCodesService:
             )
             .order_by(OrderPromotion.created_at)
         )
-        held: dict[uuid.UUID, list[tuple[uuid.UUID, bool, uuid.UUID]]] = {}
+        held: dict[uuid.UUID, list[tuple[uuid.UUID, bool, uuid.UUID | None]]] = {}
         for pid, oid, status, order_cycle_id in rows.tuples():
             if pid is not None:
                 held.setdefault(pid, []).append((oid, status in PAID_STATUSES, order_cycle_id))
@@ -281,7 +281,9 @@ class OwnerCodesService:
             orders = held.get(p.id, [])
             if not p.is_enabled and not orders:
                 continue
-            this_cycle = next((o for o in orders if o[2] == cycle_id), None)
+            this_cycle = next(
+                (o for o in orders if cycle_id is not None and o[2] == cycle_id), None
+            )
             spent = p.uses_per_customer is not None and len(orders) >= p.uses_per_customer
             standing = this_cycle or (
                 orders[-1] if orders and (spent or not p.is_enabled) else None

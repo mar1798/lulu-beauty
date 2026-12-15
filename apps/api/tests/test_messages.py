@@ -328,10 +328,7 @@ def test_cart_moved_to_wishlist_warns_only_a_mixed_cart_about_the_certificate() 
         "Сбор «Июнь» закрыт - заявку по нему вы не оформили\n"
         "Сохранили 2 товара из корзины в избранном: список дождётся следующего сбора"
     )
-    assert mixed == (
-        plain + "\nПодарочный сертификат в избранном не сохраняется - "
-        "добавьте его в корзину в следующем сборе."
-    )
+    assert mixed == (plain + "\nСертификат остался в корзине - его можно оформить в любое время")
 
 
 def test_new_order_for_owner_carries_customer_total_and_note() -> None:
@@ -350,7 +347,8 @@ def test_new_order_for_owner_carries_customer_total_and_note() -> None:
 def test_new_order_for_owner_survives_a_missing_customer_and_cycle() -> None:
     text = messages.new_order_for_owner(_order(), None, None)
 
-    assert "-" in text
+    assert "Покупатель: -" in text
+    assert "Сбор: вне сбора" in text
 
 
 def test_new_order_for_owner_says_it_came_from_the_admin_panel() -> None:

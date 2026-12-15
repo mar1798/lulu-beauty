@@ -192,7 +192,8 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    cycle_id: Mapped[uuid.UUID] = mapped_column(
+    # NULL: a gift-certificate request placed while no cycle was open.
+    cycle_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("order_cycles.id", ondelete="CASCADE"), index=True
     )
     status: Mapped[OrderStatus] = mapped_column(

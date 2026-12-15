@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import Role
 from app.auth.token_service import create_access_token
-from app.cart.service import CartService, NoActiveCycleError
+from app.cart.service import CartService
 from app.catalog.models import ProductVariant
 from app.db import get_session
 from app.main import app
@@ -137,7 +137,7 @@ async def test_a_goods_page_is_a_product_without_a_face_value(
     assert page["variants"][0]["faceValueCents"] is None
 
 
-async def test_a_face_value_goes_to_the_cart_only_while_a_cycle_is_open(
+async def test_a_face_value_goes_to_the_cart_with_or_without_a_cycle(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
     headers = await _headers(db_session)
@@ -146,8 +146,10 @@ async def test_a_face_value_goes_to_the_cart_only_while_a_cycle_is_open(
     face_value = uuid.UUID((await client.get("/certificates")).json()[0]["faceValues"][1]["id"])
     assert str(face_value) == design["faceValues"][1]["id"]
 
-    with pytest.raises(NoActiveCycleError):
-        await CartService(db_session).add_item(customer.id, face_value, 1)
+    # No cycle open: a certificate still goes into the cycle-less cart.
+    between = await CartService(db_session).add_item(customer.id, face_value, 1)
+    assert between.cycle_id is None
+    assert [(i.quantity, i.product_face_value_cents) for i in between.items] == [(1, 500000)]
 
     await make_cycle(db_session)
     cart = await CartService(db_session).add_item(customer.id, face_value, 2)

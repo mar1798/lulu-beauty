@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, Integer, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.common.mixins import TimestampMixin, UUIDPrimaryKeyMixin
@@ -9,12 +9,23 @@ from app.db import Base
 
 class Cart(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "carts"
-    __table_args__ = (UniqueConstraint("user_id", "cycle_id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "cycle_id"),
+        # The UNIQUE above does not catch NULLs, so the cycle-less cart (gift certificates
+        # bought while no cycle is open) is kept to one per user by a partial index.
+        Index(
+            "uq_carts_user_without_cycle",
+            "user_id",
+            unique=True,
+            postgresql_where=text("cycle_id IS NULL"),
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    cycle_id: Mapped[uuid.UUID] = mapped_column(
+    # NULL: the cart for gift certificates while no cycle is open.
+    cycle_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("order_cycles.id", ondelete="CASCADE"), index=True
     )
 

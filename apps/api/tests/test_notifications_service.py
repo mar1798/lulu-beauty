@@ -334,8 +334,8 @@ async def test_cart_rescue_is_a_fan_out_of_personal_texts() -> None:
     first, second = (call.args[1] for call in bot.send_message.await_args_list)
     assert "2 товара" in first
     assert "не поместились" in second
-    assert "Подарочный сертификат" not in first
-    assert "Подарочный сертификат" in second
+    assert "Сертификат остался в корзине" not in first
+    assert "Сертификат остался в корзине" in second
 
 
 async def test_broadcast_counts_deliveries_and_skips_unbound_users() -> None:

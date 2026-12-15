@@ -137,6 +137,19 @@ carts stayed attached to the first one.
 can close a cycle early, and a cycle whose carts have already been emptied must not keep
 accepting new ones just because its date hasn't arrived.
 
+**Between cycles there is still a cart and there can still be an order, for gift certificates
+only.** `carts.cycle_id` and `orders.cycle_id` are nullable: a certificate bought while no cycle is
+open goes into the user's **cycle-less cart** (one per user, `uq_carts_user_without_cycle`) and is
+checked out as an **order outside a cycle** (`cycle_id = NULL`, «Вне сбора»). With a cycle open
+nothing changes: goods and certificates share the cycle's cart and become one order. A cycle that
+**opens** (`CyclesService.create`, or a reopening in `CyclesService.update`, the only two ways one
+becomes open) pours every cycle-less cart into its owner's cart of that cycle in the same
+transaction (`adopt_cycleless_carts` in `app/cart/cycle_transfer.py`, one statement per step, the
+larger quantity wins where both carts hold a variant) and deletes the cycle-less carts; otherwise a
+certificate put aside between cycles would vanish, since `get_cart` only reads the open cycle's
+cart. An order outside a cycle belongs to no cycle's tally, deletion check, "cycle closed" recipients
+or stale-orders notice, by design.
+
 ### Opening a cycle is announced once
 
 Creating a cycle broadcasts "Открыт новый сбор" to every linked customer. The broadcast runs
@@ -158,10 +171,12 @@ deliberately so — half of it would leave carts nobody can rescue:
 
 1. Every cart in the cycle is **rescued into its owner's wishlist**, capped at
    `MAX_WISHLIST_ITEMS`; the overflow is dropped and the notification says so honestly.
-   Certificate lines are not saved (see Wishlist): the cart is emptied whole, and a cart
-   holding only certificates yields no rescue, so no "moved to wishlist" message. A mixed
-   cart (goods + certificate) gets one extra line in that message saying a certificate is
-   not kept in the wishlist and should be added to the cart in the next cycle.
+   Certificate lines are not saved to the wishlist (see Wishlist) and are not lost either:
+   they are **moved into the owner's cycle-less cart** (`park_certificates`, before the cart is
+   emptied) and can be checked out at any time. A cart holding only certificates yields no
+   rescue, so no "moved to wishlist" message (nothing was lost). A mixed cart (goods +
+   certificate) gets one extra line in that message: «Сертификат остался в корзине - его можно
+   оформить в любое время».
 2. The cycle's orders are tallied (count + total) for the owner's shopping summary. The total
    is money and keeps gift certificates; the tally also reports their part
    (`certificates_cents`), and the message adds a line «В том числе подарочные сертификаты … (закупать
@@ -610,8 +625,9 @@ A gift certificate is **a product with `kind = GIFT_CERTIFICATE`** (the "design"
 values are its variants, with `face_value_cents` set and `price_cents` equal to it, and no volume,
 shade, barcode, brand or category. Designs are managed in the owner's section «Сертификаты»
 ([backend.md](backend.md#certificate-design-endpoints), [frontend.md](frontend.md#gift-certificates)),
-and are archived, not deleted, like any product. A certificate is bought like goods - while a
-cycle is open, paid by transfer once the owner accepts the order. Paying issues the codes (below),
+and are archived, not deleted, like any product. A certificate is bought like goods - at any
+time, with or without an open cycle (without one the request is an order outside a cycle) - and
+paid by transfer once the owner accepts the order. Paying issues the codes (below),
 which live in `gift_certificates` ([backend.md](backend.md#the-gift_certificates-table)). Only the
 customer applies a code (at checkout or on a placed order); the owner never types one, and the admin
 flows act on the redemption that is already there - see [Redeeming](#redeeming-a-certificate). Face values are whole soms.
@@ -631,7 +647,7 @@ rules the sections below implement; change one only with the owner.
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | What a certificate is           | A product (`Product.kind = GIFT_CERTIFICATE`); fixed face values are its variants, price = face value.                                           |
 | Where it is managed             | The admin section «Сертификаты»: designs (reduced product form) and the register of issued certificates.                                         |
-| When it can be bought           | Only while a cycle is open, like any product.                                                                                                    |
+| When it can be bought           | Always. With a cycle open, in that cycle's order; without one, an **order outside a cycle** (`cycle_id = NULL`).                                 |
 | Where it can be bought          | Only `/certificates` (or a design's page) → cart → checkout. Product pickers in orders (admin or customer) don't offer it.                       |
 | How it reaches the recipient    | The buyer gets the code and a PDF from the bot and forwards it themselves. There is no recipient field.                                          |
 | How it is redeemed              | The code is typed into the same field as a promo code, at checkout or on a placed order.                                                         |
@@ -862,9 +878,18 @@ Known and accepted, so nobody rediscovers them as bugs:
 
 ## Cart
 
-One cart per user per cycle. **Every cart mutation requires an open cycle** — without one the
-endpoint answers `409 no_active_cycle`. That is the whole reason the wishlist exists: it is
-cycle-independent and the only place to park items between cycles.
+One cart per user per cycle, plus one **cycle-less cart** per user. **Goods need an open
+cycle** — without one `add_item` answers `409 no_active_cycle`, and the wishlist is the only
+place to park goods between cycles. **A gift certificate does not:** without an open cycle it goes
+into the cycle-less cart (a variant of `kind = GIFT_CERTIFICATE` only), and quantity changes,
+removal, emptying and reading all work on the "current cart" (the open cycle's, or the
+cycle-less one). Checking out the cycle-less cart makes an order outside a cycle
+([Orders](#orders)); a goods line that somehow sits in it is refused with `409
+no_active_cycle`. The cycle-less cart crosses a cycle boundary in bulk: a cycle opening adopts it,
+a cycle closing leaves certificates in it (see [The order cycle](#the-order-cycle)).
+`POST /cart/promo-code/check` without a cycle reads the cycle-less cart, so a certificate code
+answers `certificate_not_payable_by_certificate` and a promo code `promo_code_goods_only`, not
+`no_active_cycle`.
 
 While the gift certificate storefront is switched off, a certificate cannot be added and one
 already in a cart is hidden ([Gift certificates](#gift-certificates)).
@@ -895,16 +920,19 @@ stores nothing until sign-in. Telegram is the only way in, and asking for it on 
   Up to `MAX_GUEST_CART_LINES = 100` lines and `MAX_WISHLIST_ITEMS` products per call.
 - Adding a new volume as a guest is checked against a preview first (open cycle, still on
   sale), so a guest meets `no_active_cycle` at the button, not after signing in.
-- `POST /cart/merge` (after sign-in, `require_live_user`, needs an open cycle) gives each
+- `POST /cart/merge` (after sign-in, `require_live_user`) gives each
   line the **larger** of the two quantities, not the sum: a second tab or a retry can send
   the same cart twice, and a sum would silently double it. Lines no longer orderable are
-  skipped rather than refused. `POST /wishlist/merge` adds only what is missing; past the
+  skipped rather than refused. With no open cycle only certificates are merged (into the
+  cycle-less cart); goods are skipped silently. `POST /wishlist/merge` adds only what is missing; past the
   cap the guest's newest picks get the room.
 - A guest cart whose cycle closed or changed goes into the guest wishlist, as real carts do
   at a close. The site checks this against each preview, and the merge checks it again:
   the browser sends the cycle the cart was gathered in (`cycleId`), and a different open
   cycle answers `409 cart_cycle_changed` — a sign-in that lands before any preview (the
-  Mini App signs in at once) would otherwise pour last cycle's cart into this one.
+  Mini App signs in at once) would otherwise pour last cycle's cart into this one. The site then
+  sends the certificates again with `cycleId = null` and moves only the goods into the
+  wishlist.
 - Merged wishlist rows get explicit `created_at` values a microsecond apart, newest pick
   on top: the column default is the transaction's start, which would give every merged
   row the same time and the list no order.
@@ -1210,6 +1238,13 @@ Two different windows, and conflating them was a bug:
 
 All of it travels to the UI as `isEditable`/`isCancellable`/`isRestorable`
 (`OrdersService.customer_flags`) — the site never recomputes them.
+
+**An order outside a cycle** (`cycle_id IS NULL`, certificates only) has no clock to read and
+takes its own branch (`_cycleless_flags`), not `_LOST_CYCLE` (which would stage it
+`UNFULFILLED` and make it uncancellable): `isEditable` is always false (a further certificate is
+a new order), `isCancellable` is `PENDING` or `AWAITING_PAYMENT` with no `UNFULFILLED` window,
+`isRestorable` is `CANCELLED_BY_CUSTOMER` with lines left, and `pendingStage` is `null`. The
+site shows «Ждёт подтверждения» for such a `PENDING` order instead of a stage.
 
 ### How long a `PENDING` order has been waiting
 

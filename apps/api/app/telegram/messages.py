@@ -178,12 +178,9 @@ def cart_moved_to_wishlist(title: str, saved: int, dropped: int, certificates: i
             f"- в избранном уже {MAX_WISHLIST_ITEMS} позиций"
         )
     if certificates:
-        # Дизайн сертификата в избранное не попадает; без этой строки человек
-        # не поймёт, куда делся сертификат из корзины.
-        lines.append(
-            "Подарочный сертификат в избранном не сохраняется - "
-            "добавьте его в корзину в следующем сборе."
-        )
+        # Дизайн сертификата в избранное не попадает, а из корзины не пропадает:
+        # он переезжает в корзину без сбора. Строка говорит, где он теперь.
+        lines.append("Сертификат остался в корзине - его можно оформить в любое время")
     return "\n".join(lines)
 
 
@@ -203,7 +200,7 @@ def new_order_for_owner(
         # over as None precisely so its placeholder name and phone are never read back
         # out into a message. Same rule as _admin_order_response in orders/router.py.
         f"Покупатель: {customer.name}, {customer.phone}" if customer else "Покупатель: -",
-        f"Сбор: {cycle_title(cycle)}" if cycle else "Сбор: -",
+        f"Сбор: {cycle_title(cycle)}" if cycle else "Сбор: вне сбора",
         f"Позиций: {len(order.items)}",
         f"Сумма: {format_price(order.total_cents)}",
     ]

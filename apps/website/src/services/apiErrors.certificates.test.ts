@@ -40,6 +40,12 @@ describe('ошибки подарочных сертификатов (выпус
       messageForError(new ApiError(422, 'promo_code_invalid'), 'admin.promoCode.create')
     ).toMatch(/GIFT-/)
   })
+
+  it('товар в заявку вне сбора не добавить', () => {
+    expect(messageForError(new ApiError(409, 'order_without_cycle'), 'admin.order.edit')).toMatch(
+      /оформлена вне сбора/
+    )
+  })
 })
 
 describe('ошибки оплаты заявки сертификатом', () => {

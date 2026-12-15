@@ -313,7 +313,8 @@ class OrderCertificateResponse(CamelModel):
 
 class OrderResponse(CamelModel):
     id: uuid.UUID
-    cycle_id: uuid.UUID
+    # None: a gift-certificate request placed while no cycle was open.
+    cycle_id: uuid.UUID | None
     status: OrderStatus
     # What the customer pays, every discount taken off.
     total_cents: int

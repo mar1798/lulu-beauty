@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cart.schemas import GuestCartLine
-from app.cart.service import CartService, GuestCartCycleChangedError, NoActiveCycleError
+from app.cart.service import CartService, GuestCartCycleChangedError
 from app.common.limits import MAX_ITEM_QUANTITY, MAX_WISHLIST_ITEMS
 from app.wishlist.service import WishlistService
 from tests.integration.factories import make_cycle, make_product, make_user, variant_id
@@ -95,8 +95,11 @@ async def test_merge_without_active_cycle_raises(db_session: AsyncSession) -> No
     user = await make_user(db_session)
     product = await make_product(db_session)
 
-    with pytest.raises(NoActiveCycleError):
-        await CartService(db_session).merge(user.id, [_line(variant_id(product), 1)])
+    # Goods bought between cycles are skipped, not refused: only certificates may be.
+    response = await CartService(db_session).merge(user.id, [_line(variant_id(product), 1)])
+
+    assert response.cycle_id is None
+    assert response.items == []
 
 
 async def test_merge_clamps_to_the_quantity_ceiling(db_session: AsyncSession) -> None:
