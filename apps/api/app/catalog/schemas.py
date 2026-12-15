@@ -337,7 +337,7 @@ class ProductResponse(CamelModel):
     # The brand from the directory (`Product.brand_entry`); None for a product without a
     # brand, or one the previous release saved without a brand id.
     brand_info: BrandSummaryResponse | None = None
-    # "Как ещё называют" (`Product.alt_names`), shown under the heading with the brand's.
+    # "Как ещё называют" (`Product.alt_names`), shown under the description with the brand's.
     alt_names: list[str] = Field(default_factory=list)
     # The owner's short name for the page's `<title>` (`Product.search_name`); None means
     # the site builds the title from brand and name.

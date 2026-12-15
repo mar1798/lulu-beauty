@@ -87,9 +87,9 @@ the category page (`ProductDetails`'s `categoryHref`). SEO rules:
 `CatalogTemplate` (breadcrumbs in its `banner` slot). A brand page reads `GET /brands/{slug}`
 (`getBrand`) and the brand's products through `listProducts({ brand: slug })`, up to three
 pages of 100, and renders them with the catalogue's `ProductGrid` (same card actions), the
-Russian spellings as the template's `summary` line under the H1, the owner's text as plain
-paragraphs (React text, so no markup from the admin is ever executed) and
-`BRAND_PURCHASE_FACTS` from `utils/shopFacts.ts` in `PurchaseFacts`. Like `catalog/[slug]` it
+owner's text as plain paragraphs (React text, so no markup from the admin is ever executed),
+`BRAND_PURCHASE_FACTS` from `utils/shopFacts.ts` in `PurchaseFacts` and, last, the Russian
+spellings as a small muted line. Like `catalog/[slug]` it
 is `fallback: 'blocking'`; `brand_moved` (`movedBrandSlug`) becomes a permanent redirect, and a
 brand with no live products or an unknown slug is a 404. Paths, headings, meta copy and the
 indexing rule live in `utils/brandPages.ts`; `PageMeta`'s `isNoindex` writes

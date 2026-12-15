@@ -17,7 +17,7 @@ describe('ProductDetails', () => {
     expect(container.firstElementChild).not.toBeNull()
   })
 
-  it('под заголовком видна строка русских написаний бренда и товара', () => {
+  it('не выводит русские написания отдельной строкой: они во фразе summary', () => {
     const props = feedProductDetails()
     const product = {
       ...props.product,
@@ -27,10 +27,7 @@ describe('ProductDetails', () => {
 
     renderWidget(<ProductDetails {...props} product={product} />)
 
-    const line = screen.getByText('Б Лаб / Би Лаб / тонер 9:1')
-    expect(line).toBeVisible()
-    // Сразу после заголовка, а не где-то внизу карточки.
-    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(line)
+    expect(screen.queryByText('Б Лаб / Би Лаб / тонер 9:1')).toBeNull()
   })
 
   it('метка бренда ведёт на страницу бренда, когда адрес передан', () => {
@@ -57,17 +54,6 @@ describe('ProductDetails', () => {
     )
     expect(screen.getByRole('link', { name: 'Тонер' }).getAttribute('href')).toBe(
       '/catalog/category/toner'
-    )
-  })
-
-  it('без написаний строки под заголовком нет', () => {
-    const props = feedProductDetails()
-    const product = { ...props.product, brandInfo: null, altNames: [] }
-
-    renderWidget(<ProductDetails {...props} product={product} />)
-
-    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling?.textContent).not.toMatch(
-      / \/ /
     )
   })
 

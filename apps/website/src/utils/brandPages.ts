@@ -43,7 +43,7 @@ export const BRANDS_HUB = {
   path: BRANDS_PATH,
   name: 'Бренды',
   title: `Бренды косметики в Бишкеке - каталог ${SITE_NAME}`,
-  description: `Бренды каталога ${SITE_NAME} с русскими написаниями: выберите марку и посмотрите её товары. Выгодные цены, доставка ${DELIVERY_ROUTE}.`,
+  description: `Бренды каталога ${SITE_NAME} по алфавиту: выберите марку и посмотрите её товары. Выгодные цены, доставка ${DELIVERY_ROUTE}.`,
 } as const
 
 /**

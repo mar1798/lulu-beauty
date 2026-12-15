@@ -627,10 +627,10 @@ export const feedBrandMarquee = (): IBrandMarqueeProps => ({
 
 export const feedBrandIndex = (): IBrandIndexProps => ({
   brands: [
-    { name: 'Anua', slug: 'anua', altNames: ['Ануа'], productCount: 6 },
-    { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'], productCount: 3 },
-    { name: 'Celimax', slug: 'celimax', altNames: [], productCount: 1 },
-    { name: 'Dr.Althea', slug: 'dr-althea', altNames: ['Доктор Алтея'], productCount: 4 },
+    { name: 'Anua', slug: 'anua', productCount: 6 },
+    { name: 'B:Lab', slug: 'b-lab', productCount: 3 },
+    { name: 'Celimax', slug: 'celimax', productCount: 1 },
+    { name: 'Dr.Althea', slug: 'dr-althea', productCount: 4 },
   ],
   buildHref: brand => `/brands/${brand.slug}`,
 })

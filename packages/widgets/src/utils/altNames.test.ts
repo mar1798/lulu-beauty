@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { productAltNames, productAltNamesLine } from './altNames'
+import { productAltNames } from './altNames'
 
 const brandInfo = { name: 'B:Lab', slug: 'b-lab', altNames: ['Б Лаб', 'Би Лаб'] }
 
-describe('productAltNamesLine', () => {
+describe('productAltNames', () => {
   it('ставит написания бренда перед написаниями товара', () => {
-    expect(productAltNamesLine({ brandInfo, altNames: ['тонер 9:1'] })).toBe(
-      'Б Лаб / Би Лаб / тонер 9:1'
-    )
+    expect(productAltNames({ brandInfo, altNames: ['тонер 9:1'] })).toEqual([
+      'Б Лаб',
+      'Би Лаб',
+      'тонер 9:1',
+    ])
   })
 
-  it('без написаний строки нет', () => {
-    expect(productAltNamesLine({ brandInfo: null, altNames: [] })).toBeNull()
-    expect(productAltNamesLine({ brandInfo: { ...brandInfo, altNames: [] } })).toBeNull()
+  it('без написаний список пуст', () => {
+    expect(productAltNames({ brandInfo: null, altNames: [] })).toEqual([])
+    expect(productAltNames({ brandInfo: { ...brandInfo, altNames: [] } })).toEqual([])
   })
 
   it('не повторяет одно написание дважды', () => {

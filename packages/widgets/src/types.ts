@@ -224,7 +224,7 @@ export interface IProductVariant {
 export interface IBrandSummary {
   name: string
   slug: string
-  /** Русские написания бренда. Показываются под заголовком товара и уходят в `alternateName`. */
+  /** Русские написания бренда. Видны во фразе под описанием товара и уходят в `alternateName`. */
   altNames: string[]
 }
 
@@ -254,7 +254,7 @@ export interface IProduct {
   brandInfo?: IBrandSummary | null
   /**
    * «Как ещё называют» — до трёх коротких русских названий товара («тонер
-   * 9:1»). Видны строкой под заголовком вместе с написаниями бренда и уходят
+   * 9:1»). Видны во фразе под описанием вместе с написаниями бренда и уходят
    * в `alternateName` разметки. Пусто у большинства товаров.
    */
   altNames?: string[]
@@ -1428,12 +1428,10 @@ export interface IBrandMarqueeProps {
   durationSeconds?: number
 }
 
-/** Бренд в оглавлении `/brands`: имя, адрес страницы, русские написания, число товаров. */
+/** Бренд в оглавлении `/brands`: имя, адрес страницы, число товаров. */
 export interface IBrandIndexItem {
   name: string
   slug: string
-  /** Русские написания («Б Лаб», «Би Лаб») - видны под именем, по ним бренд и ищут. */
-  altNames: string[]
   /** Товаров бренда в каталоге сейчас (снятые не считаются). */
   productCount: number
 }

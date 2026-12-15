@@ -37,8 +37,8 @@ import * as styles from '@/styles/brands.css'
 
 /**
  * Страница бренда (`SEO_PLAN.md`, 3.2, минимальная версия): H1 «{Бренд} в
- * Бишкеке», русские написания видимой строкой, текст владельца, все товары
- * бренда, блок «Коротко о покупке» и крошки с `BreadcrumbList` + `ItemList`.
+ * Бишкеке», текст владельца, все товары бренда, блок «Коротко о покупке»,
+ * под ним русские написания видимой строкой, и крошки с `BreadcrumbList` + `ItemList`.
  *
  * Индексируется, только когда у бренда есть текст владельца и хотя бы два
  * товара (`isBrandIndexable`); иначе `noindex, follow` - страница открыта
@@ -191,12 +191,6 @@ const BrandPage: React.FC<IBrandPageProps> = ({ brand, products, categoryNames }
             <ClosedCycleNotice />
           </>
         }
-        /*
-          Русские написания - строкой прямо под H1: «B:Lab (Б Лаб, Би Лаб)».
-          По ним ищут (`SEO_PLAN.md`, 3.2), и стоять они должны в тексте
-          страницы, а не в мета-тегах.
-        */
-        summary={spelling ?? undefined}
       >
         {/*
           Текст владельца - простыми абзацами. Строка выводится как текст:
@@ -231,6 +225,17 @@ const BrandPage: React.FC<IBrandPageProps> = ({ brand, products, categoryNames }
         <div className={styles.facts}>
           <PurchaseFacts facts={BRAND_PURCHASE_FACTS} />
         </div>
+
+        {/*
+          Русские написания - последней мелкой строкой: «B:Lab (Б Лаб, Би Лаб)».
+          Покупателю они не нужны на виду, но по ним ищут (`SEO_PLAN.md`, 3.2),
+          поэтому стоят видимым текстом: скрытый поисковик считает уловкой.
+        */}
+        {spelling !== null && (
+          <Text tone="muted" size="xs">
+            {spelling}
+          </Text>
+        )}
       </CatalogTemplate>
     </SiteLayout>
   )
