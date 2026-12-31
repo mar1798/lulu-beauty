@@ -90,8 +90,8 @@ export const giftText = style({
   color: color.text('secondary'),
 })
 
-/** Имя выдавшего переносится: с `truncate` длинное имя распирает колонку. */
-export const granter = style({
+/** Название дизайна и имя выдавшего переносятся: с `truncate` длинные распирают колонку. */
+export const wrapped = style({
   font: font('12/18'),
   color: color.text('muted'),
   overflowWrap: 'anywhere',

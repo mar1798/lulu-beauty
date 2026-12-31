@@ -178,7 +178,7 @@ export const AdminIssuedCertificatesTable: FC<
                           />
                         </span>
                         {certificate.designName !== null && (
-                          <span className={styles.secondary}>{certificate.designName}</span>
+                          <span className={styles.wrapped}>{certificate.designName}</span>
                         )}
                       </div>
                     </td>
@@ -224,7 +224,7 @@ export const AdminIssuedCertificatesTable: FC<
                         <div className={styles.text}>
                           <span className={styles.giftText}>Выдан администратором</span>
                           {certificate.grantedBy !== null && (
-                            <span className={styles.granter}>{certificate.grantedBy.name}</span>
+                            <span className={styles.wrapped}>{certificate.grantedBy.name}</span>
                           )}
                           {certificate.grantNote !== null && (
                             <span className={styles.note}>{certificate.grantNote}</span>
