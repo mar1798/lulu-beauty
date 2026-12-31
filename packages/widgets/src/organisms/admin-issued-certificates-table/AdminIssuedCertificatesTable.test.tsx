@@ -2,10 +2,39 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AdminIssuedCertificatesTable, certificateActions } from '.'
-import { feedAdminIssuedCertificatesTable } from '../../stories/feed'
+import { feedAdminCertificate, feedAdminIssuedCertificatesTable } from '../../stories/feed'
 import { renderWidget } from '../../testing/render'
 
 describe('AdminIssuedCertificatesTable', () => {
+  it('у подарка - «Выдан администратором», кто выдал и заметка, а не «Заявку удалили»', () => {
+    renderWidget(<AdminIssuedCertificatesTable {...feedAdminIssuedCertificatesTable()} />)
+
+    const gift = screen.getAllByRole('row')[5]
+
+    expect(within(gift).getByText('Выдан администратором')).toBeInTheDocument()
+    expect(within(gift).getByText('Мээрим')).toBeInTheDocument()
+    expect(within(gift).getByText('Победитель розыгрыша в Instagram')).toBeInTheDocument()
+    expect(within(gift).queryByText('Заявку удалили')).toBeNull()
+  })
+
+  it('выдавшего и заметки может не быть', () => {
+    renderWidget(
+      <AdminIssuedCertificatesTable
+        {...feedAdminIssuedCertificatesTable()}
+        certificates={[feedAdminCertificate({ isGift: true, sourceOrderId: null })]}
+      />
+    )
+
+    expect(screen.getByText('Выдан администратором')).toBeInTheDocument()
+    expect(screen.queryByText('Заявку удалили')).toBeNull()
+  })
+
+  it('колонка получателя называется «Клиент»', () => {
+    renderWidget(<AdminIssuedCertificatesTable {...feedAdminIssuedCertificatesTable()} />)
+
+    expect(screen.getByRole('columnheader', { name: 'Клиент' })).toBeInTheDocument()
+  })
+
   it('рендерится с фикстурой из feed', () => {
     const { container } = renderWidget(
       <AdminIssuedCertificatesTable {...feedAdminIssuedCertificatesTable()} />

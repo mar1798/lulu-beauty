@@ -4107,6 +4107,10 @@ export interface IMyCertificate {
   /** Заявка, в которой куплен сертификат; `null`, если её удалили. */
   sourceOrderId: string | null
   uses: IMyCertificateUse[]
+  /** Выдан администратором в подарок, а не куплен по заявке. */
+  isGift: boolean
+  /** Текст администратора получателю; только у подарка и только если его написали. */
+  giftMessage: string | null
   /** У дизайна есть шаблон: `GET /me/certificates/{id}/pdf` отдаст файл. */
   pdfAvailable: boolean
 }
@@ -4279,9 +4283,19 @@ export interface IAdminCertificateBuyer {
   phone: string
 }
 
+/** Администратор, выдавший сертификат в подарок. */
+export interface IAdminCertificateGranter {
+  id: string
+  name: string
+}
+
 /** Строка реестра выпущенных сертификатов: `GET /admin/certificates`. */
 export interface IAdminCertificate extends IMyCertificate {
   buyer: IAdminCertificateBuyer | null
+  /** Заметка «За что» у подарка; клиенту не отдаётся. */
+  grantNote: string | null
+  /** Кто выдал подарок; `null` - не подарок или аккаунта выдавшего больше нет. */
+  grantedBy: IAdminCertificateGranter | null
 }
 
 /** Итог по всему реестру, а не по выбранным фильтрам. */
@@ -4323,6 +4337,36 @@ export interface IAdminCertificateExtendDialogProps {
   /** Почему не продлилось (ответ сервера): остаётся в окне. */
   error?: string | null
   onSubmit: () => void
+  onClose: () => void
+}
+
+/** Что окно выдачи сертификата отдаёт наружу; `requestId` добавляет сайт. */
+export interface IAdminCertificateGrantValues {
+  userId: string
+  designId: string
+  variantId: string
+  /** Последний день, `YYYY-MM-DD`. */
+  validUntil: string
+  /** Заметка «За что»; пустая - `null`. */
+  note: string | null
+  /** Сообщение получателю; пустое - `null`. */
+  message: string | null
+}
+
+export interface IAdminCertificateGrantDialogProps {
+  isOpen: boolean
+  /** Поиск и выбор получателя ведёт страница. */
+  customerSelect: ICustomerSelectProps
+  /** Дизайны сертификатов; `null` - ещё грузятся. Архивные окно не предлагает. */
+  designs: ICertificateDesign[] | null
+  /** Почему не загрузились дизайны. */
+  designsError?: string | null
+  /** Сегодня по магазину, `YYYY-MM-DD`: от него считаются границы и срок по умолчанию. */
+  today: string
+  isBusy?: boolean
+  /** Почему не выдался (ответ сервера): остаётся в окне, набранное не теряется. */
+  error?: string | null
+  onSubmit: (values: IAdminCertificateGrantValues) => void
   onClose: () => void
 }
 

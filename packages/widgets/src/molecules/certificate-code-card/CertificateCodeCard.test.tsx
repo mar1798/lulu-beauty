@@ -161,6 +161,42 @@ describe('CertificateCodeCard', () => {
   })
 })
 
+describe('CertificateCodeCard: подарок', () => {
+  const gift = { isGift: true, sourceOrderId: null, giftMessage: 'С днём рождения!' }
+
+  it('бейдж, текст администратора и подсказка «введите код» вместо «перешлите»', () => {
+    renderWidget(
+      <CertificateCodeCard {...feedCertificateCodeCard()} certificate={feedMyCertificate(gift)} />
+    )
+
+    expect(screen.getByText('Подарок')).toBeInTheDocument()
+    expect(screen.getByText('С днём рождения!')).toBeInTheDocument()
+    expect(
+      screen.getByText('Введите код в поле промокода при оформлении заявки.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Перешлите код/)).toBeNull()
+  })
+
+  it('у истёкшего подарка бейдж и текст остаются, подсказки нет', () => {
+    renderWidget(
+      <CertificateCodeCard
+        {...feedCertificateCodeCard()}
+        certificate={feedMyCertificate({ ...gift, state: 'EXPIRED' })}
+      />
+    )
+
+    expect(screen.getByText('Подарок')).toBeInTheDocument()
+    expect(screen.getByText('С днём рождения!')).toBeInTheDocument()
+    expect(screen.queryByText(/Введите код/)).toBeNull()
+  })
+
+  it('у купленного бейджа нет', () => {
+    renderWidget(<CertificateCodeCard {...feedCertificateCodeCard()} />)
+
+    expect(screen.queryByText('Подарок')).toBeNull()
+  })
+})
+
 describe('CertificateCodeCard: PDF', () => {
   it('«Скачать PDF» есть у действующего с шаблоном и отдаёт сертификат наружу', async () => {
     const onDownloadPdf = vi.fn()

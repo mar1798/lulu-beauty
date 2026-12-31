@@ -28,7 +28,7 @@ populated.
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/atoms`     | `Button`, `Input`, `Price`, `Badge`, `Chip`, `Select`, `Combobox`, `Tooltip`, `Skeleton`, `Appear`, `Reveal`, `Parallax`, `AppLink`, `AppImage`, `RichText`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `src/molecules` | `ProductCard`, `VariantSelector`, `QuantityStepper`, `SearchField`, `CustomerSelect`, `Pagination`, `OrderCard`, `OrderStatusBadge`, `DeadlineCountdown`, `Toast`, `EmptyState`, `FileDropzone`, `RichTextEditor`, `ActionMenu`, `PurchaseFacts`, `BrandIndex`, `CertificateCard` (gift-certificate design: face value as a radiogroup, sold-out values disabled), `AdminTabs` (link tabs of an admin section, `aria-current`), `AdminFaceValuesEditor` (gift-certificate face values as add/remove rows: saved ones are read-only), `CertificateTeaser` (the «Подарите сертификат» strip under the catalog's pagination; the whole strip is one link to `href`), `CertificateGuide` (the how-to under the designs on `/certificates`: sections with numbered `steps` and bulleted `points`, a centered `closing`; the copy comes from the site), `CartActionRow` (quantity + «в корзину» + a round second action; `isInCart` morphs the button into a circle — shared by `ProductDetails` and `CertificateDetails`) |
-| `src/organisms` | `Header`, `HeaderSearch`, `Footer`, `CartPanel`, `CheckoutForm`, `ProductGrid`, `ProductShelf`, `ProductDetails`, `OrderDetails`, `Modal`, `ConfirmDialog`, `ToastViewport`, `MobileMenu`, `TelegramLoginPanel`, `AdminOrdersTable`, `AdminMessageDialog`, `AdminOrderDialog`, `AdminOrderEditDialog`, `AdminOrderDiscountDialog`, `AdminProductsTable`, `AdminProductForm`, `AdminProductGallery`, `AdminCycleCalendar`, `AdminUsersTable`, `AdminImportPanel`, `AdminCategoriesPanel`, `AdminBrandsPanel`, `ProductPicker`, `PromoCarousel`, `AdminBannersBoard`, `AdminNewsBannerForm`, `PromotionDetails`, `AdminPromotionsTable`, `AdminPromotionForm`, `AdminPromoCodesTable`, `AdminPromoCodeForm`, `AdminCertificateDesignsTable`, `AdminCertificateDesignForm`, `AdminIssuedCertificatesTable`, `AdminCertificateExtendDialog`                                                                                                                                                                              |
+| `src/organisms` | `Header`, `HeaderSearch`, `Footer`, `CartPanel`, `CheckoutForm`, `ProductGrid`, `ProductShelf`, `ProductDetails`, `OrderDetails`, `Modal`, `ConfirmDialog`, `ToastViewport`, `MobileMenu`, `TelegramLoginPanel`, `AdminOrdersTable`, `AdminMessageDialog`, `AdminOrderDialog`, `AdminOrderEditDialog`, `AdminOrderDiscountDialog`, `AdminProductsTable`, `AdminProductForm`, `AdminProductGallery`, `AdminCycleCalendar`, `AdminUsersTable`, `AdminImportPanel`, `AdminCategoriesPanel`, `AdminBrandsPanel`, `ProductPicker`, `PromoCarousel`, `AdminBannersBoard`, `AdminNewsBannerForm`, `PromotionDetails`, `AdminPromotionsTable`, `AdminPromotionForm`, `AdminPromoCodesTable`, `AdminPromoCodeForm`, `AdminCertificateDesignsTable`, `AdminCertificateDesignForm`, `AdminIssuedCertificatesTable`, `AdminCertificateExtendDialog`, `AdminCertificateGrantDialog`                                                                                                                                               |
 | `src/templates` | `BaseLayout`, `AdminLayout`, `HomeTemplate`, `CatalogTemplate`, `ProductTemplate`, `CartTemplate`, `AccountTemplate`, `AuthTemplate`, `LegalTemplate`, `InfoTemplate`, `ErrorTemplate`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 Supporting directories:
@@ -163,11 +163,13 @@ Storefront:
   it gives, conditions, term, status badge (the status comes from the API; `EXPIRED` is
   computed there). A personal owner code (`isOwnerCode`) shows its own title without the «Акция»
   prefix and its `descriptionHtml` through `RichText`. No «Использовать» — the code is typed in at checkout or on the order. One per row.
-- `CertificateCodeCard` (molecule) — a bought gift certificate on «Промокоды», the same coupon as
+- `CertificateCodeCard` (molecule) — a gift certificate the customer holds on «Промокоды», the same coupon as
   `PromoCodeCard`: code with tap-to-copy, state badge (`Истёк`/`Отозван`/`Потрачен`; an active one
   reads «Действует»), design name, «Номинал», «Остаток», «Действует до DD.MM.YYYY», and a
   «История списаний» list (date, amount, `Зарезервировано`/`Оплачено`/`Возвращено`) only when
-  `uses` is non-empty. Copy and the «Перешлите код получателю…» hint exist only for `ACTIVE`.
+  `uses` is non-empty. Copy and the «Перешлите код получателю…» hint exist only for `ACTIVE`. A granted
+  one (`isGift`) adds a «Подарок» badge and the admin's `giftMessage` (line breaks kept), and its hint is
+  «Введите код в поле промокода при оформлении заявки».
   `buildOrderHref` may return `null` to leave a row without a link. Types `IMyCertificate`,
   `IMyCertificateUse`, `MyCertificateState`.
 - `CartPanel`, `CheckoutPanel`, `CheckoutForm` and `OrderDetails` got promotions, gifts and
@@ -202,12 +204,21 @@ Admin:
   mirrors `AdminProductsTable` (cards below `xl`); an archived row has no link or «Изменить», only
   «Восстановить». `AdminTabs` is the link-based tab strip of an admin section.
 - `AdminIssuedCertificatesTable` / `AdminCertificateExtendDialog` — the register of issued codes. The table
-  (cards below `xl`) shows code (monospace, copy `IconButton` to the page's `onCopy`), design, buyer, face
-  value, balance, valid until, a state `Badge` (always a word), the source order (`buildOrderHref`) and an
-  `ActionMenu` whose items follow `certificateActions(state)`: «Продлить» for ACTIVE/EXPIRED, «Отозвать» for
-  ACTIVE, no menu otherwise. The dialog takes the chosen day as a controlled `value` and `today` (so it is
-  testable); `extendDateError`, `maxExtendDate` (5 × 366 days minus one, mirroring the API's `MAX_EXTENSION`)
-  and `defaultExtendDate` are exported pure helpers. Neither knows about the API.
+  (cards below `xl`, narrower cell padding than the other tables: eight columns) shows code (monospace, copy
+  `IconButton` to the page's `onCopy`), design, «Клиент», face value, balance, valid until, a state `Badge`
+  (always a word), the source order (`buildOrderHref`; for a granted code «Выдан администратором», the
+  granter's name and the note instead) and an
+  `ActionMenu` whose items follow `certificateActions(state)`: «Продлить» and «Отозвать» for
+  ACTIVE/EXPIRED, no menu otherwise. The dialog takes the chosen day as a controlled `value` and `today` (so it is
+  testable); `extendDateError`, `maxExtendDate` (5 × 366 days minus one, mirroring the API's `MAX_EXTENSION`),
+  `defaultExtendDate` and `addMonths` are exported pure helpers. Neither knows about the API.
+- `AdminCertificateGrantDialog` — «Выдать сертификат»: `CustomerSelect` (the page drives it through
+  `customerSelect`), design and face value (archived designs are not offered, out-of-stock values are,
+  marked «(нет в наличии)»; changing the design resets the value), «Действует до» (today plus 3 months by
+  default, the bounds of the extend dialog), «За что» and «Сообщение получателю»
+  (`GRANT_TEXT_MAX_LENGTH`, 300). A recipient without `telegramLinked` gets a warning. The fields live in
+  the widget and reset only on opening, so a server `error` keeps what was typed; `isDismissable={false}`.
+  Submits `IAdminCertificateGrantValues`; the site adds `requestId`.
 - `AdminPromoCodesTable` — modelled on `AdminPromotionsTable` (same `ActionMenu`, cards below
   `xl`). Columns: the code (monospace, with a copy `IconButton` whose click
   goes to the page's `onCopy`: the widget knows nothing about the clipboard), name, «Кому» («Все»,

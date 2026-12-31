@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.catalog.models import Product
-from app.catalog.service import UNIQUE_VIOLATION
+from app.catalog.service import UNIQUE_VIOLATION, ProductService
 from app.certificates.codes import (
     fold_code_chars,
     generate_certificate_code,
@@ -124,8 +124,25 @@ class CertificateRevokedError(Exception):
     """A revoked certificate cannot be given a new validity."""
 
 
+class CertificateRecipientNotFoundError(Exception):
+    """The person to grant a certificate to does not exist, or their account is erased."""
+
+
+class CertificateFaceValueNotFoundError(Exception):
+    """The variant is not a live face value of the chosen design."""
+
+
 # The farthest an admin may push a validity: a typo (2062) is not a certificate.
 MAX_EXTENSION = timedelta(days=5 * 366)
+
+
+def chosen_valid_until(last_day: date, now: datetime) -> datetime:
+    """The `valid_until` of a certificate whose last day an admin picked: the end of that shop
+    day. `CertificateValidUntilError` for a day already over or past `MAX_EXTENSION`."""
+    until = end_of_shop_day(last_day)
+    if until <= now or until > now + MAX_EXTENSION:
+        raise CertificateValidUntilError
+    return until
 
 
 class CertificatesService:
@@ -301,6 +318,100 @@ class CertificatesService:
             issued.extend(created)
         return issued
 
+    # --- Granting -------------------------------------------------------------------------
+
+    async def grant(
+        self,
+        *,
+        request_id: uuid.UUID,
+        granted_by_id: uuid.UUID,
+        user_id: uuid.UUID,
+        design_id: uuid.UUID,
+        variant_id: uuid.UUID,
+        last_day: date,
+        note: str | None = None,
+        message: str | None = None,
+    ) -> tuple[GiftCertificate, bool]:
+        """A new code an admin gives to a customer: no order, no payment.
+
+        Valid from now through the end of `last_day` (shop time). Any live design and face
+        value will do, out of stock included. Idempotent by `request_id`: a repeat returns
+        the certificate the first request made, and False for "created" so the caller does
+        not announce it twice. The recipient's row is locked, so an erasure of the account
+        either sees the new certificate (and clears its texts) or is seen here.
+
+        Raises:
+            CertificateRecipientNotFoundError: no such user, or the account is erased.
+            ProductNotFoundError: no such design, or it is archived.
+            ProductKindMismatchError: the product is goods, not a certificate design.
+            CertificateFaceValueNotFoundError: not a live face value of the design.
+            CertificateValidUntilError: see `chosen_valid_until`.
+        """
+        granted = await self._granted(request_id)
+        if granted is not None:
+            return granted, False
+
+        # NO KEY UPDATE, not UPDATE: it still queues with an erasure, but lets through the
+        # KEY SHARE that the deferred granted_by_id check takes at commit. Two admins
+        # granting to each other would otherwise deadlock.
+        recipient = await self._session.scalar(
+            select(User.id)
+            .where(User.id == user_id, User.deleted_at.is_(None))
+            .with_for_update(key_share=True)
+        )
+        if recipient is None:
+            raise CertificateRecipientNotFoundError
+        design = await ProductService(self._session).get_certificate(design_id)
+        face_value_cents = next(
+            (v.face_value_cents for v in design.live_variants if v.id == variant_id), None
+        )
+        if face_value_cents is None:
+            raise CertificateFaceValueNotFoundError
+        now = datetime.now(UTC)
+        valid_until = chosen_valid_until(last_day, now)
+
+        for _ in range(_ISSUE_ATTEMPTS):
+            code = await self._free_code()
+            if code is None:
+                break
+            certificate = GiftCertificate(
+                id=uuid.uuid4(),
+                code=code,
+                product_id=design.id,
+                variant_id=variant_id,
+                unit_index=0,
+                buyer_id=user_id,
+                face_value_cents=face_value_cents,
+                valid_from=now,
+                valid_until=valid_until,
+                status=GiftCertificateStatus.ACTIVE,
+                request_id=request_id,
+                granted_by_id=granted_by_id,
+                grant_note=note,
+                gift_message=message,
+            )
+            try:
+                async with self._session.begin_nested():
+                    self._session.add(certificate)
+                    await self._session.flush()
+            except IntegrityError as error:
+                if getattr(error.orig, "sqlstate", None) != UNIQUE_VIOLATION:
+                    raise
+                # Either a parallel request with this `request_id` got there first, or the
+                # code string was taken in between.
+                granted = await self._granted(request_id)
+                if granted is not None:
+                    return granted, False
+                continue
+            return certificate, True
+        raise RuntimeError(f"no free certificate code for grant request {request_id}")
+
+    async def _granted(self, request_id: uuid.UUID) -> GiftCertificate | None:
+        certificate: GiftCertificate | None = await self._session.scalar(
+            select(GiftCertificate).where(GiftCertificate.request_id == request_id)
+        )
+        return certificate
+
     async def _free_code(self) -> str | None:
         for _ in range(_ISSUE_ATTEMPTS):
             code = generate_certificate_code()
@@ -381,11 +492,7 @@ class CertificatesService:
         """
         if certificate.status is GiftCertificateStatus.REVOKED:
             raise CertificateRevokedError
-        now = datetime.now(UTC)
-        until = end_of_shop_day(last_day)
-        if until <= now or until > now + MAX_EXTENSION:
-            raise CertificateValidUntilError
-        certificate.valid_until = until
+        certificate.valid_until = chosen_valid_until(last_day, datetime.now(UTC))
         certificate.reminded_at = None
         await self._session.flush()
 
@@ -599,8 +706,8 @@ class CertificatesService:
         return certificate
 
     async def list_for_buyer(self, user_id: uuid.UUID) -> list[GiftCertificate]:
-        """Everything the customer bought, newest first (revoked ones included); the units of
-        one order come out in unit order (0, 1, 2)."""
+        """Everything the customer holds, bought or granted, newest first (revoked ones
+        included); the units of one order come out in unit order (0, 1, 2)."""
         rows = await self._session.scalars(
             select(GiftCertificate)
             .where(GiftCertificate.buyer_id == user_id)
@@ -710,9 +817,10 @@ class CertificatesService:
         ).one()
         return int(row[0]), int(row[1])
 
-    async def buyers(self, certificates: list[GiftCertificate]) -> dict[uuid.UUID, User]:
-        """The buyers of the given certificates by user id (erased accounts included)."""
-        ids = {c.buyer_id for c in certificates if c.buyer_id is not None}
+    async def people(self, certificates: list[GiftCertificate]) -> dict[uuid.UUID, User]:
+        """The buyers and granting admins of the given certificates by user id (erased
+        accounts included), in one query."""
+        ids = {i for c in certificates for i in (c.buyer_id, c.granted_by_id) if i is not None}
         if not ids:
             return {}
         rows = await self._session.scalars(select(User).where(User.id.in_(ids)))

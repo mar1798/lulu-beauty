@@ -20,7 +20,8 @@ import * as styles from './AdminIssuedCertificatesTable.css'
 
 /**
  * Реестр выпущенных сертификатов в админке: код с кнопкой «Скопировать»,
- * дизайн, покупатель, номинал, остаток, срок, состояние, заявка и меню «⋯».
+ * дизайн, клиент, номинал, остаток, срок, состояние, заявка и меню «⋯». У подарка
+ * вместо заявки - «Выдан администратором», кто выдал и заметка.
  *
  * Устроен как `AdminCertificateDesignsTable`: настоящая `<table>`, ниже `xl`
  * строки раскладываются в карточки. Состояние приходит с сервера (`EXPIRED` и
@@ -115,7 +116,7 @@ export const AdminIssuedCertificatesTable: FC<
               Код
             </th>
             <th className={styles.headCell} scope="col" role="columnheader">
-              Покупатель
+              Клиент
             </th>
             <th className={styles.headCell} scope="col" role="columnheader">
               Номинал
@@ -177,12 +178,12 @@ export const AdminIssuedCertificatesTable: FC<
                           />
                         </span>
                         {certificate.designName !== null && (
-                          <span className={styles.secondary}>{certificate.designName}</span>
+                          <span className={styles.wrapped}>{certificate.designName}</span>
                         )}
                       </div>
                     </td>
 
-                    <td className={styles.cell} role="cell" data-label="Покупатель">
+                    <td className={styles.cell} role="cell" data-label="Клиент">
                       {certificate.buyer === null ? (
                         <span className={styles.secondary}>Аккаунт удалён</span>
                       ) : (
@@ -219,7 +220,17 @@ export const AdminIssuedCertificatesTable: FC<
                     </td>
 
                     <td className={styles.cell} role="cell" data-label="Заявка">
-                      {certificate.sourceOrderId === null ? (
+                      {certificate.isGift ? (
+                        <div className={styles.text}>
+                          <span className={styles.giftText}>Выдан администратором</span>
+                          {certificate.grantedBy !== null && (
+                            <span className={styles.wrapped}>{certificate.grantedBy.name}</span>
+                          )}
+                          {certificate.grantNote !== null && (
+                            <span className={styles.note}>{certificate.grantNote}</span>
+                          )}
+                        </div>
+                      ) : certificate.sourceOrderId === null ? (
                         <span className={styles.secondary}>Заявку удалили</span>
                       ) : orderHref === null ? (
                         <span className={styles.amount}>

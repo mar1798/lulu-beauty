@@ -1,11 +1,12 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUser, get_current_user, require_admin
+from app.catalog.service import ProductKindMismatchError, ProductNotFoundError
 from app.certificates.models import GiftCertificate
 from app.certificates.pdf_service import build_pdf_for, designs_with_template
 from app.certificates.schemas import (
@@ -14,19 +15,24 @@ from app.certificates.schemas import (
     AdminCertificatesSummary,
     CertificateBuyer,
     CertificateExtendRequest,
+    CertificateGranter,
+    CertificateGrantRequest,
     CertificateResponse,
     CertificateRevokeRequest,
     CertificateState,
     certificate_response,
 )
 from app.certificates.service import (
+    CertificateFaceValueNotFoundError,
     CertificatePartiallyUsedError,
+    CertificateRecipientNotFoundError,
     CertificateReservedError,
     CertificateRevokedError,
     CertificatesService,
     CertificateValidUntilError,
 )
 from app.db import get_session
+from app.telegram.notify import notify_certificates_issued
 
 router = APIRouter(tags=["certificates"])
 admin_router = APIRouter(tags=["admin-certificates"])
@@ -37,7 +43,7 @@ async def list_my_certificates(
     session: AsyncSession = Depends(get_session),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> list[CertificateResponse]:
-    """Every gift certificate the customer bought, newest first.
+    """Every gift certificate the customer holds, bought or granted, newest first.
 
     Revoked and expired ones included: the page shows why a code stopped working, and
     `state` says which is which (the client may group by it). Only the caller's own
@@ -103,7 +109,7 @@ async def _admin_rows(
     names = await service.design_names({c.product_id for c in certificates if c.product_id})
     balances = await service.balances(certificates)
     uses = await service.uses_for([c.id for c in certificates], viewer_id=None)
-    buyers = await service.buyers(certificates)
+    people = await service.people(certificates)
     rows = []
     for certificate in certificates:
         base = certificate_response(
@@ -113,13 +119,20 @@ async def _admin_rows(
             uses=uses[certificate.id],
             now=now,
         )
-        buyer = buyers.get(certificate.buyer_id) if certificate.buyer_id else None
+        buyer = people.get(certificate.buyer_id) if certificate.buyer_id else None
+        granter = people.get(certificate.granted_by_id) if certificate.granted_by_id else None
         rows.append(
             AdminCertificateResponse(
                 **base.model_dump(),
                 buyer=(
                     CertificateBuyer(id=buyer.id, name=buyer.name, phone=buyer.phone)
                     if buyer is not None
+                    else None
+                ),
+                grant_note=certificate.grant_note,
+                granted_by=(
+                    CertificateGranter(id=granter.id, name=granter.name)
+                    if granter is not None
                     else None
                 ),
             )
@@ -173,6 +186,63 @@ async def list_certificates_admin(
             active_count=active_count, outstanding_cents=outstanding_cents
         ),
     )
+
+
+@admin_router.post(
+    "/admin/certificates",
+    response_model=AdminCertificateResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={status.HTTP_200_OK: {"model": AdminCertificateResponse}},
+)
+async def grant_certificate_admin(
+    body: CertificateGrantRequest,
+    background_tasks: BackgroundTasks,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    admin: CurrentUser = Depends(require_admin),
+) -> AdminCertificateResponse:
+    """Gives a customer a new code: no order, no payment (see `CertificatesService.grant`).
+
+    201 and a bot message to the recipient for a new code; a repeat of the same
+    `requestId` answers 200 with that code, whatever else the body says, and sends nothing.
+
+    404 `user_not_found` (unknown or erased), `product_not_found` (no such design, or
+    archived), `certificate_face_value_not_found`; 409 `product_kind_mismatch`; 422
+    `certificate_valid_until_invalid`.
+    """
+    service = CertificatesService(session)
+    try:
+        certificate, created = await service.grant(
+            request_id=body.request_id,
+            granted_by_id=admin.id,
+            user_id=body.user_id,
+            design_id=body.design_id,
+            variant_id=body.variant_id,
+            last_day=body.valid_until,
+            note=body.note,
+            message=body.message,
+        )
+    except CertificateRecipientNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "user_not_found") from error
+    except ProductNotFoundError as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "product_not_found") from error
+    except ProductKindMismatchError as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "product_kind_mismatch") from error
+    except CertificateFaceValueNotFoundError as error:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "certificate_face_value_not_found"
+        ) from error
+    except CertificateValidUntilError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "certificate_valid_until_invalid"
+        ) from error
+    row = (await _admin_rows(service, [certificate], datetime.now(UTC)))[0]
+    await session.commit()
+    if created:
+        background_tasks.add_task(notify_certificates_issued, [certificate.id])
+    else:
+        response.status_code = status.HTTP_200_OK
+    return row
 
 
 @admin_router.post(

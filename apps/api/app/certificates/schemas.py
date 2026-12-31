@@ -4,8 +4,14 @@ import enum
 import uuid
 from datetime import date, datetime
 
+from pydantic import ValidationInfo, field_validator
+
 from app.certificates.models import GiftCertificate, GiftCertificateStatus
 from app.common.schemas import CamelModel, PageResponse
+from app.common.text import multi_line, single_line
+
+# The width of `grant_note` and `gift_message`.
+MAX_GRANT_TEXT_LENGTH = 300
 
 
 class CertificateState(enum.StrEnum):
@@ -67,6 +73,10 @@ class CertificateResponse(CamelModel):
     uses: list[CertificateUseResponse]
     # Whether `GET /me/certificates/{id}/pdf` has a file to give: the design has a template.
     pdf_available: bool = False
+    # Granted by an admin rather than bought: no order stands behind it.
+    is_gift: bool = False
+    # The admin's words to the recipient of a gift. The admin-only note is not here.
+    gift_message: str | None = None
     created_at: datetime
 
 
@@ -104,6 +114,8 @@ def certificate_response(
         source_order_id=certificate.source_order_id,
         uses=uses,
         pdf_available=pdf_available,
+        is_gift=certificate.request_id is not None,
+        gift_message=certificate.gift_message,
         created_at=certificate.created_at,
     )
 
@@ -116,6 +128,13 @@ class CertificateBuyer(CamelModel):
     phone: str
 
 
+class CertificateGranter(CamelModel):
+    """The admin who granted a gift certificate."""
+
+    id: uuid.UUID
+    name: str
+
+
 class AdminCertificateResponse(CertificateResponse):
     """A row of the owner's register: the buyer's own fields plus who the buyer is.
 
@@ -124,6 +143,9 @@ class AdminCertificateResponse(CertificateResponse):
     """
 
     buyer: CertificateBuyer | None
+    # Both null unless the certificate was granted by hand.
+    grant_note: str | None
+    granted_by: CertificateGranter | None
 
 
 class AdminCertificatesSummary(CamelModel):
@@ -146,3 +168,30 @@ class CertificateRevokeRequest(CamelModel):
 class CertificateExtendRequest(CamelModel):
     # The last day it works, in shop time (the end of that day).
     valid_until: date
+
+
+class CertificateGrantRequest(CamelModel):
+    """`POST /admin/certificates`: a new code given to a customer, with no order behind it."""
+
+    # The draft key, like the one of an order placed for a customer: a repeat issues nothing.
+    request_id: uuid.UUID
+    user_id: uuid.UUID
+    design_id: uuid.UUID
+    variant_id: uuid.UUID
+    # The last day it works, in shop time (the end of that day).
+    valid_until: date
+    # For the admin register only.
+    note: str | None = None
+    # To the recipient.
+    message: str | None = None
+
+    # Cleaned first, measured after: blank is "none", and padding does not eat the limit.
+    @field_validator("note", "message")
+    @classmethod
+    def _optional_text(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None:
+            return None
+        clean = single_line(value) if info.field_name == "note" else multi_line(value)
+        if len(clean) > MAX_GRANT_TEXT_LENGTH:
+            raise ValueError(f"не длиннее {MAX_GRANT_TEXT_LENGTH} символов")
+        return clean or None

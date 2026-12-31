@@ -1491,13 +1491,57 @@ def certificates_issued(
     return _chunk_messages(first_header, next_header, blocks, footer_lines)
 
 
+_MONTHS_GENITIVE = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
+
+def _format_day_in_words(moment: datetime) -> str:
+    """A date in the shop's timezone with the month spelled out: "30 марта 2027"."""
+    try:
+        local = moment.astimezone(ZoneInfo(settings.cycle_timezone))
+    except (ZoneInfoNotFoundError, ValueError):
+        local = moment
+    return f"{local.day} {_MONTHS_GENITIVE[local.month - 1]} {local.year}"
+
+
+def certificate_granted(certificate: GiftCertificate) -> str:
+    """A certificate an admin gave as a gift, told to its recipient: HTML, tap-to-copy.
+
+    The admin's words (`gift_message`), when there are any, are quoted and escaped. Unlike
+    `certificates_issued` the code is the reader's own to use, not to pass on.
+    """
+    lines = ["🎁 Вам подарили сертификат Sululu"]
+    if certificate.gift_message:
+        lines.append(f"«{html.escape(certificate.gift_message)}»")
+    lines += [
+        f"Код: <code>{html.escape(certificate.code)}</code>",
+        f"Номинал: {format_price(certificate.face_value_cents)}",
+        f"Действует до {_format_day_in_words(certificate.valid_until)}",
+        "Введите код в поле промокода при оформлении заявки.",
+    ]
+    return "\n".join(lines)
+
+
 def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -> list[str]:
     """The buyer's codes that run out soon, with what is left on each: HTML, tap-to-copy.
 
     Takes (certificate, balance in cents) pairs, soonest first, all of one buyer. One block
     per code; like `certificates_issued` the result is a list of texts to send in order
     (the first with the header, later ones «(продолжение)», the warning closing the last),
-    and a block is never cut.
+    and a block is never cut. Codes an admin granted are the reader's own, so with nothing
+    but those the line about reminding the recipient is left out.
     """
     many = len(certificates) > 1
     first_header = f"⏳ {'Скоро истекают сертификаты' if many else 'Скоро истекает сертификат'}"
@@ -1513,10 +1557,9 @@ def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -
         )
         for certificate, balance in certificates
     ]
-    footer_lines = [
-        "Успейте использовать - после этой даты код не примут.",
-        "Если код уже подарен - напомните получателю.",
-    ]
+    footer_lines = ["Успейте использовать - после этой даты код не примут."]
+    if any(certificate.request_id is None for certificate, _ in certificates):
+        footer_lines.append("Если код уже подарен - напомните получателю.")
     return _chunk_messages(first_header, next_header, blocks, footer_lines)
 
 

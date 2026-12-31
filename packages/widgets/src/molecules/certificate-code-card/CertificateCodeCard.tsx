@@ -23,7 +23,8 @@ import * as styles from './CertificateCodeCard.css'
  * Состояние приходит с сервера (`EXPIRED` и `SPENT` он считает на момент ответа), здесь
  * только подпись и тон. Копировать есть смысл у действующего: у истёкшего, отозванного
  * и потраченного кнопки нет, карточка приглушена. Подсказка «перешлите код» - тоже
- * только у действующего, как и «Скачать PDF» (печатная копия; кнопка только у дизайна с шаблоном, `pdfAvailable`). Строка списания ведёт к заявке, только если она своя (`isOwnOrder`) и сайт знает её адрес.
+ * только у действующего (у подарка - «введите код», и на карточке бейдж «Подарок» с текстом
+ * администратора), как и «Скачать PDF» (печатная копия; кнопка только у дизайна с шаблоном, `pdfAvailable`). Строка списания ведёт к заявке, только если она своя (`isOwnOrder`) и сайт знает её адрес.
  */
 
 const STATE_LABELS: Record<Exclude<MyCertificateState, 'ACTIVE'>, string> = {
@@ -98,10 +99,16 @@ export const CertificateCodeCard: FC<ICertificateCodeCardProps & IBasicStyling> 
             </Badge>
           )}
 
+          {certificate.isGift && <Badge tone="brand">Подарок</Badge>}
+
           {certificate.designName !== null && (
             <span className={styles.design}>{certificate.designName}</span>
           )}
         </div>
+
+        {certificate.isGift && certificate.giftMessage !== null && (
+          <p className={styles.message}>{certificate.giftMessage}</p>
+        )}
 
         <dl className={styles.facts}>
           <div className={styles.fact}>
@@ -124,7 +131,9 @@ export const CertificateCodeCard: FC<ICertificateCodeCardProps & IBasicStyling> 
 
         {isActive && (
           <p className={styles.hint}>
-            Перешлите код получателю - его вводят в поле промокода при оформлении заявки.
+            {certificate.isGift
+              ? 'Введите код в поле промокода при оформлении заявки.'
+              : 'Перешлите код получателю - его вводят в поле промокода при оформлении заявки.'}
           </p>
         )}
 

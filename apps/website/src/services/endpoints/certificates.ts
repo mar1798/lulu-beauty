@@ -1,5 +1,6 @@
 import type {
   IAdminCertificate,
+  IAdminCertificateGrantValues,
   IAdminCertificatePage,
   MyCertificateState,
   ICertificateDesign,
@@ -25,8 +26,8 @@ import { api, download, type IDownload } from '../api'
 export const listCertificates = (): Promise<IPublicCertificate[]> => api.get('/certificates')
 
 /**
- * Сертификаты, купленные покупателем: действующие, потраченные, истёкшие и отозванные,
- * новые выше. Нужен вход; от переключателя витрины не зависит.
+ * Сертификаты покупателя, купленные и подаренные магазином: действующие, потраченные,
+ * истёкшие и отозванные, новые выше. Нужен вход; от переключателя витрины не зависит.
  */
 export const listMyCertificates = (): Promise<IMyCertificate[]> => api.get('/me/certificates')
 
@@ -84,6 +85,14 @@ export const listAdminCertificates = (
       pageSize: params.pageSize,
     },
   })
+
+/**
+ * Выдать новый код в подарок, без заявки. Повтор с тем же `requestId` вернёт уже
+ * выданный сертификат, что бы ни было в остальных полях.
+ */
+export const grantCertificate = (
+  payload: IAdminCertificateGrantValues & { requestId: string }
+): Promise<IAdminCertificate> => api.post('/admin/certificates', { body: payload })
 
 /**
  * Отозвать. Идемпотентно. Частично потраченный бэкенд отзывает только с `remainder`:

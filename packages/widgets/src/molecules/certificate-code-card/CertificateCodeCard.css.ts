@@ -172,6 +172,18 @@ export const hint = style({
   color: color.text('secondary'),
 })
 
+/** Текст администратора к подарку: переносы строк сохраняются. */
+export const message = style({
+  margin: 0,
+  padding: `${vars.space.sm} ${vars.space.md}`,
+  borderRadius: vars.radius.md,
+  backgroundColor: color.surface('sunken'),
+  font: font('14/20'),
+  color: color.text('primary'),
+  whiteSpace: 'pre-line',
+  overflowWrap: 'anywhere',
+})
+
 /** Блок истории: заголовок и список друг под другом. */
 export const usesBlock = style({
   ...flexColumn(8),

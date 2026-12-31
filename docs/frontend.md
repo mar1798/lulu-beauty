@@ -318,7 +318,8 @@ Rules: [domain.md](domain.md#promotions). The site side:
   Below them, a section «Подарочные сертификаты» with the buyer's certificates (`GET /me/certificates`,
   key `myCertificatesKey(userId)`, `listMyCertificates` in `endpoints/certificates.ts`) as
   `CertificateCodeCard`s, same copy handler and toast. It renders only when the list is non-empty (or its
-  load failed: an `Alert` with «Повторить» inside the section, scope `certificates.load`), so a customer
+  load failed: an `Alert` with «Повторить» inside the section, scope `certificates.load`; codes an admin
+  granted to the customer are in the same list, `isGift`), so a customer
   without certificates sees the page unchanged; the two section headings appear only when both sections
   do, and the «Промокодов пока нет» empty state shows only when there are neither codes nor certificates.
   A use's order is linked only when the API marks it `isOwnOrder` and sends an `orderId` (a recipient may have
@@ -446,8 +447,15 @@ for the cart's promotions.
   card; reloaded on every open, paged by 20 and back to page 1 each time.
   `usePromoCodeParticipants` is the same for a promo code, on the same dialog.
 - `useCustomerSearch(isActive)` (admin) — the debounced customer search behind `CustomerSelect`
-  (`props`, `reset`), shared by the «Новая заявка» dialog (`useAdminOrderDraft`) and the promo
-  code form.
+  (`props`, `reset`), shared by the «Новая заявка» dialog (`useAdminOrderDraft`), the promo
+  code form and the grant dialog (`useCertificateGrant`).
+- `useCertificateGrant` (admin) — the «Выдать сертификат» dialog (`AdminCertificateGrantDialog`,
+  see [Gift certificates](#gift-certificates)): `open` and the dialog's whole `dialog` props; the
+  form fields live in the widget. The `requestId` (`randomUuid`) is made on each opening and lives
+  until success, like the order draft's, so the toast is built from the server's answer (a repeat
+  answers with the first grant). Designs (`listCertificateDesigns()`) load while the dialog is
+  open and are re-read when the server refuses a design or face value. While the request is in
+  flight the dialog does not close and a second submit is ignored.
 - `useAdminOrderEdit` (admin) — the «Изменить заявку» dialog (`AdminOrderEditDialog`); the pure
   parts (`isFrozenItem`, `lineOf`, `linesOf`, `editRequestItems`) are in `utils/adminOrderEdit.ts`.
   On a **paid** order (`paidAt` set) a certificate line is **frozen** (`isFrozen` on the line): no
@@ -520,8 +528,13 @@ The sitemap and `llms.txt` list `/certificates` once there is at least one desig
 (`GET /admin/certificates`, `listAdminCertificates`, key `adminCertificatesKey(state, buyer, code, page)`,
 `isAdminCertificatesKey` to re-read every page and the summary after an action). Filters live in the URL like
 the users list: `state` (`enumParam`: Все / Действуют / Истекли / Отозваны / Потрачены), `code` and `buyer`
-(`useQueryTextInput`, debounced, each resets `page`), `page` (20 per page, `useClampedPage`). The header badges
-show the register-wide `summary` («Всего действующих: N», «Общий остаток: X сом»), not the filtered one. The code and buyer fields are capped (64 / 255 characters), and a failed list load shows «Повторить» in the alert; a stale action error is cleared when the filters or page change, a new action starts or an extend succeeds.
+(`useQueryTextInput`, debounced, each resets `page`), `page` (20 per page, `useClampedPage`). The header action is
+«Выдать сертификат» (`useCertificateGrant`); success closes the dialog, toasts the code, the recipient
+and the face value, and re-reads every register page. An error stays in the dialog (scope
+`admin.certificate.grant` in `apiErrors.ts`) with what was typed. The badges under the tabs
+show the register-wide `summary` («Всего действующих: N», «Общий остаток: X сом»), not the filtered one;
+they are not in the header's `actions`, which does not shrink and made the page scroll sideways. A granted row shows
+«Выдан администратором», who granted it and the note where the source order would be. The code and buyer fields are capped (64 / 255 characters), and a failed list load shows «Повторить» in the alert; a stale action error is cleared when the filters or page change, a new action starts or an extend succeeds.
 `AdminIssuedCertificatesTable` rows: «Продлить» for an active or expired code, «Отозвать» for an active or expired one (the backend allows it);
 revoked and spent rows have no menu. «Отозвать» asks `useConfirm`; on `409 certificate_partially_used` it asks
 a second time «Отозвать остаток?» (the balance burns, spent money stays in the orders) and repeats with
@@ -534,7 +547,7 @@ day is valid through its end in shop time, the past and more than five years ahe
 Data layer: `services/endpoints/certificates.ts` holds the public `listCertificates`
 (`GET /certificates`, key `certificatesKey`) and the owner's design calls
 (`listCertificateDesigns(includeDeleted)`, `getCertificateDesign`, create/update/archive) and the register
-calls `listAdminCertificates`, `revokeCertificate(id, remainder)`, `extendCertificate(id, validUntil)`. SWR keys:
+calls `listAdminCertificates`, `grantCertificate`, `revokeCertificate(id, remainder)`, `extendCertificate(id, validUntil)`. SWR keys:
 `adminCertificateDesignsKey(includeDeleted)` with `isAdminCertificateDesignsKey` for invalidating
 both variants, and `adminCertificateDesignKey(id)`. A design is a product, so its photos go through
 the product image endpoints in `endpoints/admin.ts` (`uploadProductImage`, `arrangeProductImages`,

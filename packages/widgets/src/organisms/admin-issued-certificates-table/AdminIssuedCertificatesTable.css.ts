@@ -1,5 +1,5 @@
 import { style } from '@vanilla-extract/css'
-import { color, font, media, transition } from '../../styling/lib'
+import { color, font, media, rem, transition } from '../../styling/lib'
 import { flexColumn, flexRow, focusVisibleRing, truncate } from '../../styling/mixin'
 import {
   tableCardActionsCell,
@@ -25,13 +25,25 @@ export const body = style(tableCardBody(CARD_UNTIL))
 
 export const row = style(tableCardRow(CARD_UNTIL))
 
-export const headCell = style(tableHeadCell())
+/** Восемь колонок рядом с сайдбаром: с обычными полями меню «⋯» уезжает за край. */
+const CELL_PADDING = rem(10)
 
-export const headActionsCell = style([tableHeadCell(), { textAlign: 'right' }])
+/**
+ * Узкие поля ячейки в табличном режиме. Объект, а не отдельный класс: `style([...])`
+ * сливает объекты в одно правило, а класс, объявленный раньше, проиграл бы полям из миксина.
+ */
+const tightCell = media({ [CARD_UNTIL]: { paddingInline: CELL_PADDING } })
 
-export const cell = style(tableCardCell(CARD_UNTIL))
+export const headCell = style([tableHeadCell(), { paddingInline: CELL_PADDING }])
 
-export const actionsCell = style(tableCardActionsCell(CARD_UNTIL))
+export const headActionsCell = style([
+  tableHeadCell(),
+  { textAlign: 'right', paddingInline: CELL_PADDING },
+])
+
+export const cell = style([tableCardCell(CARD_UNTIL), tightCell])
+
+export const actionsCell = style([tableCardActionsCell(CARD_UNTIL), tightCell])
 
 /** Неактивная строка приглушена цветом кода, а не прозрачностью (она роняет контраст текста). */
 export const inactiveRow = style({})
@@ -70,6 +82,30 @@ export const secondary = style({
   ...truncate(),
   font: font('12/18'),
   color: color.text('muted'),
+})
+
+/** Пометка подарка переносится, а не обрезается: колонка узкая. */
+export const giftText = style({
+  font: font('14/20'),
+  color: color.text('secondary'),
+})
+
+/** Название дизайна и имя выдавшего переносятся: с `truncate` длинные распирают колонку. */
+export const wrapped = style({
+  font: font('12/18'),
+  color: color.text('muted'),
+  overflowWrap: 'anywhere',
+})
+
+/** Заметка «За что» - до 300 символов, читается целиком и переносится. */
+export const note = style({
+  font: font('12/18'),
+  color: color.text('muted'),
+  whiteSpace: 'pre-line',
+  overflowWrap: 'anywhere',
+  ...media({
+    [CARD_UNTIL]: { maxWidth: rem(240) },
+  }),
 })
 
 export const amount = style({

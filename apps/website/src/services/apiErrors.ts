@@ -72,6 +72,7 @@ export type ErrorScope =
   | 'admin.certificates.register'
   | 'admin.certificate.revoke'
   | 'admin.certificate.extend'
+  | 'admin.certificate.grant'
   | 'admin.certificate.create'
   | 'admin.certificate.update'
   | 'admin.certificate.delete'
@@ -723,6 +724,14 @@ const SCOPED: Partial<Record<ErrorScope, Record<string, string>>> = {
     certificate_valid_until_invalid:
       'Эта дата не подходит: выберите день от сегодняшнего и не позже чем через пять лет.',
   },
+  'admin.certificate.grant': {
+    user_not_found: 'Клиент удалил аккаунт - выберите другого',
+    product_not_found: 'Этот дизайн убрали в архив - выберите другой',
+    product_kind_mismatch: 'Это обычный товар, а не дизайн сертификата - выберите дизайн заново',
+    certificate_face_value_not_found: 'Этого номинала у дизайна больше нет - выберите другой',
+    certificate_valid_until_invalid:
+      'Эта дата не подходит: выберите день от сегодняшнего и не позже чем через пять лет.',
+  },
   'admin.certificate.create': {
     slug_already_exists: 'Страница с таким адресом (slug) уже есть. Измените slug.',
     slug_in_history:
@@ -922,6 +931,7 @@ const SCOPE_FALLBACKS: Record<ErrorScope, string> = {
   'admin.certificates.register': 'Не удалось загрузить выпущенные сертификаты',
   'admin.certificate.revoke': 'Не удалось отозвать сертификат',
   'admin.certificate.extend': 'Не удалось продлить сертификат',
+  'admin.certificate.grant': 'Не удалось выдать сертификат',
   'admin.certificate.create': 'Не удалось создать дизайн сертификата',
   'admin.certificate.update': 'Не удалось сохранить дизайн сертификата',
   'admin.certificate.delete': 'Не удалось убрать дизайн сертификата в архив',

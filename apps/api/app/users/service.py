@@ -2,13 +2,14 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import case, delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.auth.models import ADMIN_ROLES, RefreshToken, Role, TelegramAuthSession, User
 from app.auth.service import AuthService
 from app.cart.models import Cart
+from app.certificates.models import GiftCertificate
 from app.certificates.redemption import CertificateRedemptionService
 from app.orders.models import Order, OrderStatus
 from app.promotions.orders import OrderPromotionsService
@@ -308,5 +309,21 @@ class UsersService:
         user.telegram_chat_id = None
         user.deleted_at = datetime.now(UTC)
         await self._session.flush()
+
+        # What an admin wrote on a granted certificate may name the person; the codes stay.
+        # After the flush above on purpose: the user row is locked by now, so a grant running
+        # at the same moment (`CertificatesService.grant` locks it) has either committed and
+        # is seen here, or finds the account erased.
+        await self._session.execute(
+            update(GiftCertificate)
+            .where(
+                GiftCertificate.buyer_id == user.id,
+                or_(
+                    GiftCertificate.grant_note.is_not(None),
+                    GiftCertificate.gift_message.is_not(None),
+                ),
+            )
+            .values(grant_note=None, gift_message=None)
+        )
 
         return [order.id for order in withdrawn]
