@@ -23,6 +23,18 @@ describe('ошибки подарочных сертификатов (выпус
     ).toMatch(/пять лет/)
   })
 
+  it('выдача в подарок объясняет каждый отказ', () => {
+    for (const [status, code, text] of [
+      [404, 'user_not_found', /Клиент удалил аккаунт/],
+      [404, 'product_not_found', /в архив/],
+      [409, 'product_kind_mismatch', /обычный товар/],
+      [404, 'certificate_face_value_not_found', /номинала/],
+      [422, 'certificate_valid_until_invalid', /пять лет/],
+    ] as const) {
+      expect(messageForError(new ApiError(status, code), 'admin.certificate.grant')).toMatch(text)
+    }
+  })
+
   it('смена статуса и удаление заявки с кодами отказывают по-русски', () => {
     expect(messageForError(new ApiError(409, 'order_has_certificates'), 'admin.orders')).toMatch(
       /сначала отмените заявку/

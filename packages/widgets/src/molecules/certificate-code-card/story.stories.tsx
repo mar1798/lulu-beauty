@@ -71,6 +71,17 @@ Revoked.args = {
   certificate: feedMyCertificate({ status: 'REVOKED', state: 'REVOKED' }),
 }
 
+export const Gift = Template.bind({})
+Gift.parameters = Default.parameters
+Gift.args = {
+  ...feedCertificateCodeCard(),
+  certificate: feedMyCertificate({
+    isGift: true,
+    sourceOrderId: null,
+    giftMessage: 'С днём рождения!',
+  }),
+}
+
 /** Телефон 360px: код переносится, кнопка копирования от 44px. */
 export const Mobile = Template.bind({})
 Mobile.parameters = { layout: 'fullscreen', viewport: { defaultViewport: 'mobile1' } }

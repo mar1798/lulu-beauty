@@ -5,13 +5,16 @@ import { Alert, Badge, Button, Select } from 'widgets/atoms'
 import { EmptyState, Pagination, SearchField } from 'widgets/molecules'
 import {
   AdminCertificateExtendDialog,
+  AdminCertificateGrantDialog,
   AdminIssuedCertificatesTable,
   defaultExtendDate,
 } from 'widgets/organisms'
 import { useConfirm, useToast } from 'widgets/contexts'
 import { formatPrice, storeToday, toStoreParts } from 'widgets/utils'
+import { IconPlus } from 'widgets/svg'
 import { AdminCertificatesTabs } from '@/components/AdminCertificatesTabs'
 import { AdminShell } from '@/layouts/AdminShell'
+import { useCertificateGrant } from '@/hooks/useCertificateGrant'
 import { useClampedPage } from '@/hooks/useClampedPage'
 import {
   enumParam,
@@ -33,6 +36,7 @@ import * as styles from '@/styles/admin.css'
 /**
  * Раздел «Сертификаты», вкладка «Выпущенные»: реестр кодов - кому выдан, номинал,
  * остаток, срок, состояние - с фильтрами и действиями «Продлить» и «Отозвать».
+ * Кнопка «Выдать сертификат» дарит новый код без заявки (`useCertificateGrant`).
  *
  * Фильтры и страница лежат в адресе, как у списка пользователей. Состояние
  * (`EXPIRED`, `SPENT`) считает бэкенд на момент ответа, поэтому после любого
@@ -70,6 +74,7 @@ interface IExtendState {
 const AdminIssuedCertificatesPage: React.FC = () => {
   const { notify } = useToast()
   const { confirm } = useConfirm()
+  const grant = useCertificateGrant()
 
   const [{ state, buyer, code, page }, setParams] = useQueryParams({
     state: enumParam(STATE_VALUES, 'ALL'),
@@ -269,15 +274,20 @@ const AdminIssuedCertificatesPage: React.FC = () => {
       title="Сертификаты"
       summary="Подарочные сертификаты: выпущенные коды, срок и остаток"
       actions={
-        summary === undefined ? undefined : (
-          <>
-            <Badge tone="success">Всего действующих: {summary.activeCount}</Badge>
-            <Badge>Общий остаток: {formatPrice(summary.outstandingCents)}</Badge>
-          </>
-        )
+        <Button isFullWidth="mobile" iconStart={<IconPlus />} onClick={grant.open}>
+          Выдать сертификат
+        </Button>
       }
     >
       <AdminCertificatesTabs currentHref="/admin/certificates/issued" />
+
+      {/* Сводка не в `actions`: тот блок макета не сжимается, и страница прокручивалась бы вбок. */}
+      {summary !== undefined && (
+        <div className={styles.row}>
+          <Badge tone="success">Всего действующих: {summary.activeCount}</Badge>
+          <Badge>Общий остаток: {formatPrice(summary.outstandingCents)}</Badge>
+        </div>
+      )}
 
       <div className={styles.filtersWide}>
         <Select
@@ -346,7 +356,7 @@ const AdminIssuedCertificatesPage: React.FC = () => {
             title="Сертификатов не нашлось"
             description={
               state === 'ALL' && buyer === '' && code === ''
-                ? 'Коды появляются, когда оплачена заявка с сертификатом'
+                ? 'Коды появляются, когда оплачена заявка с сертификатом или вы выдали его сами'
                 : 'По этим фильтрам ничего нет. Сбросьте часть условий.'
             }
           />
@@ -376,6 +386,8 @@ const AdminIssuedCertificatesPage: React.FC = () => {
           }}
         />
       )}
+
+      <AdminCertificateGrantDialog {...grant.dialog} />
     </AdminShell>
   )
 }

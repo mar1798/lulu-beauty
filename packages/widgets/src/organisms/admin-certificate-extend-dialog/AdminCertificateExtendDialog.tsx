@@ -43,12 +43,12 @@ export const maxExtendDate = (today: string): string => {
   return base === null ? '' : fromDay(base + (MAX_EXTENSION_DAYS - 1) * DAY_MS)
 }
 
-/** `date` плюс месяц; если в следующем месяце такого числа нет, берётся его последний день. */
-const addMonth = (date: string): string => {
+/** `date` плюс `count` месяцев; если в том месяце такого числа нет, берётся его последний день. */
+export const addMonths = (date: string, count: number): string => {
   const [year, month, day] = date.split('-').map(Number)
-  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  const lastDay = new Date(Date.UTC(year, month + count, 0)).getUTCDate()
 
-  return fromDay(Date.UTC(year, month, Math.min(day, lastDay)))
+  return fromDay(Date.UTC(year, month - 1 + count, Math.min(day, lastDay)))
 }
 
 /**
@@ -63,7 +63,7 @@ export const defaultExtendDate = (validUntilDate: string, today: string): string
     return today
   }
 
-  const candidate = addMonth(base < now ? today : validUntilDate)
+  const candidate = addMonths(base < now ? today : validUntilDate, 1)
   const max = maxExtendDate(today)
 
   return candidate > max ? max : candidate

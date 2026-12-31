@@ -5,6 +5,7 @@ import {
   IAdminCertificate,
   IAdminCertificateDesignsTableProps,
   IAdminCertificateExtendDialogProps,
+  IAdminCertificateGrantDialogProps,
   IAdminIssuedCertificatesTableProps,
   IAdminFaceValuesEditorProps,
   IAdminTabsProps,
@@ -2537,6 +2538,8 @@ export const feedMyCertificate = (overrides: Partial<IMyCertificate> = {}): IMyC
   designName: 'Весна',
   sourceOrderId: 'order-1',
   uses: [],
+  isGift: false,
+  giftMessage: null,
   pdfAvailable: true,
   ...overrides,
 })
@@ -2795,6 +2798,8 @@ export const feedAdminCertificate = (
 ): IAdminCertificate => ({
   ...feedMyCertificate({ id: faker.string.uuid(), sourceOrderId: faker.string.uuid() }),
   buyer: { id: faker.string.uuid(), name: 'Айгерим Бекова', phone: '+996555123456' },
+  grantNote: null,
+  grantedBy: null,
   ...overrides,
 })
 
@@ -2809,6 +2814,13 @@ export const feedAdminIssuedCertificatesTable = (): IAdminIssuedCertificatesTabl
       buyer: null,
     }),
     feedAdminCertificate({ code: 'GIFT-DDDD-DDDD', state: 'SPENT', balanceCents: 0 }),
+    feedAdminCertificate({
+      code: 'GIFT-EEEE-EEEE',
+      isGift: true,
+      sourceOrderId: null,
+      grantNote: 'Победитель розыгрыша в Instagram',
+      grantedBy: { id: faker.string.uuid(), name: 'Мээрим' },
+    }),
   ],
   buildOrderHref: () => null,
   onCopy: noop,
@@ -2821,6 +2833,18 @@ export const feedAdminCertificateExtendDialog = (): IAdminCertificateExtendDialo
   code: 'GIFT-K7M2-XQ9R',
   value: '2027-04-01',
   onChange: noop,
+  today: '2026-12-12',
+  onSubmit: noop,
+  onClose: noop,
+})
+
+export const feedAdminCertificateGrantDialog = (): IAdminCertificateGrantDialogProps => ({
+  isOpen: true,
+  customerSelect: feedCustomerSelect(),
+  designs: [
+    feedCertificateDesign({ name: 'Сертификат «Весна»' }),
+    feedCertificateDesign({ name: 'Сертификат «Зима»', slug: 'sertifikat-zima' }),
+  ],
   today: '2026-12-12',
   onSubmit: noop,
   onClose: noop,
