@@ -115,6 +115,17 @@ def test_the_expiry_reminder_names_the_code_the_balance_and_the_date() -> None:
     assert "—" not in text
 
 
+def test_the_expiry_reminder_of_a_gift_does_not_speak_of_another_recipient() -> None:
+    gift = _certificate("GIFT-AAAA-1111")
+    gift.request_id = uuid.uuid4()
+
+    (alone,) = messages.certificates_expiring([(gift, 300_000)])
+    (mixed,) = messages.certificates_expiring([(gift, 300_000), (_certificate(), 300_000)])
+
+    assert alone.endswith("Успейте использовать - после этой даты код не примут.")
+    assert mixed.endswith("Если код уже подарен - напомните получателю.")
+
+
 def test_the_expiry_reminder_lists_several_codes_and_escapes_them() -> None:
     (text,) = messages.certificates_expiring(
         [(_certificate("GIFT-AAAA-1111"), 300_000), (_certificate("<b>&"), 100_000)]

@@ -349,7 +349,8 @@ remaining documents. If the code message itself did not arrive, no document is s
 
 `certificates_expiring` is the reminder about 14 days before `valid_until` (13.5, so it lands around midday):
 one message per buyer, a block per code (code in `<code>`, «Остаток», «Действует до DD.MM.YYYY»), closed by
-«Успейте использовать - после этой даты код не примут.» and «Если код уже подарен - напомните получателю.»,
+«Успейте использовать - после этой даты код не примут.» and «Если код уже подарен - напомните получателю.»
+(the latter is left out when every code in the message was granted by an admin: the reader is the recipient),
 chunked like `certificates_issued` (both use `_chunk_messages`). If a part fails, the later parts are not sent. It is sent by `certificate_sweep`, see
 [Certificate expiry reminders](#certificate-expiry-reminders).
 

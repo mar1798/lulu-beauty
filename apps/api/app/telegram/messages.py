@@ -1540,7 +1540,8 @@ def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -
     Takes (certificate, balance in cents) pairs, soonest first, all of one buyer. One block
     per code; like `certificates_issued` the result is a list of texts to send in order
     (the first with the header, later ones «(продолжение)», the warning closing the last),
-    and a block is never cut.
+    and a block is never cut. Codes an admin granted are the reader's own, so with nothing
+    but those the line about reminding the recipient is left out.
     """
     many = len(certificates) > 1
     first_header = f"⏳ {'Скоро истекают сертификаты' if many else 'Скоро истекает сертификат'}"
@@ -1556,10 +1557,9 @@ def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -
         )
         for certificate, balance in certificates
     ]
-    footer_lines = [
-        "Успейте использовать - после этой даты код не примут.",
-        "Если код уже подарен - напомните получателю.",
-    ]
+    footer_lines = ["Успейте использовать - после этой даты код не примут."]
+    if any(certificate.request_id is None for certificate, _ in certificates):
+        footer_lines.append("Если код уже подарен - напомните получателю.")
     return _chunk_messages(first_header, next_header, blocks, footer_lines)
 
 
