@@ -320,7 +320,7 @@ what it gives, the gifts going out with the order, a promo code marked as applie
 promotions renders as before.
 
 The bill, `order_edited`, `order_created_for_customer`, `order_discount`, `promo_code_issued`,
-`personal_promo_code`, `certificates_issued` and `certificates_expiring` are sent with `parse_mode="HTML"` (the sums are bold), so every product name and promotion title
+`personal_promo_code`, `certificates_issued`, `certificate_granted` and `certificates_expiring` are sent with `parse_mode="HTML"` (the sums are bold), so every product name and promotion title
 in them goes through `html.escape`. Every other text is plain and escapes nothing.
 
 `certificates_issued` returns a **list** of texts, because an order of many units overflows
@@ -328,9 +328,17 @@ Telegram's 4096-character limit (counted conservatively on the raw HTML, budget 
 text has the header, later ones «🎁 Сертификаты (продолжение)», a unit's block is never cut, and
 the how-to lines close the last one. `send_certificates_issued` sends them in order; a blocked
 chat or missing binding stops the rest, a failed part does not, and the worst outcome is
-reported. `notify_certificates_issued` opens a session per (buyer, order) group, so a database
-error in one does not cost the others their codes. Only the payment buttons announce
-certificates: the owner's order button never marks an order paid.
+reported. `notify_certificates_issued` opens a session per (buyer, order, `request_id`) group, so a
+database error in one does not cost the others their codes. Among the order buttons only the payment
+ones announce certificates: the owner's order button never marks an order paid.
+
+**A granted certificate** (`POST /admin/certificates`) goes through the same
+`notify_certificates_issued`; `request_id` puts it in a group of its own, apart from bought codes
+that lost their order, and `send_certificates_issued` sends `certificate_granted` instead: «🎁 Вам
+подарили сертификат Sululu», the admin's `gift_message` in «» when there is one (escaped), the code
+in `<code>`, «Номинал», «Действует до 30 марта 2027» (month spelled out, shop time) and «Введите код
+в поле промокода при оформлении заявки.». The admin's `grant_note` is never sent. The PDF follows as
+below. A repeat of the request sends nothing.
 
 **The PDF document.** After the code messages arrived (outcome `SENT`), `notify_certificates_issued` sends each
 certificate's PDF as a document (`send_certificate_pdf`, caption `CERTIFICATE_PDF_CAPTION`, file name
@@ -406,6 +414,7 @@ with admin rights — `ADMIN` and `SUPER_ADMIN` alike (`recipients.get_owners`).
 | Promotion began (`announce` on, once)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Every linked customer                                                                                                                                                                                                                           |
 | Promo code earned: the order was paid for (`CONFIRMED`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | The code's owner                                                                                                                                                                                                                                |
 | Gift certificate codes issued: the order was paid for (receipt accepted in the bot, payment marked in the panel, or the sweep) - one message per order, one block per code (code in `<code>`, face value, valid until), sent after the payment notice; then, for a design with a PDF template, each code's PDF as a document                                                                                                                                                                                                                     | The buyer                                                                                                                                                                                                                                       |
+| Gift certificate granted by an admin, after the commit, then its PDF if the design has a template                                                                                                                                                                                                                                                                                                                                                                                                                                                | The recipient                                                                                                                                                                                                                                   |
 | Gift certificate codes expire within 14 days - one message per buyer listing the codes with their balance (`certificate_sweep`)                                                                                                                                                                                                                                                                                                                                                                                                                  | The buyer                                                                                                                                                                                                                                       |
 | Promo code runs out in 3 days and is unused                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | The code's owner                                                                                                                                                                                                                                |
 

@@ -1491,6 +1491,49 @@ def certificates_issued(
     return _chunk_messages(first_header, next_header, blocks, footer_lines)
 
 
+_MONTHS_GENITIVE = (
+    "января",
+    "февраля",
+    "марта",
+    "апреля",
+    "мая",
+    "июня",
+    "июля",
+    "августа",
+    "сентября",
+    "октября",
+    "ноября",
+    "декабря",
+)
+
+
+def _format_day_in_words(moment: datetime) -> str:
+    """A date in the shop's timezone with the month spelled out: "30 марта 2027"."""
+    try:
+        local = moment.astimezone(ZoneInfo(settings.cycle_timezone))
+    except (ZoneInfoNotFoundError, ValueError):
+        local = moment
+    return f"{local.day} {_MONTHS_GENITIVE[local.month - 1]} {local.year}"
+
+
+def certificate_granted(certificate: GiftCertificate) -> str:
+    """A certificate an admin gave as a gift, told to its recipient: HTML, tap-to-copy.
+
+    The admin's words (`gift_message`), when there are any, are quoted and escaped. Unlike
+    `certificates_issued` the code is the reader's own to use, not to pass on.
+    """
+    lines = ["🎁 Вам подарили сертификат Sululu"]
+    if certificate.gift_message:
+        lines.append(f"«{html.escape(certificate.gift_message)}»")
+    lines += [
+        f"Код: <code>{html.escape(certificate.code)}</code>",
+        f"Номинал: {format_price(certificate.face_value_cents)}",
+        f"Действует до {_format_day_in_words(certificate.valid_until)}",
+        "Введите код в поле промокода при оформлении заявки.",
+    ]
+    return "\n".join(lines)
+
+
 def certificates_expiring(certificates: Sequence[tuple[GiftCertificate, int]]) -> list[str]:
     """The buyer's codes that run out soon, with what is left on each: HTML, tap-to-copy.
 

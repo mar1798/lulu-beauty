@@ -88,12 +88,15 @@ account_has_unfinished_orders`, `DELETION_BLOCKING_STATUSES`). The goods behind 
   (`DELETION_WITHDRAWN_STATUSES`) — and the owner is told in one message naming them
   (`messages.account_deleted_for_owner`). Finished and already-cancelled orders are left
   exactly as they are.
-- **Gift certificates the account bought** are left as they are: `gift_certificates.buyer_id` keeps
-  pointing at the nameless row, so the codes stay valid (a code is a bearer instrument, whoever
+- **Gift certificates the account holds** (bought, or granted to it) keep working:
+  `gift_certificates.buyer_id` keeps pointing at the nameless row, so the codes stay valid (a code is a bearer instrument, whoever
   holds it spends it), `GET /me/certificates` has nobody to ask for them, and nothing is
   revoked. A reservation of an unpaid order the erasure withdraws is released like any
-  cancellation (`CertificateRedemptionService.release`). The deletion dialog on `/account` and
-  `/privacy` say so, so the person forwards the codes first.
+  cancellation (`CertificateRedemptionService.release`). The deletion dialog on `/account` says so
+  for both kinds, while `/privacy` still speaks of bought ones only, so the person saves or
+  forwards the codes first. The one thing
+  cleared on those rows is what an admin wrote on a granted certificate (`grant_note`,
+  `gift_message`), which may name the person ([Granting](#granting-a-certificate)).
 - To every reader the row is gone: `UsersService.get` raises `UserNotFoundError` for it,
   it drops out of `/admin/users`, and it is absent from `OrdersService.load_customers` and
   `recipients.get_users`, so the admin order list shows its orders with `—` and the bot
@@ -627,8 +630,9 @@ shade, barcode, brand or category. Designs are managed in the owner's section «
 ([backend.md](backend.md#certificate-design-endpoints), [frontend.md](frontend.md#gift-certificates)),
 and are archived, not deleted, like any product. A certificate is bought like goods - at any
 time, with or without an open cycle (without one the request is an order outside a cycle) - and
-paid by transfer once the owner accepts the order. Paying issues the codes (below),
-which live in `gift_certificates` ([backend.md](backend.md#the-gift_certificates-table)). Only the
+paid by transfer once the owner accepts the order. Paying issues the codes (below), and an admin
+can also give one away ([Granting](#granting-a-certificate)); all of them
+live in `gift_certificates` ([backend.md](backend.md#the-gift_certificates-table)). Only the
 customer applies a code (at checkout or on a placed order); the owner never types one, and the admin
 flows act on the redemption that is already there - see [Redeeming](#redeeming-a-certificate). Face values are whole soms.
 A code the sweep issues late keeps the payment's window - validity runs from `paid_at`, not from issue.
@@ -643,24 +647,25 @@ as it is at that moment (never stored), so an extended expiry shows in the next 
 **Decisions** (agreed with the owner, 2026-12-10; no storefront switch, sales open with the release, 2026-12-14). They are the
 rules the sections below implement; change one only with the owner.
 
-| Question                        | Decision                                                                                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| What a certificate is           | A product (`Product.kind = GIFT_CERTIFICATE`); fixed face values are its variants, price = face value.                                           |
-| Where it is managed             | The admin section «Сертификаты»: designs (reduced product form) and the register of issued certificates.                                         |
-| When it can be bought           | Always. With a cycle open, in that cycle's order; without one, an **order outside a cycle** (`cycle_id = NULL`).                                 |
-| Where it can be bought          | Only `/certificates` (or a design's page) → cart → checkout. Product pickers in orders (admin or customer) don't offer it.                       |
-| How it reaches the recipient    | The buyer gets the code and a PDF from the bot and forwards it themselves. There is no recipient field.                                          |
-| How it is redeemed              | The code is typed into the same field as a promo code, at checkout or on a placed order.                                                         |
-| Codes per order                 | One promo code and one certificate.                                                                                                              |
-| Order smaller than the balance  | The rest stays on the code.                                                                                                                      |
-| Validity                        | 3 months from the payment of the order that bought it.                                                                                           |
-| Promotions and discounts        | An order holding a certificate gets **no promotions and no admin discounts**; the customer's own promo code still applies.                       |
-| Order that had a promotion      | Applying a certificate takes the promotion (and its gifts) off, after a warning naming what is lost.                                             |
-| Certificate paid by certificate | Not allowed.                                                                                                                                     |
-| Fully covered order             | «Принять» moves it straight to `CONFIRMED`, no bill, no receipt.                                                                                 |
-| Order of certificates only      | Goes to `COMPLETED` on payment: there is nothing to hand over.                                                                                   |
-| Design in the wishlist          | Never saved (`add` is `409 product_kind_mismatch`; merge and preview skip it).                                                                   |
-| PDF template                    | The owner uploads a PNG/JPG (WebP is accepted too) and places boxes for the code, the face value and the expiry date; the server builds the PDF. |
+| Question                        | Decision                                                                                                                                                                 |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| What a certificate is           | A product (`Product.kind = GIFT_CERTIFICATE`); fixed face values are its variants, price = face value.                                                                   |
+| Where it is managed             | The admin section «Сертификаты»: designs (reduced product form) and the register of issued certificates.                                                                 |
+| When it can be bought           | Always. With a cycle open, in that cycle's order; without one, an **order outside a cycle** (`cycle_id = NULL`).                                                         |
+| Where it can be bought          | Only `/certificates` (or a design's page) → cart → checkout. Product pickers in orders (admin or customer) don't offer it.                                               |
+| How it reaches the recipient    | The buyer gets the code and a PDF from the bot and forwards it themselves. There is no recipient field: only a granted one names its holder, and the bot writes to them. |
+| How it is redeemed              | The code is typed into the same field as a promo code, at checkout or on a placed order.                                                                                 |
+| Codes per order                 | One promo code and one certificate.                                                                                                                                      |
+| Order smaller than the balance  | The rest stays on the code.                                                                                                                                              |
+| Validity                        | 3 months from the payment of the order that bought it; a granted one runs to the day the admin picks (3 months from today by default).                                   |
+| Promotions and discounts        | An order holding a certificate gets **no promotions and no admin discounts**; the customer's own promo code still applies.                                               |
+| Order that had a promotion      | Applying a certificate takes the promotion (and its gifts) off, after a warning naming what is lost.                                                                     |
+| Certificate paid by certificate | Not allowed.                                                                                                                                                             |
+| Fully covered order             | «Принять» moves it straight to `CONFIRMED`, no bill, no receipt.                                                                                                         |
+| Order of certificates only      | Goes to `COMPLETED` on payment: there is nothing to hand over.                                                                                                           |
+| Design in the wishlist          | Never saved (`add` is `409 product_kind_mismatch`; merge and preview skip it).                                                                                           |
+| PDF template                    | The owner uploads a PNG/JPG (WebP is accepted too) and places boxes for the code, the face value and the expiry date; the server builds the PDF.                         |
+| Given away by the shop          | Any admin grants a new code from the register, free: a gift, no payment recorded. An issued code is not handed over.                                                     |
 
 **Money.** A certificate is **a payment, not a discount**. It never lowers `total_cents` of the
 order that uses it; it lowers the amount to transfer, and the export and the cycle summary show it
@@ -722,6 +727,32 @@ code is about to expire (`certificate_sweep`, `CertificatesService.expiring`): `
 empty, a buyer set, `now < valid_until <= now + 13.5 days`, created at least a day ago. `reminded_at` is the stamp; it is written after a
 settled send and cleared again when the validity is extended. Revoked and expired codes are never
 reminded. The reminder reads the balance with `USED` rows only (`balance(reserved=False)`), so a code that is merely reserved by an open order is still reminded about. A `USED` row that is given back (a cancelled paid order, or one taken back to `PENDING`) clears `reminded_at`, so a code stamped as empty is reminded about once its balance is back. Details in [telegram.md](telegram.md#certificate-expiry-reminders).
+
+### Granting a certificate
+
+Any admin can give a customer a **new** code from the register («Выдать сертификат»,
+`CertificatesService.grant`): no request, no payment, no cycle. It is a gift and nothing records
+money for it. A code already issued cannot be handed over to someone else this way.
+
+- **What:** any design that is not archived and any of its live face values, out of stock
+  included; no free-form amount. One code to one person at a time. The recipient is any account
+  that is not erased, the admin's own included.
+- **Term:** through the end of a chosen day in shop time, from today to five years ahead (the
+  bounds of «Продлить»). The dialog offers today plus 3 months.
+- **Texts**, both optional, up to 300 characters: a note «За что», seen in the admin register
+  only (never by the holder), and a message to the recipient, shown in the bot message and on the
+  card on the «Промокоды» page. Erasing the recipient's account clears both.
+- **Telling them:** the bot writes to the recipient and sends the PDF when the design has a
+  template ([telegram.md](telegram.md)). Someone not linked to the bot gets nothing (the dialog
+  warns), so the admin passes the code on.
+- **Once per dialog:** the request carries a `requestId`, and a repeat answers with the
+  certificate already made, whatever else it says, without a second message.
+
+From there it is an ordinary certificate whose `buyer_id` is the recipient: redeeming, the
+balance, revoking, extending, the expiry reminder, the PDF and the «Промокоды» page work as for a
+bought one. The card there reads «Подарок», and the register shows «Выдан администратором», who
+granted it and the note. No order stands behind it, so order cancellation and the
+`certificate_sweep` issuing step never touch it.
 
 ### Redeeming a certificate
 
@@ -874,7 +905,12 @@ Known and accepted, so nobody rediscovers them as bugs:
   customers can still spend (`summary.outstandingCents`: face value less the `RESERVED` and
   `USED` rows). An amount an unpaid order holds (`RESERVED`) is not in it but returns to it if
   that order is cancelled, so the shop's obligation is that figure plus what unpaid orders
-  hold. Money taken for certificates is not profit until both are zero.
+  hold. Money taken for certificates is not profit until both are zero. Granted certificates are
+  in the same figure: it is what the shop owes, not what it was paid.
+- **An admin can grant a certificate to themselves.** Nothing forbids it; the register shows who
+  granted each one.
+- **The bot message of a grant is not guaranteed** (a blocked bot). The code is still on the «Промокоды»
+  page and in the register.
 
 ## Cart
 

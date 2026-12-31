@@ -952,7 +952,8 @@ async def notify_promo_code_issued(session: AsyncSession, code: PromoCode) -> No
 
 async def notify_certificates_issued(certificate_ids: Sequence[uuid.UUID]) -> None:
     """Tells each buyer the gift certificate codes their paid order earned, after the commit
-    that issued them: one message per order, listing every code of it.
+    that issued them: one message per order, listing every code of it. A code granted by an
+    admin has no order and gets a message of its own to the recipient.
 
     Takes ids and re-reads, as the issuing request or sweep is gone. Nothing is stamped -
     the register holds the codes whether or not this arrived. A code revoked or already
@@ -968,6 +969,7 @@ async def notify_certificates_issued(certificate_ids: Sequence[uuid.UUID]) -> No
                         GiftCertificate.id,
                         GiftCertificate.buyer_id,
                         GiftCertificate.source_order_id,
+                        GiftCertificate.request_id,
                     )
                     .where(
                         GiftCertificate.id.in_(certificate_ids),
@@ -978,14 +980,15 @@ async def notify_certificates_issued(certificate_ids: Sequence[uuid.UUID]) -> No
                     .order_by(GiftCertificate.created_at, GiftCertificate.unit_index)
                 )
             ).all()
-        groups: dict[tuple[uuid.UUID, uuid.UUID | None], list[uuid.UUID]] = {}
-        for certificate_id, buyer_id, order_id in rows:
+        groups: dict[tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None], list[uuid.UUID]] = {}
+        for certificate_id, buyer_id, order_id, request_id in rows:
             assert buyer_id is not None
-            groups.setdefault((buyer_id, order_id), []).append(certificate_id)
+            # `request_id` keeps a gift apart from bought codes that lost their order.
+            groups.setdefault((buyer_id, order_id, request_id), []).append(certificate_id)
     except Exception:  # noqa: BLE001 - the certificates are already committed; see module docstring
         logger.exception("Failed to announce %d issued certificate(s)", len(certificate_ids))
         return
-    for (buyer_id, order_id), ids in groups.items():
+    for (buyer_id, order_id, _), ids in groups.items():
         # A session of its own per order: a database error inside one leaves the session
         # unusable, and the buyers after it would otherwise lose their codes too.
         try:

@@ -713,7 +713,8 @@ class NotificationsService:
         self, user: User, order_id: uuid.UUID | None, certificates: Sequence[GiftCertificate]
     ) -> Delivery:
         """The codes a paid order of certificates earned, as one message or - past
-        Telegram's length limit - several, in order. Reports the delivery: the buyer has no
+        Telegram's length limit - several, in order; a code an admin granted (it has a
+        `request_id`) is announced as a gift instead. Reports the delivery: the buyer has no
         other way to learn the codes, and a blocked chat is worth unbinding.
 
         A blocked chat or a missing binding stops the rest (they would fail the same way).
@@ -721,7 +722,12 @@ class NotificationsService:
         is reported.
         """
         worst = Delivery.SENT
-        for text in messages.certificates_issued(order_id, certificates):
+        texts = (
+            [messages.certificate_granted(c) for c in certificates]
+            if all(c.request_id is not None for c in certificates)
+            else messages.certificates_issued(order_id, certificates)
+        )
+        for text in texts:
             outcome = await self._deliver(user.telegram_chat_id, text, parse_mode="HTML")
             if outcome is Delivery.SENT:
                 continue

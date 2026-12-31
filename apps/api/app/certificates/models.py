@@ -10,6 +10,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy import Enum as SAEnum
@@ -28,7 +29,8 @@ class GiftCertificateStatus(enum.StrEnum):
 
 
 class GiftCertificate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """A gift certificate code issued for one paid-for unit of a certificate order line.
+    """A gift certificate code: issued for one paid-for unit of a certificate order line, or
+    granted by an admin as a gift.
 
     The row is self-contained: `code` and `face_value_cents` are all that redeeming needs,
     so every link back to the shop's own records is nullable and `SET NULL`, and the
@@ -59,6 +61,12 @@ class GiftCertificate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     `on_paid` and the sweep may race or repeat. A revoked one frees its unit, so paying
     the order again issues a fresh code.
 
+    A granted one (`CertificatesService.grant`) has no order behind it and no money: the
+    source columns are NULL, `unit_index` is 0 (NULL item ids never collide in the unique
+    index), `buyer_id` is the recipient, and `request_id` is set. Only granted rows have a
+    `request_id`, so it also tells a gift from a code whose order was deleted. `grant_note`
+    and `gift_message` are free text and are cleared when the holder's account is erased.
+
     The code is `GIFT-XXXX-XXXX` (14 characters, upper case, no look-alikes). It is unique
     here; uniqueness across `promo_codes.code` and `promotions.code` is checked in
     application code (`code_string_taken`), not by the database.
@@ -69,6 +77,7 @@ class GiftCertificate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("valid_until > valid_from", name="ck_gift_certificates_window"),
         CheckConstraint("face_value_cents > 0", name="ck_gift_certificates_face_value"),
         CheckConstraint("unit_index >= 0", name="ck_gift_certificates_unit_index"),
+        UniqueConstraint("request_id", name="uq_gift_certificates_request_id"),
         # One live certificate per unit of an order line. NULL item ids (a deleted line)
         # never collide, and a revoked certificate no longer counts.
         Index(
@@ -118,6 +127,16 @@ class GiftCertificate(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Stamped once the "сертификат скоро сгорит" reminder went out.
     reminded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The draft key of a manual grant, like `orders.request_id`: a repeat issues no second code.
+    request_id: Mapped[uuid.UUID | None] = mapped_column()
+    # The admin who granted it. Deferred like `buyer_id`.
+    granted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED")
+    )
+    # Why it was granted: for the admin register only, never for the holder.
+    grant_note: Mapped[str | None] = mapped_column(String(300))
+    # The admin's words to the recipient (bot message, «Мои сертификаты»).
+    gift_message: Mapped[str | None] = mapped_column(String(300))
 
 
 class OrderCertificateStatus(enum.StrEnum):

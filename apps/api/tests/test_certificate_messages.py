@@ -73,6 +73,32 @@ def test_a_big_order_is_split_into_messages_within_the_limit() -> None:
     assert all("Перешлите" not in chunk for chunk in chunks[:-1])
 
 
+def test_a_gift_names_the_message_the_code_the_face_value_and_the_date() -> None:
+    certificate = _certificate()
+    certificate.gift_message = "С днём рождения!"
+
+    assert messages.certificate_granted(certificate).split("\n") == [
+        "🎁 Вам подарили сертификат Sululu",
+        "«С днём рождения!»",
+        "Код: <code>GIFT-ABCD-2345</code>",
+        "Номинал: 3\xa0000 сом",
+        # 22:00 UTC is already the next day in Bishkek.
+        "Действует до 1 марта 2027",
+        "Введите код в поле промокода при оформлении заявки.",
+    ]
+
+
+def test_a_gift_message_is_escaped_and_optional() -> None:
+    certificate = _certificate()
+    assert "«" not in messages.certificate_granted(certificate)
+
+    certificate.gift_message = "<b>Ура</b> & <a href='x'>"
+    text = messages.certificate_granted(certificate)
+
+    assert "«&lt;b&gt;Ура&lt;/b&gt; &amp; &lt;a href=&#x27;x&#x27;&gt;»" in text
+    assert "—" not in text
+
+
 def test_the_expiry_reminder_names_the_code_the_balance_and_the_date() -> None:
     (text,) = messages.certificates_expiring([(_certificate(face=500_000), 120_000)])
 
